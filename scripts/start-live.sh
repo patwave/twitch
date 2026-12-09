@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lance le serveur Node et un tunnel ngrok ensemble pour un live.
+# Lance le serveur F# et un tunnel ngrok ensemble pour un live.
 # Affiche l'URL publique ngrok (webhook EventSub) et arrête les deux
 # processus proprement sur Ctrl+C.
 set -euo pipefail
@@ -35,8 +35,11 @@ cleanup() {
 }
 trap cleanup INT TERM
 
+echo "Compilation..."
+dotnet build -c Release --nologo -v q
+
 echo "Démarrage du serveur (port $PORT)..."
-node index.js &
+dotnet bin/Release/net10.0/TwitchOsc.dll &
 SERVER_PID=$!
 
 echo "Démarrage de ngrok..."

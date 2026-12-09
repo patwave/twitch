@@ -1,0 +1,87 @@
+/// Appels directs à l'API Twitch Helix (sans SDK).
+module TwitchOsc.Helix
+
+open System
+open System.Net.Http
+open System.Text.Json
+
+let private http = new HttpClient(BaseAddress = Uri "https://api.twitch.tv")
+
+let normalizeToken (token: string) =
+    if not (isNull token) && token.StartsWith "oauth:" then token.Substring 6 else token
+
+let private getJson (clientId: string) (token: string) (path: string) =
+    task {
+        use req = new HttpRequestMessage(HttpMethod.Get, path)
+        req.Headers.Add("Client-Id", clientId)
+        req.Headers.Add("Authorization", $"Bearer {normalizeToken token}")
+        use! res = http.SendAsync req
+        let! body = res.Content.ReadAsStringAsync()
+
+        let doc =
+            try
+                Some(JsonDocument.Parse body)
+            with _ ->
+                None
+
+        let message () =
+            match doc with
+            | Some d ->
+                match d.RootElement.TryGetProperty "message" with
+                | true, m -> m.GetString()
+                | _ -> $"HTTP {int res.StatusCode}"
+            | None -> $"HTTP {int res.StatusCode}"
+
+        if not res.IsSuccessStatusCode || doc.IsNone then
+            return failwith (message ())
+        else
+            return doc.Value.RootElement.Clone()
+    }
+
+/// ID du broadcaster à partir de son login.
+let getBroadcasterId clientId token (login: string) =
+    task {
+        let! json = getJson clientId token $"/helix/users?login={Uri.EscapeDataString login}"
+        let data = json.GetProperty "data"
+
+        if data.GetArrayLength() = 0 then
+            return failwith "Broadcaster introuvable"
+        else
+            return data[0].GetProperty("id").GetString()
+    }
+
+/// Tous les followers (pagination par 100). Scope requis : moderator:read:followers.
+let getAllFollowers clientId token (broadcasterId: string) =
+    task {
+        let list = ResizeArray<string * string>()
+        let mutable cursor: string = null
+        let mutable fini = false
+
+        while not fini do
+            let after =
+                if isNull cursor then "" else $"&after={Uri.EscapeDataString cursor}"
+
+            let! json =
+                getJson clientId token $"/helix/channels/followers?broadcaster_id={broadcasterId}&first=100{after}"
+
+            for f in json.GetProperty("data").EnumerateArray() do
+                let name =
+                    match f.GetProperty("user_name").GetString() with
+                    | null
+                    | "" -> f.GetProperty("user_login").GetString()
+                    | n -> n
+
+                list.Add(f.GetProperty("user_id").GetString(), name)
+
+            cursor <-
+                match json.TryGetProperty "pagination" with
+                | true, p ->
+                    match p.TryGetProperty "cursor" with
+                    | true, c -> c.GetString()
+                    | _ -> null
+                | _ -> null
+
+            fini <- String.IsNullOrEmpty cursor
+
+        return List.ofSeq list
+    }

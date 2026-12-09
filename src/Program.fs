@@ -1,0 +1,129 @@
+/// Serveur HTTP : webhook EventSub, API followers, OAuth, page locale.
+module TwitchOsc.Program
+
+open System
+open System.IO
+open System.Text.Json
+open System.Threading.Tasks
+open Microsoft.AspNetCore.Builder
+open Microsoft.AspNetCore.Hosting
+open Microsoft.AspNetCore.Http
+open Microsoft.Extensions.Hosting
+open Microsoft.Extensions.Logging
+open TwitchOsc.Config
+
+let private header (ctx: HttpContext) (name: string) = string ctx.Request.Headers[name]
+
+let private html (ctx: HttpContext) (body: string) =
+    ctx.Response.ContentType <- "text/html; charset=utf-8"
+    ctx.Response.WriteAsync body
+
+/// POST /webhooks/twitch : signature, handshake, notifications → OSC.
+let private webhook (config: Config) (osc: Osc.Sender) (ctx: HttpContext) : Task =
+    task {
+        use ms = new MemoryStream()
+        do! ctx.Request.Body.CopyToAsync ms
+        let raw = ms.ToArray()
+
+        let signed =
+            Signature.verify
+                config.Twitch.WebhookSecret
+                (header ctx "Twitch-Eventsub-Message-Id")
+                (header ctx "Twitch-Eventsub-Message-Timestamp")
+                raw
+                (header ctx "Twitch-Eventsub-Message-Signature")
+
+        if not signed then
+            ctx.Response.StatusCode <- 403
+            do! ctx.Response.WriteAsync "Invalid signature"
+        else
+            use doc = JsonDocument.Parse raw
+            let root = doc.RootElement
+
+            match header ctx "Twitch-Eventsub-Message-Type" with
+            | "webhook_callback_verification" ->
+                ctx.Response.ContentType <- "text/plain"
+                do! ctx.Response.WriteAsync(root.GetProperty("challenge").GetString())
+            | "notification" ->
+                let subType = root.GetProperty("subscription").GetProperty("type").GetString()
+                let event = Events.parse subType (root.GetProperty "event")
+                osc.Send(Events.toOsc event)
+
+                match event with
+                | Events.Follow(id, name) -> Followers.add id name
+                | _ -> ()
+
+                ctx.Response.StatusCode <- 204
+            | "revocation" ->
+                let sub = root.GetProperty "subscription"
+                eprintfn "Abonnement EventSub révoqué : %s (%s)" (sub.GetProperty("type").GetString()) (sub.GetProperty("status").GetString())
+                ctx.Response.StatusCode <- 204
+            | _ -> ctx.Response.StatusCode <- 204
+    }
+
+let private refreshFollowers (config: Config) (ctx: HttpContext) : Task =
+    task {
+        try
+            let! count = Followers.refreshFromHelix config
+            do! ctx.Response.WriteAsJsonAsync {| count = count |}
+        with ex ->
+            eprintfn "Rafraîchissement followers : %s" ex.Message
+            ctx.Response.StatusCode <- 500
+            do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+    }
+
+let private oauthStart (config: Config) (ctx: HttpContext) : Task =
+    if config.Twitch.ClientId = "" || config.Twitch.OAuthRedirectUri = "" then
+        ctx.Response.StatusCode <- 500
+        ctx.Response.WriteAsync "TWITCH_CLIENT_ID et OAUTH_REDIRECT_URI requis dans .env"
+    else
+        ctx.Response.Redirect(OAuth.authorizeUrl config.Twitch)
+        Task.CompletedTask
+
+let private oauthCallback (config: Config) (ctx: HttpContext) : Task =
+    task {
+        let q (k: string) = string ctx.Request.Query[k]
+
+        let! page =
+            match q "error", q "code" with
+            | err, _ when err <> "" ->
+                Task.FromResult(OAuth.errorPage (if q "error_description" <> "" then q "error_description" else err))
+            | _, "" -> Task.FromResult(OAuth.errorPage "Paramètre code manquant.")
+            | _, code -> OAuth.exchangeCode config.Twitch code
+
+        do! html ctx page
+    }
+
+[<EntryPoint>]
+let main args =
+    let config = Config.load ()
+    let osc = Osc.Sender(config.OscHost, config.OscPort)
+
+    let builder = WebApplication.CreateBuilder args
+    builder.WebHost.UseUrls($"http://0.0.0.0:{config.Port}") |> ignore
+    builder.Logging.AddFilter("Microsoft", LogLevel.Warning) |> ignore
+    let app = builder.Build()
+
+    let route (handler: HttpContext -> Task) = RequestDelegate handler
+
+    app.UseDefaultFiles().UseStaticFiles() |> ignore
+    app.MapGet("/health", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| ok = true |})) |> ignore
+    app.MapGet("/api/followers", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Followers.getAll ()))) |> ignore
+    app.MapPost("/api/refresh-followers", route (refreshFollowers config)) |> ignore
+    app.MapGet("/oauth/start", route (oauthStart config)) |> ignore
+    app.MapGet("/oauth/callback", route (oauthCallback config)) |> ignore
+    app.MapPost("/webhooks/twitch", route (webhook config osc)) |> ignore
+
+    app.StartAsync().Wait()
+    printfn "Serveur HTTP sur le port %d. Webhook : POST /webhooks/twitch. OSC → %s:%d" config.Port config.OscHost config.OscPort
+
+    if config.Chat.Enabled then
+        try
+            Followers.refreshFromHelix(config).Wait()
+        with ex ->
+            eprintfn "Chargement initial des followers : %s" (ex.GetBaseException().Message)
+
+        Chat.start config.Chat osc app.Lifetime.ApplicationStopping
+
+    app.WaitForShutdown()
+    0

@@ -4,42 +4,40 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Node/Express server that bridges Twitch (EventSub webhooks + chat) to Pure Data via OSC. Twitch events (follows, subs, cheers, raids) and chat messages/commands are converted to OSC messages sent over UDP to a Pd patch. No database — followers are cached in memory.
+An F# (.NET 10, ASP.NET Core minimal API) server that bridges Twitch (EventSub webhooks + chat) to Pure Data via OSC. Twitch events (follows, subs, cheers, raids) and chat messages/commands are converted to OSC messages sent over UDP to a Pd patch. No database — followers are cached in memory. No NuGet dependency beyond the SDK: OSC encoding, IRC chat and Helix calls are hand-rolled.
+
+The project was ported from Node/Express (first commit keeps the JS version for reference).
 
 ## Commands
 
 ```bash
-cp .env.example .env   # fill in required vars, see table in README.md
-npm install
-npm start               # node index.js
-npm run dev             # node --watch index.js (auto-restart on change)
+cp .env.example .env          # fill in required vars, see table in README.md
+dotnet run                    # server on PORT (default 3000)
+bash scripts/start-live.sh    # Release build + ngrok tunnel, prints the webhook URL
 ```
 
-There is no test suite, lint config, or build step in this project.
+There is no test project. To check a change end to end: run with `PORT=3999 OSC_PORT=9999 TWITCH_WEBHOOK_SECRET=test CHAT_ENABLED=false` (real env vars override `.env`), POST a webhook signed with HMAC-SHA256 over `message_id + timestamp + body`, and decode what arrives on UDP 9999. Measure the OSC packets rather than reading the code.
 
-To receive EventSub webhooks locally, the server must be exposed over public HTTPS (ngrok or similar) — see README.md for the ngrok/localtunnel setup and Twitch dev console app registration steps.
+To receive EventSub webhooks the server must be exposed over public HTTPS (ngrok or similar) — see README.md.
 
 ## Architecture
 
-**Entry point**: `index.js` starts the HTTP server (`src/server.js`), then — if `CHAT_ENABLED=true` — loads the initial follower list from Helix and starts the tmi.js chat client.
+Compile order (`TwitchOsc.fsproj`) is dependency order:
 
-**Request/event flow**:
-- `src/server.js` — Express app. Handles:
-  - `POST /webhooks/twitch`: verifies the EventSub HMAC signature (`src/twitch/verifySignature.js`) against the raw request body (captured via the `express.json({ verify })` hook, since signature verification needs the exact raw bytes), handles the `webhook_callback_verification` handshake, and for `notification` messages, normalizes the event (`src/twitch/parseEvent.js`) and forwards it to OSC (`src/osc/sendAlert.js`). New followers from `channel.follow` events are also added to the in-memory allowed-viewers store.
-  - `GET/POST /api/followers`, `/api/refresh-followers`: read/refresh the follower cache.
-  - `GET /oauth/start`, `/oauth/callback`: manual OAuth code flow to (re)generate `CHAT_OAUTH_TOKEN` (needs `chat:read` + `moderator:read:followers` scopes) — used by the "Renouveler le token" button in the UI, not automated refresh.
-  - Static UI served from `src/public/` (`index.html`) at `/`.
-- `src/chat/client.js` — tmi.js client for chat. Every message is forwarded to OSC as `/twitch/chat`. Messages starting with the configured command prefix (default `!`) are additionally forwarded as `/twitch/command`, but **only if the sender is in the allowed-viewers store** (i.e., a follower) — this is the sole authorization gate for commands.
-- `src/data/allowedViewers.js` — in-memory `Map` of `user_id -> { user_name, added_at }` acting as the follower/command-permission list. Populated via `refreshFromHelix` (calls `src/twitch/helix.js`, paginated) and incrementally via `add()` on new `channel.follow` webhook events. This store is not persisted — it resets on restart until refreshed.
-- `src/twitch/helix.js` — raw HTTPS calls to the Twitch Helix API (get broadcaster ID by login, paginated followers list). No SDK; requests are built by hand with `https.request`.
-- `src/osc/client.js` — lazily-instantiated singleton `node-osc` UDP client; `send(address, ...args)` returns a Promise.
-- `src/osc/sendAlert.js` — maps normalized EventSub event types to specific OSC addresses (`/twitch/follow`, `/twitch/sub`, `/twitch/bits`, `/twitch/raid`); unrecognized types fall back to `/twitch/event` with the type name and raw JSON.
-- `src/config.js` — single source of truth for env vars (loads `.env` via `dotenv`), imported wherever config is needed instead of reading `process.env` directly.
+- `src/Config.fs` — single source of truth for env vars; loads `.env` from the current directory (dotenv semantics: existing env vars win).
+- `src/Osc.fs` — OSC 1.0 encoding for `s` and `i` args (`encode`, pure) and a lazy UDP `Sender`.
+- `src/Signature.fs` — EventSub HMAC check. Twitch signs `Twitch-Eventsub-Message-Id + Twitch-Eventsub-Message-Timestamp + raw body`; constant-time compare.
+- `src/Events.fs` — `TwitchEvent` union, `parse` (subscription type + `event` JSON → union) and `toOsc` (union → address + args). Pure; this is the OSC contract.
+- `src/Helix.fs` — raw `HttpClient` calls to Helix (broadcaster id by login, paginated followers).
+- `src/Followers.fs` — in-memory `ConcurrentDictionary` of allowed viewers (= followers), the sole authorization gate for chat commands. Refreshed from Helix at startup / on demand, and `add`ed on each `channel.follow` webhook.
+- `src/Chat.fs` — Twitch IRC over TLS (`irc.chat.twitch.tv:6697`, tags capability), with PING/PONG, RECONNECT and backoff reconnection; stops if the token is refused. `parseLine` and `parseCommand` are pure. Every PRIVMSG → `/twitch/chat`; prefixed messages from followers → `/twitch/command`.
+- `src/OAuth.fs` — manual authorization-code flow for the "Renouveler le token" button (scopes `chat:read moderator:read:followers`); shows the token to paste into `.env`.
+- `src/Program.fs` — routes: `POST /webhooks/twitch` (message type read from the `Twitch-Eventsub-Message-Type` header: verification, notification, revocation), `GET /api/followers`, `POST /api/refresh-followers`, `GET /oauth/start`, `GET /oauth/callback`, `GET /health`, static UI from `wwwroot/`.
 
-**OSC contract with Pure Data** (UDP, `OSC_HOST:OSC_PORT`, default `127.0.0.1:9000`): the full address/argument table is documented in README.md ("Adresses OSC envoyées") — consult it when changing anything in `sendAlert.js` or `chat/client.js`, since the Pd patch depends on this exact wire format (address names, arg order, arg types `s`/`i`).
+**OSC contract with Pure Data** (UDP, `OSC_HOST:OSC_PORT`, default `127.0.0.1:9000`): the address/argument table is in README.md ("Adresses OSC envoyées"). The Pd patch depends on the exact wire format (address names, arg order, `s`/`i` types) — keep `Events.toOsc`, `Chat.fs` and that table in sync.
 
 ## Working in this repo
 
-- All Twitch API/webhook code speaks the raw Helix/EventSub HTTP contract directly (no `tmi.js`-style SDK for Helix, no Express middleware framework beyond the base app) — follow the existing hand-rolled `https.request` pattern in `helix.js` rather than introducing an HTTP client library.
-- Comments and user-facing strings (OAuth pages, README) are in French; keep new user-facing text and comments consistent with that unless told otherwise.
-- When adding a new EventSub subscription type, updates typically span three places: `parseEvent.js` (normalize the payload), `sendAlert.js` (map to an OSC address), and README.md's OSC address table.
+- Keep it dependency-free: no Twitch SDK, no OSC or IRC library, no HTTP client library beyond `HttpClient`.
+- Comments and user-facing strings (OAuth pages, README, logs) are in French.
+- Adding an EventSub subscription type touches three places: a case in `Events.TwitchEvent` + `parse`, its mapping in `toOsc`, and README.md's OSC table.

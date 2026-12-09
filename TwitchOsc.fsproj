@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>TwitchOsc</AssemblyName>
+    <RootNamespace>TwitchOsc</RootNamespace>
+    <Nullable>disable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src/Config.fs" />
+    <Compile Include="src/Osc.fs" />
+    <Compile Include="src/Signature.fs" />
+    <Compile Include="src/Events.fs" />
+    <Compile Include="src/Helix.fs" />
+    <Compile Include="src/Followers.fs" />
+    <Compile Include="src/Chat.fs" />
+    <Compile Include="src/OAuth.fs" />
+    <Compile Include="src/Program.fs" />
+  </ItemGroup>
+
+</Project>

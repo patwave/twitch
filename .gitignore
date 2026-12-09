@@ -1,6 +1,7 @@
-node_modules/
 # Fichier .env utilisé (secrets) — ne pas committer
 .env
 *.log
 .DS_Store
 .claude/settings.local.json
+bin/
+obj/

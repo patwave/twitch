@@ -1,0 +1,73 @@
+/// Source unique des variables d'environnement (charge .env s'il existe).
+module TwitchOsc.Config
+
+open System
+open System.IO
+
+type TwitchConfig =
+    { ClientId: string
+      ClientSecret: string
+      WebhookSecret: string
+      OAuthRedirectUri: string }
+
+type ChatConfig =
+    { Enabled: bool
+      Channel: string
+      Username: string
+      OAuthToken: string
+      CommandPrefix: string }
+
+type Config =
+    { Twitch: TwitchConfig
+      Port: int
+      OscHost: string
+      OscPort: int
+      Chat: ChatConfig }
+
+/// Charge un fichier .env : KEY=VALUE, lignes # ignorées, guillemets retirés.
+/// Comme dotenv, une variable déjà définie dans l'environnement n'est pas écrasée.
+let loadDotEnv (path: string) =
+    if File.Exists path then
+        for line in File.ReadAllLines path do
+            let line = line.Trim()
+            if line <> "" && not (line.StartsWith "#") then
+                match line.IndexOf '=' with
+                | i when i > 0 ->
+                    let key = line.Substring(0, i).Trim()
+                    let mutable value = line.Substring(i + 1).Trim()
+                    if value.Length >= 2
+                       && ((value.StartsWith "\"" && value.EndsWith "\"")
+                           || (value.StartsWith "'" && value.EndsWith "'")) then
+                        value <- value.Substring(1, value.Length - 2)
+                    if isNull (Environment.GetEnvironmentVariable key) then
+                        Environment.SetEnvironmentVariable(key, value)
+                | _ -> ()
+
+let private env name fallback =
+    match Environment.GetEnvironmentVariable name with
+    | null
+    | "" -> fallback
+    | v -> v
+
+let private envInt name fallback =
+    match Int32.TryParse(env name "") with
+    | true, v -> v
+    | _ -> fallback
+
+let load () : Config =
+    loadDotEnv (Path.Combine(Directory.GetCurrentDirectory(), ".env"))
+
+    { Twitch =
+        { ClientId = env "TWITCH_CLIENT_ID" ""
+          ClientSecret = env "TWITCH_CLIENT_SECRET" ""
+          WebhookSecret = env "TWITCH_WEBHOOK_SECRET" ""
+          OAuthRedirectUri = env "OAUTH_REDIRECT_URI" "http://localhost:3000/oauth/callback" }
+      Port = envInt "PORT" 3000
+      OscHost = env "OSC_HOST" "127.0.0.1"
+      OscPort = envInt "OSC_PORT" 9000
+      Chat =
+        { Enabled = env "CHAT_ENABLED" "" = "true"
+          Channel = (env "CHAT_CHANNEL" "").ToLowerInvariant().TrimStart('#')
+          Username = env "CHAT_USERNAME" ""
+          OAuthToken = env "CHAT_OAUTH_TOKEN" ""
+          CommandPrefix = env "CHAT_COMMAND_PREFIX" "!" } }

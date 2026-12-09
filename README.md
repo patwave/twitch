@@ -1,6 +1,6 @@
 # Twitch → OSC (Pure Data)
 
-Serveur Node qui reçoit EventSub + chat Twitch et envoie tout en OSC vers Pure Data.
+Serveur F# (.NET 10, ASP.NET Core) qui reçoit EventSub + chat Twitch et envoie tout en OSC vers Pure Data.
 
 ---
 
@@ -8,8 +8,13 @@ Serveur Node qui reçoit EventSub + chat Twitch et envoie tout en OSC vers Pure 
 
 ```bash
 cp .env.example .env   # remplir les variables ci-dessous
-npm install
-npm start
+dotnet run
+```
+
+Pour un live (serveur + tunnel ngrok, URL du webhook affichée) :
+
+```bash
+bash scripts/start-live.sh
 ```
 
 - **EventSub** : exposer l'app en HTTPS (ngrok, etc.) et configurer les abonnements EventSub (URL webhook = `https://ton-tunnel/webhooks/twitch`, secret = `TWITCH_WEBHOOK_SECRET`).
@@ -45,7 +50,7 @@ Twitch EventSub envoie les webhooks sur une URL **publique en HTTPS**. Ngrok cr�
    ```bash
    ngrok config add-authtoken TON_TOKEN
    ```
-3. **Lancer le tunnel** : avec l'app Node déjà démarrée (`npm start`) sur le port 3000 (ou `PORT`) :
+3. **Lancer le tunnel** : avec l'app déjà démarrée (`dotnet run`) sur le port 3000 (ou `PORT`) :
    ```bash
    ngrok http 3000
    ```
@@ -54,7 +59,7 @@ Twitch EventSub envoie les webhooks sur une URL **publique en HTTPS**. Ngrok cr�
    - **OAuth** (optionnel) : si tu veux renouveler le token via la page en passant par ngrok, mettre dans la console Twitch et dans `OAUTH_REDIRECT_URI` : `https://xxxx-xx-xx-xx.ngrok-free.app/oauth/callback`.
 5. **Note** : en gratuit, ngrok affiche parfois une page « Visit Site » avant d'atteindre ton app. Les serveurs Twitch qui envoient les webhooks peuvent recevoir cette page au lieu du JSON. Si les événements EventSub n'arrivent pas, essayer un autre tunnel (ex. [localtunnel](https://github.com/localtunnel/localtunnel) : `npx localtunnel --port 3000`) ou un plan ngrok qui supprime cette page.
 
-En résumé : `npm start` dans un terminal, `ngrok http 3000` dans un autre, puis utiliser l'URL HTTPS ngrok pour les webhooks (et éventuellement OAuth).
+En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui fait les deux), `ngrok http 3000` dans un autre, puis utiliser l'URL HTTPS ngrok pour les webhooks (et éventuellement OAuth).
 
 ---
 
@@ -89,7 +94,7 @@ L'app envoie en **UDP** vers `OSC_HOST:OSC_PORT` (défaut **127.0.0.1:9000**). D
 | `/twitch/sub` | `s` user_name `s` tier | Abonnement (EventSub) |
 | `/twitch/bits` | `s` user_name `i` bits | Cheer / bits (EventSub) |
 | `/twitch/raid` | `s` from_broadcaster `i` viewers | Raid (EventSub) |
-| `/twitch/event` | `s` type `s` JSON | Autre événement EventSub |
+| `/twitch/event` | `s` type `s` JSON (payload `event` brut) | Autre événement EventSub |
 | `/twitch/chat` | `s` username `s` message | Chaque message du chat |
 | `/twitch/command` | `s` username `s` command `s` args | Message du chat commençant par `!` **et** auteur dans la liste des followers |
 
@@ -108,15 +113,19 @@ L'app envoie en **UDP** vers `OSC_HOST:OSC_PORT` (défaut **127.0.0.1:9000**). D
 
 ```
 twitch/
-├── index.js
+├── TwitchOsc.fsproj
 ├── src/
-│   ├── config.js
-│   ├── server.js          # HTTP, webhook, OAuth, API followers
-│   ├── twitch/            # Helix, EventSub, vérif signature
-│   ├── chat/              # tmi.js → OSC
-│   ├── data/              # liste followers (viewers autorisés)
-│   ├── osc/               # client OSC
-│   └── public/            # UI (index.html)
+│   ├── Config.fs          # .env + variables d'environnement
+│   ├── Osc.fs             # encodage OSC (s, i) + envoi UDP
+│   ├── Signature.fs       # vérif HMAC EventSub
+│   ├── Events.fs          # EventSub → événement typé → adresse OSC
+│   ├── Helix.fs           # API Helix (broadcaster, followers)
+│   ├── Followers.fs       # liste followers (viewers autorisés)
+│   ├── Chat.fs            # chat IRC (TLS) → OSC
+│   ├── OAuth.fs           # « Renouveler le token »
+│   └── Program.fs         # serveur HTTP, routes
+├── wwwroot/               # UI (index.html)
+├── scripts/start-live.sh  # serveur + ngrok
 └── pd/                    # tes patches
 ```
 
@@ -124,6 +133,6 @@ twitch/
 
 ## Reprise plus tard
 
-1. `npm start` + ngrok si besoin pour EventSub.
+1. `bash scripts/start-live.sh` (ou `dotnet run` + ngrok) pour EventSub.
 2. Ouvrir `http://localhost:3000` pour followers + renouveler le token si expiré.
 3. Dans Pd : réception OSC sur le port configuré (`OSC_PORT`), brancher les adresses ci-dessus.
