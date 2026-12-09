@@ -1,4 +1,4 @@
-name: Push
+name: OBS plugin — Push
 run-name: ${{ github.ref_name }} push run 🚀
 on:
   push:
@@ -6,15 +6,18 @@ on:
       - master
       - main
       - 'release/**'
+    paths:
+      - 'obs/face-props-plugin/**'
+      - '.github/workflows/obs-plugin-*.yaml'
     tags:
-      - '*'
+      - 'face-props-plugin/*'
 permissions:
   contents: write
 jobs:
 
   build-project:
     name: Build Project 🧱
-    uses: ./.github/workflows/build-project.yaml
+    uses: ./.github/workflows/obs-plugin-build-project.yaml
     secrets: inherit
     permissions:
       contents: read
@@ -35,16 +38,18 @@ jobs:
           if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
           shopt -s extglob
 
-          case "${GITHUB_REF_NAME}" in
+          # Tag de la forme face-props-plugin/X.Y.Z : on retire le préfixe
+          version="${GITHUB_REF_NAME#face-props-plugin/}"
+          case "${version}" in
             +([0-9]).+([0-9]).+([0-9]) )
               echo 'validTag=true' >> $GITHUB_OUTPUT
               echo 'prerelease=false' >> $GITHUB_OUTPUT
-              echo "version=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
+              echo "version=${version}" >> $GITHUB_OUTPUT
               ;;
             +([0-9]).+([0-9]).+([0-9])-@(beta|rc)*([0-9]) )
               echo 'validTag=true' >> $GITHUB_OUTPUT
               echo 'prerelease=true' >> $GITHUB_OUTPUT
-              echo "version=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
+              echo "version=${version}" >> $GITHUB_OUTPUT
               ;;
             *) echo 'validTag=false' >> $GITHUB_OUTPUT ;;
           esac
@@ -101,7 +106,7 @@ jobs:
         with:
           draft: true
           prerelease: ${{ fromJSON(steps.check.outputs.prerelease) }}
-          tag_name: ${{ steps.check.outputs.version }}
+          tag_name: ${{ github.ref_name }}
           name: ${{ needs.build-project.outputs.pluginName }} ${{ steps.check.outputs.version }}
           body_path: ${{ github.workspace }}/CHECKSUMS.txt
           files: |

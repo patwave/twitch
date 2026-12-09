@@ -1,10 +1,12 @@
-name: Pull Request
+name: OBS plugin — Pull Request
 run-name: ${{ github.event.pull_request.title }} pull request run 🚀
 on:
   workflow_dispatch:
   pull_request:
-    paths-ignore:
-      - '**.md'
+    paths:
+      - 'obs/face-props-plugin/**'
+      - '.github/workflows/obs-plugin-*.yaml'
+      - '!**.md'
     branches: [master, main]
     types: [ opened, synchronize, reopened ]
 permissions:
@@ -16,7 +18,7 @@ jobs:
 
   build-project:
     name: Build Project 🧱
-    uses: ./.github/workflows/build-project.yaml
+    uses: ./.github/workflows/obs-plugin-build-project.yaml
     secrets: inherit
     permissions:
       contents: read

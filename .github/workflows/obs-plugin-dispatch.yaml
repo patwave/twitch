@@ -1,4 +1,4 @@
-name: Dispatch
+name: OBS plugin — Dispatch
 run-name: Dispatched Repository Actions - ${{ inputs.job }} ⌛️
 on:
   workflow_dispatch:
@@ -14,5 +14,5 @@ permissions:
 jobs:
   check-and-build:
     if: inputs.job == 'build'
-    uses: ./.github/workflows/build-project.yaml
+    uses: ./.github/workflows/obs-plugin-build-project.yaml
     secrets: inherit

@@ -1,0 +1,9 @@
+# Sources lourdes des emotes : stockées avec Git LFS (git lfs install une fois par machine)
+emotes/**/*.kra       filter=lfs diff=lfs merge=lfs -text
+emotes/**/*.psd       filter=lfs diff=lfs merge=lfs -text
+emotes/**/*.clip      filter=lfs diff=lfs merge=lfs -text
+emotes/**/*.procreate filter=lfs diff=lfs merge=lfs -text
+emotes/**/*.afphoto   filter=lfs diff=lfs merge=lfs -text
+emotes/**/*.afdesign  filter=lfs diff=lfs merge=lfs -text
+emotes/**/*.xcf       filter=lfs diff=lfs merge=lfs -text
+emotes/**/*.aseprite  filter=lfs diff=lfs merge=lfs -text
