@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face Props</title>
+<style>
+  :root { --bg: #111; --panel: rgba(20,20,24,.92); --fg: #eee; --muted: #999; --accent: #ffb000; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
+    font: 13px/1.4 system-ui, sans-serif; }
+  html.obs, html.obs body { background: transparent; }
+  video { display: none; }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #stage.mirror { transform: scaleX(-1); }
+  #status { position: fixed; left: 8px; bottom: 8px; padding: 4px 8px; border-radius: 4px;
+    background: rgba(0,0,0,.6); color: var(--accent); pointer-events: none; }
+  #status:empty { display: none; }
+  #tabPrompt { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    font: 600 18px system-ui, sans-serif; padding: 14px 22px; border-radius: 8px; border: 0;
+    background: var(--accent); color: #111; cursor: pointer; }
+  #tabPrompt[hidden] { display: none; }
+  #panel { position: fixed; top: 8px; right: 8px; width: 290px; max-height: calc(100% - 16px); overflow: auto;
+    background: var(--panel); border: 1px solid #333; border-radius: 6px; padding: 10px 12px; box-sizing: border-box; }
+  #panel[hidden] { display: none; }
+  #panel h1 { font-size: 14px; margin: 0 0 8px; }
+  #panel label { display: block; margin: 6px 0 2px; color: var(--muted); }
+  #panel select, #panel input[type=text], #panel input[type=file] { width: 100%; box-sizing: border-box; }
+  #panel .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+  #panel .row label { display: inline; color: var(--fg); margin: 0; }
+  #panel textarea { width: 100%; box-sizing: border-box; height: 64px; font: 11px monospace; margin-top: 4px; }
+  #panel small { color: var(--muted); display: block; margin-top: 6px; }
+</style>
+</head>
+<body>
+<video id="video" playsinline muted loop></video>
+<canvas id="stage"></canvas>
+<div id="status"></div>
+<button type="button" id="tabPrompt" class="pickTab" hidden>Choisir l'onglet de la vidéo…</button>
+
+<div id="panel" hidden>
+  <h1>Face Props <small style="display:inline">— touche H pour masquer</small></h1>
+
+  <label for="src">Source</label>
+  <select id="src">
+    <option value="tab">Onglet du navigateur (vidéo qui joue dans Chrome)</option>
+    <option value="webcam">Caméra (webcam, caméra virtuelle OBS…)</option>
+    <option value="file">Fichier vidéo</option>
+  </select>
+
+  <div id="tabBox">
+    <button type="button" class="pickTab" style="margin-top:6px;width:100%">Choisir un onglet…</button>
+  </div>
+
+  <div id="camBox">
+    <label for="device">Périphérique</label>
+    <select id="device"><option value="">(par défaut)</option></select>
+  </div>
+
+  <div id="fileBox">
+    <label for="file">Vidéo du dossier videos/</label>
+    <select id="file"><option value="">—</option></select>
+    <label for="pick">…ou fichier local (non mémorisable dans l'URL)</label>
+    <input type="file" id="pick" accept="video/*">
+  </div>
+
+  <label for="mode">Rendu</label>
+  <select id="mode">
+    <option value="composite">Vidéo + accessoires</option>
+    <option value="overlay">Accessoires seuls (fond transparent)</option>
+  </select>
+
+  <div class="row">
+    <label><input type="checkbox" id="mirror"> Miroir</label>
+    <label><input type="checkbox" id="audio"> Son</label>
+  </div>
+
+  <label>Accessoires</label>
+  <div class="row" id="propsBox"></div>
+
+  <label for="smooth">Lissage <span id="smoothVal"></span></label>
+  <input type="range" id="smooth" min="0" max="0.95" step="0.05" style="width:100%">
+
+  <label for="url">URL pour la source Navigateur d'OBS</label>
+  <textarea id="url" readonly></textarea>
+  <small>Dans OBS, la page démarre panneau masqué. Taille de la source = résolution de la vidéo.</small>
+</div>
+
+<!-- chargé avec un paramètre unique pour contourner le cache (OBS garde sinon l'ancienne version) -->
+<script type="module">import("./app.js?t=" + Date.now());</script>
+</body>
+</html>
