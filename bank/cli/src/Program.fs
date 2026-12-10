@@ -17,6 +17,7 @@ let aide = """bank — the stream's music bank
                                                  next mark; or a range of parts (A-C, 2-3)
                                 --duration <s>   stop each movement after s seconds
                                 --volume <0-100> --speed <%>   --port 9000 --reply 9001 --host
+                                --threshold <dB> --ratio <n>   compression of the mix (default -3 dB, 20)
   bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
   bank run [works] [--force]    rebuild and interpret again what changed, and only that
   bank doctor                   descriptions, sounds, events, played versions, duration vs target
@@ -113,7 +114,7 @@ let midisDe racine (args: string list) =
 
 // ── jouer ───────────────────────────────────────────────────────────────────────────────────────
 
-let optionsJouer = set [ "--duration"; "--volume"; "--speed"; "--port"; "--reply"; "--host"; "--marker" ]
+let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker" ]
 
 let jouer racine (args: string list) =
     let rec separer quoi (opts: Map<string, string>) = function

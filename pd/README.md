@@ -14,7 +14,10 @@ Puis :
 bank play Winter
 ```
 
-Clavier dans le terminal : espace pause, `n` suivant, `q` arrêt, `+` / `-` vitesse, `v` / `V` volume général.
+Clavier dans le terminal : espace pause, `n` suivant, `q` arrêt, `+` / `-` vitesse, `v` / `V` volume général,
+`c` / `C` seuil de compression (pas de 1 dB), `r` / `R` ratio (1, 2, 3, 4, 6, 8, 12, 20 ; 1 = aucune). Ces réglages de
+sortie valent pour la séance : `bank play` les remet à leur valeur de départ (`--volume 85`, `--threshold -3`,
+`--ratio 20`).
 Réglage des voix : flèches gauche / droite pour choisir une voix, haut / bas pour son volume, `<` / `>` pour
 changer son son, `m` (ou `1`-`9`) pour la couper, `s` pour enregistrer son et volume de chaque voix, et la vitesse, dans le
 descriptif du mouvement. `bank play` règle le volume général à 85 au départ (`--volume`). Voir `bank/README.md`. Les cases de `[lecteur]` coupent aussi une voix et affichent son instrument.
@@ -32,9 +35,10 @@ stream.pd                    racine
 │   │                       À chaque chargement : étiquette = numéro de canal, voix rétablie
  │   ├ [pd synthese]         else/sfont~ FluidR3_GM.sf2 (une seule instance)
  │   └ [pd silence]          ctl 123 / 120 sur les 16 canaux
- ├ [pd volume]               /sortie/volume et /sortie/dsp ; au chargement DSP allumé, volume 0,85
- ├ [sortie $0]               limiteur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
- │                           le volume arrive par [r $1.volume.sortie] sur l'entrée gauche de out~
+ ├ [pd volume]               /sortie/volume, /sortie/dsp et /sortie/compression ; au chargement DSP allumé, volume 0,85
+ ├ [sortie $0]               compresseur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
+ │                           le volume arrive par [r $1.volume.sortie] sur l'entrée gauche de out~ ;
+ │                           seuil et ratio par [r $1.compression.sortie]
  └ /lecteur/fin, /lecteur/pret → [oscformat] → [osc.sortie localhost 9001]
 ```
 
@@ -55,6 +59,7 @@ Entrée, UDP 9000 :
 | `/lecteur/ping` | — | répond `/lecteur/pret` |
 | `/sortie/volume` | `i` 0 à 100 | curseur de `[else/out~]`, envoyé en `set` (échelle quartique de out~) |
 | `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |
+| `/sortie/compression` | `i` seuil en dB, `i` ratio | compresseur du mélange (`else/compress~`, les deux canaux) ; au chargement −3 dB et 20 : un limiteur, que la musique de la banque (environ −29 dBFS efficaces) n'atteint presque jamais. Pour entendre une compression : seuil vers −35 à −25 dB |
 
 Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en réponse au ping.
 

@@ -1,9 +1,9 @@
 #N canvas 557 121 620 374 12;
-#X text 10 5 stream : racine du moteur audio — Pd 0.55-1 — v5;
+#X text 10 5 stream : racine du moteur audio — Pd 0.55-1 — v6;
 #X obj 10 30 osc.entree 9000;
 #X obj 10 55 route lecteur;
 #X obj 130 80 route sortie;
-#N canvas 0 33 330 343 volume 0;
+#N canvas 0 33 470 343 volume 0;
 #X obj 10 10 inlet;
 #X obj 10 35 route volume;
 #X obj 10 60 / 100;
@@ -26,6 +26,10 @@
 #X connect 8 1 9 0;
 #X connect 8 0 10 0;
 #X connect 10 0 11 0;
+#X obj 280 85 route compression;
+#X obj 280 110 s \$0.compression.sortie;
+#X connect 5 1 12 0;
+#X connect 12 0 13 0;
 #X restore 130 105 pd volume;
 #X obj 10 130 lecteur, f 13;
 #X obj 10 180 sortie \$0;

@@ -23,7 +23,7 @@ open Instrumentation
 open TwitchOsc.Osc
 
 /// Joue les mouvements `partitions` (leurs <mouvement>.mid) de la banque `racine`. Options : --host,
-/// --port, --reply, --duration, --speed, --volume, --marker (avec valeur), --score (sans).
+/// --port, --reply, --duration, --speed, --volume, --threshold, --ratio, --marker (avec valeur), --score (sans).
 let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     let opt cle defaut = opts.TryFind cle |> Option.defaultValue defaut
     let brut = opts.ContainsKey "--score"
@@ -71,6 +71,12 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         exit 1
     let mutable volume = int (opt "--volume" "85")
     pd.Send("/sortie/volume", [ I volume ])
+    // compression de la sortie (else/compress~, sur le mélange) : seuil en dB, ratio parmi `ratios` (1 = aucune)
+    let ratios = [ 1; 2; 3; 4; 6; 8; 12; 20 ]
+    let mutable seuil = int (opt "--threshold" "-3")
+    let mutable ratio = int (opt "--ratio" "20")
+    let envoyerCompression () = pd.Send("/sortie/compression", [ I seuil; I ratio ])
+    envoyerCompression ()
 
     Console.CancelKeyPress.Add(fun _ -> pd.Send("/lecteur/lecture", [ I 0 ]))
     let interactif = not Console.IsInputRedirected
@@ -162,6 +168,15 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                         vitesseEnregistree <- vitesse
                         printfn "   tempo_scale = %g saved: run bank run to rebuild the played version" echelle
                     modifie <- false
+                | 'c' | 'C' as t ->
+                    seuil <- max -60 (min 0 (seuil + (if t = 'C' then 1 else -1)))
+                    envoyerCompression ()
+                    printfn "   compression: threshold %d dB, ratio %d" seuil ratio
+                | 'r' | 'R' as t ->
+                    let i = ratios |> List.tryFindIndex (fun r -> r >= ratio) |> Option.defaultValue (ratios.Length - 1)
+                    ratio <- ratios[max 0 (min (ratios.Length - 1) (i + (if t = 'R' then 1 else -1)))]
+                    envoyerCompression ()
+                    printfn "   compression: threshold %d dB, ratio %d" seuil ratio
                 | 'v' | 'V' as t ->
                     volume <- max 0 (min 100 (volume + (if t = 'V' then 5 else -5)))
                     pd.Send("/sortie/volume", [ I volume ])
@@ -188,7 +203,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         resultat.Value
 
     if interactif then
-        printfn "space pause · n next · q quit · + / - speed · v / V main volume"
+        printfn "space pause · n next · q quit · + / - speed · v / V main volume · c / C threshold · r / R ratio"
         printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · s save in the description"
     let rec suite = function
         | m :: reste -> if jouer m then suite reste
