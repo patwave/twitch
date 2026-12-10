@@ -1,14 +1,14 @@
 % Export des événements de la partition pendant le rendu MIDI, pour les outils d'interprétation.
 %
 % Inclus par construire.fsx (lilypond -dinclude-settings=evenements.ly) : aucun fichier de la source
-% n'est modifié. Écrit <sortie>.evenements.tsv, une ligne par événement, colonnes séparées par des
+% n'est modifié. Écrit <sortie>.events.tsv, une ligne par événement, colonnes séparées par des
 % tabulations :
 %   moment   portée   voix   type   valeurs…
 % moment en rondes depuis le début (0.25 = une noire) ; une note d'ornement porte en plus la durée
 % de grâce, négative (0.5-0.0625).
 % Types : note <hauteur MIDI> <durée en rondes>, script <articulation> (trill, fermata, mordent,
-% staccato…), texte <texte> (Piano, Solo, Adagio…), nuance <p|f…>, liaison <-1 début|1 fin>,
-% lie, cresc/decresc <-1|1>, repere <texte du \mark>, mesure <num>/<den>, tempo <unité> <battements>.
+% staccato…), text <texte> (Piano, Solo, Adagio…), dynamic <p|f…>, slur <-1 début|1 fin>,
+% tie, cresc/decresc <-1|1>, mark <texte du \mark>, time <num>/<den>, tempo <unité> <battements>.
 
 \version "2.24.0"
 
@@ -31,7 +31,7 @@
      (if (and c (not (string-null? (ly:context-id c)))) (ly:context-id c) "-")))
 
 #(define (evenements-ecrire ctx . valeurs)
-   (let ((p (open-file (string-append (ly:parser-output-name) ".evenements.tsv") "a")))
+   (let ((p (open-file (string-append (ly:parser-output-name) ".events.tsv") "a")))
      (display (string-append
                (string-join
                 (append (list (evenements-moment ctx)
@@ -57,13 +57,13 @@
      ((articulation-event p ev)
       (evenements-ecrire ctx "script" (ly:event-property ev 'articulation-type)))
      ((text-script-event p ev)
-      (evenements-ecrire ctx "texte" (ly:event-property ev 'text)))
+      (evenements-ecrire ctx "text" (ly:event-property ev 'text)))
      ((absolute-dynamic-event p ev)
-      (evenements-ecrire ctx "nuance" (ly:event-property ev 'text)))
+      (evenements-ecrire ctx "dynamic" (ly:event-property ev 'text)))
      ((slur-event p ev)
-      (evenements-ecrire ctx "liaison" (ly:event-property ev 'span-direction)))
+      (evenements-ecrire ctx "slur" (ly:event-property ev 'span-direction)))
      ((tie-event p ev)
-      (evenements-ecrire ctx "lie"))
+      (evenements-ecrire ctx "tie"))
      ((crescendo-event p ev)
       (evenements-ecrire ctx "cresc" (ly:event-property ev 'span-direction)))
      ((decrescendo-event p ev)
@@ -73,11 +73,11 @@
    (make-performer
     (listeners
      ((ad-hoc-mark-event p ev)
-      (evenements-ecrire ctx "repere" (ly:event-property ev 'text)))
+      (evenements-ecrire ctx "mark" (ly:event-property ev 'text)))
      ((rehearsal-mark-event p ev)
-      (evenements-ecrire ctx "repere" (ly:event-property ev 'label)))
+      (evenements-ecrire ctx "mark" (ly:event-property ev 'label)))
      ((time-signature-event p ev)
-      (evenements-ecrire ctx "mesure"
+      (evenements-ecrire ctx "time"
                          (ly:event-property ev 'numerator) "/" (ly:event-property ev 'denominator)))
      ((tempo-change-event p ev)
       (evenements-ecrire ctx "tempo"

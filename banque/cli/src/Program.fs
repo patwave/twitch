@@ -10,7 +10,7 @@ let aide = """bank — la banque musicale du stream
   bank list [mots…]             mouvements numérotés (titre, durée, état) ; avec des mots : ceux qui
                                 les contiennent tous (titre, compositeur, tags, description, sonnet…)
   bank play <quoi> [options]    fait jouer par Pd (pd/stream.pd ouvert) : numéros (4 5 7-9), œuvres
-                                (L-Hiver) ou mots-clés ; options de jouer.fsx (--duration, --volume,
+                                (Winter) ou mots-clés ; options de jouer.fsx (--duration, --volume,
                                 --speed, --score, --port, --reply, --host)
   bank status [œuvres]          ce qui est à jour, périmé ou retouché à la main (empreintes)
   bank run [œuvres] [--force]   reconstruit et réinterprète ce qui a changé, et seulement ça
@@ -131,7 +131,7 @@ let doctor racine =
     let constats = Doctor.diagnostiquer racine ms
     for c in constats |> List.sortBy (fun c -> not c.Grave, c.Ou) do
         printfn "  %s %-34s %s" (if c.Grave then rouge "✗" else jaune "·") c.Ou c.Quoi
-    let valide = ms |> List.filter (fun m -> m.Statut = "valide") |> List.sumBy (fun m -> m.Duree)
+    let valide = ms |> List.filter (fun m -> m.Statut = "validated") |> List.sumBy (fun m -> m.Duree)
     let total = ms |> List.sumBy (fun m -> m.Duree)
     printfn "\nvalidé : %s sur %s visées (%.0f %%) ; à valider : %s"
         (Etapes.formatDuree valide) (Etapes.formatDuree objectif) (100.0 * valide / objectif) (Etapes.formatDuree (total - valide))

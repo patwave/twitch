@@ -49,8 +49,8 @@ let mouvementsDe (racine: string) =
     |> List.mapi (fun i (o, m) ->
         let d = descriptif m
         let toml = if File.Exists d then Some(Tomlyn.Toml.ToModel(File.ReadAllText d)) else None
-        let titre = toml |> Option.map (fun t -> chaine t "titre") |> Option.filter ((<>) "") |> Option.defaultValue (Path.GetFileNameWithoutExtension m)
-        let statut = toml |> Option.map (fun t -> chaine t "statut") |> Option.defaultValue "?"
+        let titre = toml |> Option.map (fun t -> chaine t "title") |> Option.filter ((<>) "") |> Option.defaultValue (Path.GetFileNameWithoutExtension m)
+        let statut = toml |> Option.map (fun t -> chaine t "status") |> Option.defaultValue "?"
         let joue = joue m
         let duree = Etapes.duree (if File.Exists joue then joue else m)
         let texte =
@@ -71,7 +71,7 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
     let sons =
         let c = Path.Combine(racine, "instrumentation.toml")
         if File.Exists c then
-            match Tomlyn.Toml.ToModel(File.ReadAllText c).TryGetValue "sons" with
+            match Tomlyn.Toml.ToModel(File.ReadAllText c).TryGetValue "sounds" with
             | true, (:? TomlTable as t) -> t.Keys |> Set.ofSeq
             | _ -> Set.empty
         else Set.empty
@@ -94,14 +94,14 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
         match m.Descriptif with
         | None -> yield { Grave = true; Ou = ou; Quoi = "pas de descriptif (.toml)" }
         | Some t ->
-            match t.TryGetValue "voix" with
+            match t.TryGetValue "voices" with
             | true, (:? TomlTableArray as voix) ->
                 for v in voix do
-                    let son = chaine v "son"
-                    if son = "" then yield { Grave = true; Ou = ou; Quoi = sprintf "voix %s sans son" (chaine v "piste") }
+                    let son = chaine v "sound"
+                    if son = "" then yield { Grave = true; Ou = ou; Quoi = sprintf "voix %s sans son" (chaine v "track") }
                     elif not (sons.Contains son) then yield { Grave = true; Ou = ou; Quoi = sprintf "son « %s » absent de instrumentation.toml" son }
-            | _ -> yield { Grave = true; Ou = ou; Quoi = "descriptif sans [[voix]]" }
-            match t.TryGetValue "a_ecouter" with
+            | _ -> yield { Grave = true; Ou = ou; Quoi = "descriptif sans [[voices]]" }
+            match t.TryGetValue "to_listen" with
             | true, (:? TomlTable as a) ->
                 match a.TryGetValue "points" with
                 | true, (:? TomlArray as p) when p.Count > 0 -> yield { Grave = false; Ou = ou; Quoi = sprintf "%d point(s) à écouter" p.Count }

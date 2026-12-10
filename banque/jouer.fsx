@@ -5,7 +5,7 @@
 //          [--host 127.0.0.1] [--port 9000] [--reply 9001] [--duration <s>] [--speed <%>] [--volume <0-100>]
 //          [--score]
 //
-// Joue la version interprétée d'un mouvement (<mouvement>.joue.mid, voir interpreter.fsx) quand elle
+// Joue la version interprétée d'un mouvement (<mouvement>.played.mid, voir interpreter.fsx) quand elle
 // existe ; --score joue le MIDI brut de la partition.
 //
 // Au démarrage, /lecteur/ping doit recevoir /lecteur/pret : sinon stream.pd n'est pas ouvert.
@@ -23,12 +23,12 @@ open System.Text
 open Instrumentation
 open TwitchOsc.Osc
 
-/// Racine de la banque : premier dossier, en remontant depuis `depart`, qui contient banque.json.
+/// Racine de la banque : premier dossier, en remontant depuis `depart`, qui contient bank.json.
 let rec racineBanque (depart: string) =
-    if File.Exists(Path.Combine(depart, "banque.json")) then depart
+    if File.Exists(Path.Combine(depart, "bank.json")) then depart
     else
         match Directory.GetParent depart with
-        | null -> failwithf "banque.json introuvable au-dessus de %s : donner un chemin dans la banque" depart
+        | null -> failwithf "bank.json introuvable au-dessus de %s : donner un chemin dans la banque" depart
         | parent -> racineBanque parent.FullName
 
 let rec options (o: Map<string, string>) chemins (reste: string list) =
@@ -43,17 +43,17 @@ if chemins.IsEmpty then
     eprintfn "usage : dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre> [...] [--port 9000] [--reply 9001] [--duration s]"
     exit 1
 
-// Version interprétée (<mouvement>.joue.mid, interpreter.fsx) quand elle existe, sinon la partition.
+// Version interprétée (<mouvement>.played.mid, interpreter.fsx) quand elle existe, sinon la partition.
 // --score force le MIDI brut de la partition.
 let brut = opts.ContainsKey "--score"
 let interpretee (mid: string) =
-    let j = Path.ChangeExtension(mid, ".joue.mid")
-    if not brut && not (mid.EndsWith ".joue.mid") && File.Exists j then j else mid
+    let j = Path.ChangeExtension(mid, ".played.mid")
+    if not brut && not (mid.EndsWith ".played.mid") && File.Exists j then j else mid
 let midis =
     chemins |> List.collect (fun c ->
         let c = Path.GetFullPath c
         if Directory.Exists c then
-            Directory.GetFiles(c, "*.mid") |> Array.filter (fun f -> not (f.EndsWith ".joue.mid"))
+            Directory.GetFiles(c, "*.mid") |> Array.filter (fun f -> not (f.EndsWith ".played.mid"))
             |> Array.sort |> Array.map interpretee |> List.ofArray
         elif File.Exists c then [ interpretee c ]
         else

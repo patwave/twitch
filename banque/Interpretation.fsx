@@ -1,5 +1,5 @@
 // Bibliothèque des outils d'interprétation : table de référence (interpretation.toml de la banque),
-// événements de la partition (<mouvement>.evenements.tsv, produit par construire.fsx) et passage du
+// événements de la partition (<mouvement>.events.tsv, produit par construire.fsx) et passage du
 // temps de la partition (rondes) aux ticks du MIDI.
 #r "nuget: Tomlyn, 0.19.0"
 #load "Midi.fsx"
@@ -8,12 +8,12 @@ open System
 open System.IO
 open Tomlyn.Model
 
-/// Racine de la banque : premier dossier, en remontant depuis `depart`, qui contient banque.json.
+/// Racine de la banque : premier dossier, en remontant depuis `depart`, qui contient bank.json.
 let rec racineBanque (depart: string) =
-    if File.Exists(Path.Combine(depart, "banque.json")) then depart
+    if File.Exists(Path.Combine(depart, "bank.json")) then depart
     else
         match Directory.GetParent depart with
-        | null -> failwithf "banque.json introuvable au-dessus de %s" depart
+        | null -> failwithf "bank.json introuvable au-dessus de %s" depart
         | parent -> racineBanque parent.FullName
 
 // ── Table de référence ───────────────────────────────────────────────────────────────────────────
@@ -64,11 +64,11 @@ let lireEvenements (chemin: string) =
           Valeurs = List.ofArray c[4..] })
     |> List.ofArray
 
-/// Chemin des événements d'un MIDI de la banque : même nom, extension .evenements.tsv.
+/// Chemin des événements d'un MIDI de la banque : même nom, extension .events.tsv.
 let cheminEvenements (mid: string) =
     let d = Path.GetDirectoryName mid
-    let n = Path.GetFileNameWithoutExtension(mid).Replace(".joue", "")
-    Path.Combine(d, n + ".evenements.tsv")
+    let n = Path.GetFileNameWithoutExtension(mid).Replace(".played", "")
+    Path.Combine(d, n + ".events.tsv")
 
 let tick (division: int) (rondes: float) = int (round (rondes * 4.0 * float division))
 

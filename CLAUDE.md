@@ -20,7 +20,7 @@ Monorepo des outils Twitch de Patrice. Chaque sous-projet a son propre CLAUDE.md
 - Un dépôt = un rôle. La banque musicale est un dépôt à part, privé (`patwave/stream-midi`) : **données seulement** (MIDI, descriptifs `.toml`, sources, références). Jamais de `.fsx` ni de `.pd` dedans, et aucune musique ni soundfont ici (dépôt public).
 - Ne pas mélanger les langages dans un dossier : le F# d'un côté (`osc/`, `banque/`), les patchs Pd de l'autre (`pd/`).
 - Tout dépôt se clone sous `~/repo`.
-- **Aucun chemin en dur**, ni absolu ni propre au poste : un outil reçoit ses chemins en argument (la banque se retrouve en remontant jusqu'à `banque.json`) ; un patch reçoit ses fichiers par message et trouve ses ressources par un `declare -path` relatif au patch (les dépôts voisins sous `~/repo`). Un outil peut trouver ses fichiers voisins par `__SOURCE_DIRECTORY__`.
+- **Aucun chemin en dur**, ni absolu ni propre au poste : un outil reçoit ses chemins en argument (la banque se retrouve en remontant jusqu'à `bank.json`) ; un patch reçoit ses fichiers par message et trouve ses ressources par un `declare -path` relatif au patch (les dépôts voisins sous `~/repo`). Un outil peut trouver ses fichiers voisins par `__SOURCE_DIRECTORY__`.
 
 ## CI du plugin OBS
 

@@ -18,13 +18,13 @@ let evenementsChemin = option "--events" |> Option.defaultValue (cheminEvenement
 
 let racine = racineBanque (Path.GetDirectoryName(Path.GetFullPath evenementsChemin))
 let table = lireTable racine
-let tn = section table "nuances"
+let tn = section table "dynamics"
 let st = section table "solo-tutti"
 let f = Midi.lire entree
 let div = f.Division
 let evs = lireEvenements evenementsChemin |> List.filter (fun e -> not e.Grace)
 
-let depart = tn["depart"] :?> string
+let depart = tn["default"] :?> string
 // Mots des textes, du plus précis au plus général.
 let mots = [ "pianissimo", "pianissimo"; "piu piano", "piu-piano"; "fortissimo", "fortissimo"
              "mezzo piano", "mezzo-piano"; "mezzo forte", "mezzo-forte"; "piano", "piano"; "forte", "forte" ]
@@ -33,8 +33,8 @@ let signes = Map [ "pp", "pianissimo"; "p", "piano"; "mp", "mezzo-piano"; "mf", 
 
 let nuanceDe (e: Evenement) =
     match e.Type with
-    | "nuance" -> signes |> Map.tryFind (String.Join("", e.Valeurs))
-    | "texte" ->
+    | "dynamic" -> signes |> Map.tryFind (String.Join("", e.Valeurs))
+    | "text" ->
         let n = normaliser (String.Join(" ", e.Valeurs))
         mots |> List.tryFind (fun (m, _) -> n.Contains(" " + m + " ")) |> Option.map snd
     | _ -> None
@@ -47,8 +47,8 @@ let propres portee =
     |> List.sortBy fst
 
 /// Portée du soliste : celle qui porte des « Solo » / « Tutti ».
-let estSolo (e: Evenement) = e.Type = "texte" && (normaliser (String.Join(" ", e.Valeurs))).Contains " solo "
-let estTutti (e: Evenement) = e.Type = "texte" && (normaliser (String.Join(" ", e.Valeurs))).Contains " tutti "
+let estSolo (e: Evenement) = e.Type = "text" && (normaliser (String.Join(" ", e.Valeurs))).Contains " solo "
+let estTutti (e: Evenement) = e.Type = "text" && (normaliser (String.Join(" ", e.Valeurs))).Contains " tutti "
 let soliste = evs |> List.tryFind estSolo |> Option.map (fun e -> e.Portee)
 let passages =
     // (début, fin) des passages en solo
@@ -79,8 +79,8 @@ let changements portee =
             |> List.distinctBy fst
         siennes @ autres |> List.sortBy fst
 let enSolo t = passages |> List.exists (fun (a, b) -> t >= a && t < b)
-let bonusSoliste = int (nombre st "soliste_en_solo")
-let retraitOrchestre = int (nombre st "orchestre_sous_solo")
+let bonusSoliste = int (nombre st "soloist_in_solo")
+let retraitOrchestre = int (nombre st "orchestra_under_solo")
 
 printfn "%s : nuances" (Path.GetFileName entree)
 let sigs = Midi.signatures f

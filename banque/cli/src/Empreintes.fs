@@ -1,7 +1,7 @@
 /// Empreintes, comme franz pipeline : chaque étape note l'empreinte de ce qu'elle a lu et de ce
 /// qu'elle a écrit. Une étape est à refaire si une entrée a changé ; une sortie dont l'empreinte ne
 /// correspond plus a été modifiée à la main (on le signale au lieu de l'écraser en silence).
-/// Stockées dans <œuvre>/empreintes.json (données de la banque, à côté de ce qu'elles décrivent).
+/// Stockées dans <œuvre>/fingerprints.json (données de la banque, à côté de ce qu'elles décrivent).
 module Banque.Empreintes
 
 open System
@@ -28,7 +28,7 @@ type Etat =
     | Jamais
     | Retouche of fichiers: string list   // sorties modifiées depuis la dernière étape
 
-let private chemin (oeuvre: string) = Path.Combine(oeuvre, "empreintes.json")
+let private chemin (oeuvre: string) = Path.Combine(oeuvre, "fingerprints.json")
 
 let lire (oeuvre: string) : Map<string, Trace> =
     let c = chemin oeuvre
@@ -37,14 +37,14 @@ let lire (oeuvre: string) : Map<string, Trace> =
         let doc = JsonDocument.Parse(File.ReadAllText c).RootElement
         [ for e in doc.EnumerateObject() ->
             e.Name,
-            { Entrees = e.Value.GetProperty("entrees").GetString()
-              Sorties = [ for s in e.Value.GetProperty("sorties").EnumerateObject() -> s.Name, s.Value.GetString() ] |> Map.ofList } ]
+            { Entrees = e.Value.GetProperty("inputs").GetString()
+              Sorties = [ for s in e.Value.GetProperty("outputs").EnumerateObject() -> s.Name, s.Value.GetString() ] |> Map.ofList } ]
         |> Map.ofList
 
 let ecrire (oeuvre: string) (traces: Map<string, Trace>) =
     let o = Collections.Generic.SortedDictionary<string, obj>()
     for KeyValue(k, t) in traces do
-        o[k] <- {| entrees = t.Entrees; sorties = Collections.Generic.SortedDictionary<string, string>(t.Sorties) |}
+        o[k] <- {| inputs = t.Entrees; outputs = Collections.Generic.SortedDictionary<string, string>(t.Sorties) |}
     File.WriteAllText(chemin oeuvre, JsonSerializer.Serialize(o, JsonSerializerOptions(WriteIndented = true)) + "\n")
 
 /// État d'une étape `cle` de l'œuvre, d'après ses entrées et ses sorties actuelles.

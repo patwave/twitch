@@ -22,7 +22,7 @@ let evenementsChemin = option "--events" |> Option.defaultValue (cheminEvenement
 
 let racine = racineBanque (Path.GetDirectoryName(Path.GetFullPath evenementsChemin))
 let table = lireTable racine
-let ph, ap = section table "phrase", section table "appui"
+let ph, ap = section table "phrase", section table "appoggiatura"
 let r nom = nombre ph nom
 let f = Midi.lire entree
 let div = f.Division
@@ -38,7 +38,7 @@ let ticksDe portee typ valeur =
 
 /// Liaisons d'une portée : (début, fin) en ticks.
 let liaisons portee =
-    let l = evs |> List.filter (fun e -> e.Portee = portee && e.Type = "liaison")
+    let l = evs |> List.filter (fun e -> e.Portee = portee && e.Type = "slur")
             |> List.map (fun e -> tick div e.Rondes, e.Valeurs = [ "-1" ]) |> List.sortBy fst
     let rec go acc ouvert = function
         | (t, true) :: r -> go acc (Some t) r
@@ -92,10 +92,10 @@ let traiter (p: Midi.Piste) =
     let metrique t =
         let (_, temps, (num, _), _) = Midi.position div sigs t
         let surTemps = abs (temps - round temps) < 1e-6
-        if not surTemps then r "note_hors_temps"
-        elif round temps = 0.0 then r "accent_premier_temps"
-        elif num = 4 && round temps = 2.0 then r "accent_temps_mi_fort"
-        else r "accent_autres_temps"
+        if not surTemps then r "offbeat"
+        elif round temps = 0.0 then r "downbeat_accent"
+        elif num = 4 && round temps = 2.0 then r "midbar_accent"
+        else r "beat_accent"
     let surTemps t = let (_, temps, _, _) = Midi.position div sigs t in abs (temps - round temps) < 1e-6
     let tickTemps t = let (_, _, _, tt) = Midi.position div sigs t in tt
 
@@ -126,24 +126,24 @@ let traiter (p: Midi.Piste) =
             | _ -> k
         if rapide t then remonter 0 t else 0
 
-    let amplVel = r "variation_velocite"
-    let amplMs = r "variation_attaque_ms"
-    let periode = r "periode_variation"
+    let amplVel = r "velocity_variation"
+    let amplMs = r "onset_variation_ms"
+    let periode = r "variation_period"
     let ns2 =
         arr |> Array.map (fun n ->
             let t = n.Debut
             let enTemps = float t / float (tickTemps t)
             // vélocité : nuance + mesure + appui + répétition + variation lente bornée
             let mutable v = float n.Velocite + metrique t
-            if appui.Contains t then v <- v + nombre ap "velocite"
-            elif longue t then v <- v + nombre ap "note_longue_velocite"
-            if resolution.Contains t then v <- v + nombre ap "resolution_velocite"
-            if debutsLiaison.Contains t then v <- v + r "debut_liaison"
+            if appui.Contains t then v <- v + nombre ap "velocity"
+            elif longue t then v <- v + nombre ap "long_note_velocity"
+            if resolution.Contains t then v <- v + nombre ap "resolution_velocity"
+            if debutsLiaison.Contains t then v <- v + r "slur_start"
             let k = rangRepetee t
             if k > 0 then
-                v <- v - r "repetee_decroissance" * float (min k 3) + (if k % 2 = 1 then -1.0 else 1.0) * r "repetee_archet"
+                v <- v - r "repeated_decay" * float (min k 3) + (if k % 2 = 1 then -1.0 else 1.0) * r "repeated_bowing"
             // la variation ne dépasse pas la moitié du plus petit écart voulu : elle n'inverse rien
-            let borne = min amplVel (abs (r "note_hors_temps") / 2.0)
+            let borne = min amplVel (abs (r "offbeat") / 2.0)
             v <- v + borne * varVel (enTemps / periode)
             // longueur
             // valeur écrite : jusqu'à l'attaque suivante. LilyPond 2.24 raccourcit déjà une note
@@ -154,13 +154,13 @@ let traiter (p: Midi.Piste) =
                 | Some t2 -> min (n.Fin - t) (t2 - t)
                 | None -> n.Fin - t
             let facteur =
-                if staccatos.Contains t then r "staccato_longueur"
+                if staccatos.Contains t then r "staccato_length"
                 elif appui.Contains t then 1.0
-                elif finsLiaison.Contains t then r "fin_liaison_longueur"
-                elif sousLiaison t then r "legato_longueur"
-                elif resolution.Contains t then nombre ap "resolution_longueur"
-                elif rapide t then r "longueur_notes_rapides"
-                else r "longueur"
+                elif finsLiaison.Contains t then r "slur_end_length"
+                elif sousLiaison t then r "legato_length"
+                elif resolution.Contains t then nombre ap "resolution_length"
+                elif rapide t then r "fast_notes_length"
+                else r "length"
             let fin = t + max (div / 32) (int (float valeur * facteur))
             // attaque : décalage lent en millisecondes, converti au tempo local ; moitié sur un temps
             let us = carte |> List.filter (fun (t0, _) -> t0 <= t) |> List.last |> snd

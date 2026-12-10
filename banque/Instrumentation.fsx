@@ -1,7 +1,7 @@
 // Instrumentation d'un MIDI de la banque : pour chaque voix du descriptif, son canal MIDI et le rendu
 // du son qu'elle a choisi. Bibliothèque, chargée par #load (jouer.fsx) ; ne s'exécute pas seule.
 //
-// <œuvre>.toml, [[voix]] piste + instrument + son → instrumentation.toml (racine de la banque),
+// <œuvre>.toml, [[voices]] track + instrument + sound → instrumentation.toml (racine de la banque),
 // son → sfont { banque, programme } ; la piste MIDI du même nom donne le canal.
 #r "nuget: Tomlyn, 0.19.0"
 open System.IO
@@ -21,10 +21,10 @@ let private table (t: TomlTable) (cle: string) =
 
 /// Catalogue instrumentation.toml : nom du son → rendu soundfont.
 let lireCatalogue (racineBanque: string) =
-    let sons = table (Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml")))) "sons"
+    let sons = table (Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml")))) "sounds"
     [ for KeyValue(nom, v) in sons do
         let sfont = table (v :?> TomlTable) "sfont"
-        nom, { Banque = int (sfont["banque"] :?> int64); Programme = int (sfont["programme"] :?> int64) } ]
+        nom, { Banque = int (sfont["bank"] :?> int64); Programme = int (sfont["program"] :?> int64) } ]
     |> Map.ofList
 
 let private be32 (b: byte[]) i = (int b[i] <<< 24) ||| (int b[i + 1] <<< 16) ||| (int b[i + 2] <<< 8) ||| int b[i + 3]
@@ -65,18 +65,18 @@ let canauxParPiste (midi: string) =
     List.ofSeq pistes
 
 /// Voix d'un MIDI de la banque, d'après le descriptif <même nom>.toml et le catalogue. Une voix sans
-/// `son`, ou dont la piste n'existe pas dans le MIDI, est une erreur : mieux vaut le savoir avant de jouer.
+/// `sound`, ou dont la piste n'existe pas dans le MIDI, est une erreur : mieux vaut le savoir avant de jouer.
 let voixPour (racineBanque: string) (midi: string) =
-    let descriptif = Path.ChangeExtension(midi.Replace(".joue.mid", ".mid"), ".toml")
+    let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
     if not (File.Exists descriptif) then failwithf "descriptif absent : %s" descriptif
     let catalogue = lireCatalogue racineBanque
     let canaux = canauxParPiste midi |> Map.ofList
-    match Toml.ToModel(File.ReadAllText descriptif).TryGetValue "voix" with
+    match Toml.ToModel(File.ReadAllText descriptif).TryGetValue "voices" with
     | true, (:? TomlTableArray as voix) ->
         [ for v in voix do
-            let piste = string v["piste"]
+            let piste = string v["track"]
             let son =
-                match v.TryGetValue "son" with
+                match v.TryGetValue "sound" with
                 | true, (:? string as s) -> s
                 | _ -> failwithf "%s : voix %s sans son" (Path.GetFileName descriptif) piste
             let rendu =
@@ -88,4 +88,4 @@ let voixPour (racineBanque: string) (midi: string) =
                 | Some c -> c + 1
                 | None -> failwithf "%s : piste « %s » absente du MIDI" (Path.GetFileName midi) piste
             { Canal = canal; Nom = string v["instrument"]; Son = son; Rendu = rendu } ]
-    | _ -> failwithf "%s : aucune [[voix]]" (Path.GetFileName descriptif)
+    | _ -> failwithf "%s : aucune [[voices]]" (Path.GetFileName descriptif)

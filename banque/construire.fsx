@@ -2,11 +2,11 @@
 //
 //   dotnet fsi banque/construire.fsx <dossier de l'œuvre dans la banque> [--write]
 //
-// Étapes : version de LilyPond conforme à banque.json → copie de source/ dans un dossier
+// Étapes : version de LilyPond conforme à bank.json → copie de source/ dans un dossier
 // temporaire → corrections.patch → liste blanche du Scheme (lyscan) → LilyPond dans le bac à
 // sable (pas de réseau, écriture limitée à la sortie) → comparaison note par note avec le MIDI
 // de référence Mutopia → comparaison octet par octet avec le MIDI commité. LilyPond exporte en même
-// temps les événements de la partition (evenements.ly → <mouvement>.evenements.tsv), lus par les
+// temps les événements de la partition (evenements.ly → <mouvement>.events.tsv), lus par les
 // outils d'interprétation (interpreter.fsx) ; le MIDI n'en est pas changé.
 // Sans --write, rien n'est modifié dans la banque : on vérifie seulement.
 open System
@@ -14,13 +14,13 @@ open System.Diagnostics
 open System.IO
 open System.Text.Json
 
-/// Racine de la banque : premier dossier, en remontant depuis `depart`, qui contient banque.json.
+/// Racine de la banque : premier dossier, en remontant depuis `depart`, qui contient bank.json.
 /// Aucun chemin en dur : les outils et la banque vivent dans des dépôts séparés.
 let rec racineBanque (depart: string) =
-    if File.Exists(Path.Combine(depart, "banque.json")) then depart
+    if File.Exists(Path.Combine(depart, "bank.json")) then depart
     else
         match Directory.GetParent depart with
-        | null -> failwithf "banque.json introuvable au-dessus de %s : donner un chemin dans la banque" depart
+        | null -> failwithf "bank.json introuvable au-dessus de %s : donner un chemin dans la banque" depart
         | parent -> racineBanque parent.FullName
 let outils = __SOURCE_DIRECTORY__
 let args = fsi.CommandLineArgs |> Array.skip 1
@@ -42,7 +42,7 @@ let echouer (message: string) =
     exit 1
 
 // 1. Version de LilyPond épinglée
-let banque = JsonDocument.Parse(File.ReadAllText(Path.Combine(racine, "banque.json"))).RootElement
+let banque = JsonDocument.Parse(File.ReadAllText(Path.Combine(racine, "bank.json"))).RootElement
 let versionAttendue = banque.GetProperty("lilypond").GetString()
 let _, versionTexte = lancer racine "lilypond" [ "--version" ]
 let premiereLigne = versionTexte.Split('\n')[0]
@@ -51,7 +51,7 @@ if not (premiereLigne.Contains(sprintf " %s " versionAttendue)) then
 printfn "LilyPond %s" versionAttendue
 
 // 2. Copie de la source et corrections
-let construction = JsonDocument.Parse(File.ReadAllText(Path.Combine(oeuvre, "construction.json"))).RootElement
+let construction = JsonDocument.Parse(File.ReadAllText(Path.Combine(oeuvre, "build.json"))).RootElement
 // Dossier temporaire, par son chemin réel : le profil du bac à sable compare des chemins sans liens
 // symboliques, et le dossier temporaire du système peut passer par un lien. realpath les résout.
 let tmp =
@@ -74,7 +74,7 @@ if code2 <> 0 then echouer "liste blanche : source refusée, à examiner à la m
 
 // 4. à 6. Chaque cible
 let mutable problemes = 0
-for cible in construction.GetProperty("cibles").EnumerateArray() do
+for cible in construction.GetProperty("targets").EnumerateArray() do
     let ly = cible.GetProperty("ly").GetString()
     let mid = cible.GetProperty("mid").GetString()
     let nom = Path.GetFileNameWithoutExtension mid
@@ -88,9 +88,9 @@ for cible in construction.GetProperty("cibles").EnumerateArray() do
     if code <> 0 || not (File.Exists produit) then
         echouer (sprintf "%s : LilyPond a échoué\n%s" ly journal)
     // Événements de la partition (evenements.ly) : à côté du MIDI, pour les outils d'interprétation
-    let evenements = Path.Combine(sortie, nom + ".evenements.tsv")
+    let evenements = Path.Combine(sortie, nom + ".events.tsv")
     if not (File.Exists evenements) then echouer (sprintf "%s : événements non produits" ly)
-    let evenementsBanque = Path.Combine(oeuvre, nom + ".evenements.tsv")
+    let evenementsBanque = Path.Combine(oeuvre, nom + ".events.tsv")
     if File.Exists evenementsBanque && File.ReadAllBytes evenementsBanque = File.ReadAllBytes evenements then
         printfn "%s : événements inchangés" (Path.GetFileName evenementsBanque)
     elif ecrire then
@@ -103,21 +103,21 @@ for cible in construction.GetProperty("cibles").EnumerateArray() do
     let reference = Path.Combine(oeuvre, cible.GetProperty("reference").GetString())
     let codeCmp, rapport = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit ]
     let accepte =
-        match cible.TryGetProperty "ecartAccepte" with
+        match cible.TryGetProperty "acceptedDifference" with
         | true, v -> Some(v.GetString())
         | _ -> None
     match codeCmp, accepte with
     | 0, _ -> printfn "%s : identique à la référence Mutopia" mid
     | _, Some raison ->
-        // ecartType = "durees" : l'écart n'est accepté que si les attaques (début, hauteur) restent identiques
-        let typeEcart = match cible.TryGetProperty "ecartType" with | true, v -> v.GetString() | _ -> ""
+        // ecartType = "durations" : l'écart n'est accepté que si les attaques (début, hauteur) restent identiques
+        let typeEcart = match cible.TryGetProperty "differenceType" with | true, v -> v.GetString() | _ -> ""
         let codeAttaques, _ =
-            if typeEcart = "durees" then lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit; "--ignore-durations" ]
+            if typeEcart = "durations" then lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit; "--ignore-durations" ]
             else 0, ""
         if codeAttaques <> 0 then
             printfn "%s : écart déclaré « durées » mais les attaques diffèrent\n%s" mid rapport
             problemes <- problemes + 1
-        else printfn "%s : écart accepté avec la référence (%s%s)" mid (if typeEcart = "durees" then "attaques identiques ; " else "") raison
+        else printfn "%s : écart accepté avec la référence (%s%s)" mid (if typeEcart = "durations" then "attaques identiques ; " else "") raison
     | _, None ->
         printfn "%s : ÉCART NON ACCEPTÉ avec la référence\n%s" mid rapport
         problemes <- problemes + 1

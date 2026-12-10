@@ -1,10 +1,10 @@
 // Acquiert une œuvre du Mutopia Project : sources LilyPond, MIDI publiés, provenance.
 //
 //   dotnet fsi banque/acquerir.fsx <chemin Mutopia> <dossier de l'œuvre>
-//   ex. : dotnet fsi banque/acquerir.fsx ftp/VivaldiA/O8/spring <banque>/a-valider/Vivaldi/Le-Printemps
+//   ex. : dotnet fsi banque/acquerir.fsx ftp/VivaldiA/O8/spring <banque>/to-validate/Vivaldi/Spring
 //
 // Remplit source/ (fichiers .ly et Makefile, à plat, intacts), reference/ (MIDI publiés par
-// Mutopia, construits avec la version de LilyPond d'origine) et un construction.json de départ.
+// Mutopia, construits avec la version de LilyPond d'origine) et un build.json de départ.
 // N'exécute rien de ce qui est téléchargé : la liste blanche et la compilation viennent après
 // (preparer.fsx). Les appels à l'API GitHub sont anonymes (60 par heure suffisent).
 open System
@@ -86,13 +86,13 @@ let version =
 let construction =
     {| source = "Mutopia Project, " + cheminMutopia
        mutopiaCommitSource = commitSource
-       mutopiaCommitTelechargement = commitMaitre
+       mutopiaCommitDownload = commitMaitre
        mutopiaReference = champ "footer"
-       licence = champ "copyright"
-       saisie = champ "maintainer"
+       license = champ "copyright"
+       typesetter = champ "maintainer"
        lilypondSource = version
-       cibles = ([||]: obj[]) |}
+       targets = ([||]: obj[]) |}
 File.WriteAllText(
-    Path.Combine(oeuvre, "construction.json"),
+    Path.Combine(oeuvre, "build.json"),
     JsonSerializer.Serialize(construction, JsonSerializerOptions(WriteIndented = true, Encoder = Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)))
 printfn "provenance : %s, licence « %s », LilyPond %s" (champ "footer") (champ "copyright") version

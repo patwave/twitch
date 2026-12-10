@@ -1,5 +1,5 @@
 // Interprète les mouvements d'une œuvre : enchaîne les quatre outils sur le MIDI de la partition et
-// écrit <mouvement>.joue.mid à côté, que jouer.fsx joue par défaut.
+// écrit <mouvement>.played.mid à côté, que jouer.fsx joue par défaut.
 //
 //   dotnet fsi banque/interpreter.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,nuances,phrase,ornements]
 //
@@ -23,7 +23,7 @@ let mouvements =
     chemins |> Array.toList |> List.collect (fun c ->
         let c = Path.GetFullPath c
         if Directory.Exists c then
-            Directory.GetFiles(c, "*.mid") |> Array.filter (fun f -> not (f.EndsWith ".joue.mid")) |> Array.sort |> List.ofArray
+            Directory.GetFiles(c, "*.mid") |> Array.filter (fun f -> not (f.EndsWith ".played.mid")) |> Array.sort |> List.ofArray
         elif File.Exists c then [ c ]
         else (eprintfn "introuvable : %s" c; exit 1))
 if mouvements.IsEmpty then
@@ -38,12 +38,12 @@ let lancer (outil: string) (arguments: string list) =
     if p.ExitCode <> 0 then (eprintfn "ÉCHEC : %s" outil; exit 1)
 
 for mid in mouvements do
-    let evenements = Path.ChangeExtension(mid, ".evenements.tsv")
+    let evenements = Path.ChangeExtension(mid, ".events.tsv")
     if not (File.Exists evenements) then
         eprintfn "%s : événements absents ; relancer construire.fsx --write sur l'œuvre" (Path.GetFileName evenements)
         exit 1
     let descriptif = Path.ChangeExtension(mid, ".toml")
-    let sortie = Path.ChangeExtension(mid, ".joue.mid")
+    let sortie = Path.ChangeExtension(mid, ".played.mid")
     let tmp = Path.Combine(Path.GetTempPath(), "interpreter-" + Guid.NewGuid().ToString("N"))
     Directory.CreateDirectory tmp |> ignore
     let mutable courant = mid

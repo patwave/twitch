@@ -1,6 +1,6 @@
 /// Les étapes de la chaîne, leurs entrées et leurs sorties, et leur exécution par les scripts F#.
 ///   construire (par œuvre)    : source + corrections → MIDI de partition + événements
-///   interpreter (par mouvement) : MIDI + événements + interpretation.toml + descriptif → .joue.mid
+///   interpreter (par mouvement) : MIDI + événements + interpretation.toml + descriptif → .played.mid
 module Banque.Etapes
 
 open System
@@ -20,10 +20,10 @@ let lancer (arguments: string list) =
 let entreesConstruire (racine: string) (o: Oeuvre) =
     [ yield! Directory.GetFiles(Path.Combine(o.Dossier, "source"))
       yield Path.Combine(o.Dossier, "corrections.patch")
-      yield Path.Combine(o.Dossier, "construction.json")
-      let r = Path.Combine(o.Dossier, "retouches.json")
+      yield Path.Combine(o.Dossier, "build.json")
+      let r = Path.Combine(o.Dossier, "edits.json")
       if File.Exists r then yield r
-      yield Path.Combine(racine, "banque.json")
+      yield Path.Combine(racine, "bank.json")
       for s in [ "construire.fsx"; "evenements.ly"; "lyscan.fsx"; "midicmp.fsx"; "lilypond.sb" ] -> script s ]
 
 let sortiesConstruire (o: Oeuvre) =
@@ -34,12 +34,12 @@ let entreesInterpreter (racine: string) (mid: string) =
       for s in [ "interpreter.fsx"; "tempo.fsx"; "nuances.fsx"; "phrase.fsx"; "ornements.fsx"
                  "Midi.fsx"; "Interpretation.fsx" ] -> script s ]
 
-let cleInterpreter (mid: string) = "interpreter/" + Path.GetFileNameWithoutExtension mid
+let cleInterpreter (mid: string) = "interpret/" + Path.GetFileNameWithoutExtension mid
 
 // ── États ───────────────────────────────────────────────────────────────────────────────────────
 
 let etatConstruire racine (o: Oeuvre) traces =
-    Empreintes.etat traces "construire" (entreesConstruire racine o) (sortiesConstruire o)
+    Empreintes.etat traces "build" (entreesConstruire racine o) (sortiesConstruire o)
 
 let etatInterpreter racine mid traces =
     Empreintes.etat traces (cleInterpreter mid) (entreesInterpreter racine mid) [ joue mid ]
@@ -51,7 +51,7 @@ let construire racine (o: Oeuvre) =
     let code = lancer [ script "construire.fsx"; o.Dossier; "--write" ]
     if code <> 0 then failwithf "%s : construction en échec" o.Nom
     Empreintes.lire o.Dossier
-    |> fun t -> Empreintes.tracer t "construire" (entreesConstruire racine o) (sortiesConstruire o)
+    |> fun t -> Empreintes.tracer t "build" (entreesConstruire racine o) (sortiesConstruire o)
     |> Empreintes.ecrire o.Dossier
 
 /// Interprète un mouvement et note ses empreintes.

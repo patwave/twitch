@@ -1,7 +1,7 @@
 // Prépare une œuvre acquise (acquerir.fsx) : de la source d'origine aux MIDI, avec le patch.
 //
 //   dotnet fsi banque/preparer.fsx <dossier de l'œuvre> <préfixe>
-//   ex. : dotnet fsi banque/preparer.fsx <banque>/a-valider/Vivaldi/Le-Printemps printemps
+//   ex. : dotnet fsi banque/preparer.fsx <banque>/to-validate/Vivaldi/Spring printemps
 //
 // Étapes, dans un dossier temporaire :
 //   liste blanche sur la source d'origine → retouches avant conversion (old-relative)
@@ -9,7 +9,7 @@
 //   → un fichier <préfixe>-<n>-midi.ly par bloc \score du fichier *-score.ly
 //   → LilyPond dans le bac à sable → comparaison note par note avec le MIDI publié
 // Écrit dans l'œuvre : corrections.patch (source d'origine → source compilable, wrappers compris),
-// les MIDI <préfixe>-<n>-<morceau>.mid et la liste des cibles de construction.json.
+// les MIDI <préfixe>-<n>-<morceau>.mid et la liste des cibles de build.json.
 // Un écart avec la référence n'arrête rien : il est signalé, à examiner puis à accepter ou corriger.
 // Ensuite : dotnet fsi banque/construire.fsx <dossier> doit redonner les mêmes MIDI.
 open System
@@ -85,18 +85,18 @@ if codeConv <> 0 then
 retirerLignes "override-auto-beam-setting"
 retirerLignes "revert-auto-beam-setting"
 
-// 4 bis. Retouches manuelles propres à l'œuvre : retouches.json = [ { fichier, avant, apres, raison } ]
+// 4 bis. Retouches manuelles propres à l'œuvre : edits.json = [ { file, before, after, reason } ]
 // Chaque « avant » doit apparaître exactement une fois dans la source convertie.
-let cheminRetouches = Path.Combine(oeuvre, "retouches.json")
+let cheminRetouches = Path.Combine(oeuvre, "edits.json")
 if File.Exists cheminRetouches then
     for r in (JsonNode.Parse(File.ReadAllText cheminRetouches)).AsArray() do
-        let f = Path.Combine(b, string r["fichier"])
-        let avant, apres = string r["avant"], string r["apres"]
+        let f = Path.Combine(b, string r["file"])
+        let avant, apres = string r["before"], string r["after"]
         let texte = File.ReadAllText f
         let n = (texte.Split([| avant |], StringSplitOptions.None).Length) - 1
-        if n <> 1 then echouer (sprintf "retouche introuvable ou ambiguë (%d) dans %s : %s" n (string r["fichier"]) avant)
+        if n <> 1 then echouer (sprintf "retouche introuvable ou ambiguë (%d) dans %s : %s" n (string r["file"]) avant)
         File.WriteAllText(f, texte.Replace(avant, apres))
-        printfn "retouche manuelle : %s — %s" (string r["fichier"]) (string r["raison"])
+        printfn "retouche manuelle : %s — %s" (string r["file"]) (string r["reason"])
 
 // 5. Un wrapper par bloc \score du fichier de partition
 let fichierScore =
@@ -127,10 +127,10 @@ let referencePour n =
 let cibles = JsonArray()
 // Écarts déjà acceptés lors d'une préparation précédente (par nom de MIDI) : conservés
 let acceptes =
-    let c = JsonNode.Parse(File.ReadAllText(Path.Combine(oeuvre, "construction.json")))
-    match c["cibles"] with
+    let c = JsonNode.Parse(File.ReadAllText(Path.Combine(oeuvre, "build.json")))
+    match c["targets"] with
     | null -> Map.empty
-    | t -> t.AsArray() |> Seq.choose (fun x -> match x["ecartAccepte"] with null -> None | e -> Some(string x["mid"], string e)) |> Map.ofSeq
+    | t -> t.AsArray() |> Seq.choose (fun x -> match x["acceptedDifference"] with null -> None | e -> Some(string x["mid"], string e)) |> Map.ofSeq
 let mutable ecarts = 0
 for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + 1, bl) do
     let morceau =
@@ -158,7 +158,7 @@ for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + 1, bl) do
             let codeCmp, rapport = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); Path.Combine(oeuvre, "reference", r); produit ]
             if codeCmp = 0 then printfn "%s.mid : identique à la référence %s" nom r
             elif acceptes.ContainsKey(nom + ".mid") then
-                cible["ecartAccepte"] <- JsonValue.Create acceptes[nom + ".mid"]
+                cible["acceptedDifference"] <- JsonValue.Create acceptes[nom + ".mid"]
                 printfn "%s.mid : écart accepté avec la référence %s (%s)" nom r acceptes[nom + ".mid"]
             else
                 printfn "%s.mid : ÉCART avec la référence %s\n%s" nom r rapport
@@ -172,10 +172,10 @@ let _, patch = lancer tmp "diff" [ "-ruN"; "a"; "b" ]
 File.WriteAllText(Path.Combine(oeuvre, "corrections.patch"), patch)
 printfn "corrections.patch : %d lignes" (patch.Split('\n').Length)
 
-// 7. Cibles dans construction.json (la provenance écrite par acquerir.fsx est conservée)
-let cheminConstruction = Path.Combine(oeuvre, "construction.json")
+// 7. Cibles dans build.json (la provenance écrite par acquerir.fsx est conservée)
+let cheminConstruction = Path.Combine(oeuvre, "build.json")
 let construction = JsonNode.Parse(File.ReadAllText cheminConstruction).AsObject()
-construction["cibles"] <- cibles
+construction["targets"] <- cibles
 File.WriteAllText(cheminConstruction, construction.ToJsonString(Text.Json.JsonSerializerOptions(WriteIndented = true, Encoder = Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)))
 
 Directory.Delete(tmp, true)

@@ -11,7 +11,7 @@ fichiers arrivent par message, la soundfont par un `declare -path` relatif au pa
 Puis, depuis la racine du dépôt :
 
 ```sh
-dotnet fsi banque/jouer.fsx <banque>/a-valider/Vivaldi/L-Hiver
+dotnet fsi banque/jouer.fsx <banque>/to-validate/Vivaldi/Winter
 ```
 
 Clavier dans le terminal : espace pause, `n` suivant, `q` arrêt, `1`-`9` coupe ou rétablit un canal,
@@ -61,7 +61,7 @@ Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en répo
   reverb interne de FluidSynth dans `[sfont~]`, alimentée par l'envoi propre aux instruments de la
   soundfont : elle ne se règle pas par message (aucun dans l'aide de `[sfont~]`).
 - Les changements de programme écrits dans le MIDI sont ignorés : l'instrumentation vient du
-  descriptif (`son` de chaque voix → `instrumentation.toml` de la banque).
+  descriptif (`sound` de chaque voix → `instrumentation.toml` de la banque).
 - `panic` de `[sfont~]` remet aussi les programmes à zéro : il n'est envoyé qu'au chargement, avant la
   configuration des voix. L'arrêt et la panique passent par `ctl 123` / `ctl 120`.
 - La ligne `#X declare` disparaît à chaque sauvegarde dans l'éditeur : vérifier qu'elle est toujours

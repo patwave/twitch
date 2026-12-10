@@ -2,10 +2,10 @@
 //
 //   dotnet fsi banque/tempo.fsx <entrée.mid> <sortie.mid> [--description <mouvement.toml>]
 //
-// Lit les indications de tempo de la partition (<mouvement>.evenements.tsv, à côté du MIDI de la
+// Lit les indications de tempo de la partition (<mouvement>.events.tsv, à côté du MIDI de la
 // banque), les traduit par la table interpretation.toml (milieu de la plage du terme, pour la battue
 // de la mesure), allonge les points d'orgue, et remplace tous les tempos du MIDI par cette carte.
-// Le descriptif peut corriger : [[tempo]] mesure = N, battue = X (temps = T facultatif, à partir de 1).
+// Le descriptif peut corriger : [[tempo]] bar = N, bpm = X (beat = T facultatif, à partir de 1).
 #load "Interpretation.fsx"
 open System
 open System.IO
@@ -26,7 +26,7 @@ let evs = lireEvenements evenementsChemin
 
 // Termes de la table, du plus long au plus court : « allegro non molto » avant « allegro ».
 let termes =
-    let t = section table "termes"
+    let t = section table "terms"
     [ for kv in t -> kv.Key, (kv.Value :?> Tomlyn.Model.TomlTable) ]
     |> List.sortByDescending (fun (k, _) -> k.Length)
 
@@ -36,28 +36,28 @@ let reconnaitre (texte: string) =
     if n.Trim().Split(' ').Length > 6 then None
     else termes |> List.tryFind (fun (k, _) -> n.Contains(" " + k.Replace('-', ' ') + " ")) |> Option.map fst
 
-/// Battue d'une mesure : "noire", "noire pointée" (plusieurs par mesure) ou "mesure" (à un temps).
+/// Battue d'une mesure : "quarter", "dotted-quarter" (plusieurs par mesure) ou "bar" (à un temps).
 let battueDe (num: int) (den: int) =
-    let b = section table "battue"
+    let b = section table "beat"
     match b.TryGetValue(sprintf "%d/%d" num den) with
     | true, (:? string as s) -> s
-    | _ -> if den = 8 && num % 3 = 0 then "noire pointée" else "noire"
+    | _ -> if den = 8 && num % 3 = 0 then "dotted-quarter" else "quarter"
 
 /// Noires par minute pour une battue donnée.
 let enNoires (battue: string) (num: int) (den: int) (v: float) =
     match battue with
-    | "noire pointée" -> v * 1.5
-    | "mesure" -> v * 4.0 * float num / float den
+    | "dotted-quarter" -> v * 1.5
+    | "bar" -> v * 4.0 * float num / float den
     | _ -> v
 
 /// Battements de la battue pour un terme, équivalent en noires par minute, et nom de la battue.
 let tempoDe (terme: string) (num: int) (den: int) =
-    let t = section table ("termes." + terme)
+    let t = section table ("terms." + terme)
     let battue = battueDe num den
-    let cle = match battue with "noire pointée" -> "composee" | "mesure" -> "un_temps" | _ -> "simple"
+    let cle = match battue with "dotted-quarter" -> "compound" | "bar" -> "one_beat" | _ -> "simple"
     match plage t cle, plage t "simple" with
     | Some(a, b), _ -> let v = round ((a + b) / 2.0) in v, enNoires battue num den v, battue
-    | None, Some(a, b) -> let v = round ((a + b) / 2.0) in v, v, "noire"   // terme lent : battu à la noire
+    | None, Some(a, b) -> let v = round ((a + b) / 2.0) in v, v, "quarter"   // terme lent : battu à la noire
     | _ -> failwithf "terme %s sans plage" terme
 
 let sigA tick = sigs |> List.filter (fun (t, _, _) -> t <= tick) |> List.last
@@ -65,16 +65,16 @@ let sigA tick = sigs |> List.filter (fun (t, _, _) -> t <= tick) |> List.last
 // 1. Indications de la partition, une par position (la première portée qui en porte une).
 let indications =
     evs
-    |> List.filter (fun e -> e.Type = "texte" && not e.Grace)
+    |> List.filter (fun e -> e.Type = "text" && not e.Grace)
     |> List.choose (fun e -> reconnaitre (String.Join(" ", e.Valeurs)) |> Option.map (fun k -> tick div e.Rondes, k, String.Join(" ", e.Valeurs)))
     |> List.distinctBy (fun (t, _, _) -> t)
     |> List.sortBy (fun (t, _, _) -> t)
 
-// Terme initial : celui de la partition au début, sinon celui du descriptif (tempo_indication).
+// Terme initial : celui de la partition au début, sinon celui du descriptif (tempo_marking).
 let termeDescriptif =
     descriptif |> Option.bind (fun d ->
         let m = Tomlyn.Toml.ToModel(File.ReadAllText d)
-        match m.TryGetValue "tempo_indication" with
+        match m.TryGetValue "tempo_marking" with
         | true, (:? string as s) -> reconnaitre s
         | _ -> None)
 let indications0 =
@@ -105,7 +105,7 @@ let carteBase =
     |> List.fold (fun acc (t, n, l) -> match acc with (_, n0, _) :: _ when n0 = n -> acc | _ -> (t, n, l) :: acc) []
     |> List.rev
 
-// 3. Corrections du descriptif : [[tempo]] mesure, temps, battue.
+// 3. Corrections du descriptif : [[tempo]] bar, beat, bpm.
 let corrections =
     match descriptif with
     | None -> []
@@ -114,14 +114,14 @@ let corrections =
         match m.TryGetValue "tempo" with
         | true, (:? Tomlyn.Model.TomlTableArray as a) ->
             [ for c in a do
-                let mesure = int (nombre c "mesure")
-                let temps = match c.TryGetValue "temps" with | true, _ -> nombre c "temps" - 1.0 | _ -> 0.0
+                let mesure = int (nombre c "bar")
+                let temps = match c.TryGetValue "beat" with | true, _ -> nombre c "beat" - 1.0 | _ -> 0.0
                 // tick du début de la mesure demandée
                 let t0 = Seq.initInfinite id |> Seq.map (fun k -> k * div / 4) |> Seq.find (fun t ->
                             let (ms, _, _, _) = Midi.position div sigs t in ms >= mesure)
                 let (_, _, (num, den), tickTemps) = Midi.position div sigs t0
                 let t = t0 + int (temps * float tickTemps)
-                let battue = nombre c "battue"
+                let battue = nombre c "bpm"
                 let noire = enNoires (battueDe num den) num den battue
                 yield t, noire, sprintf "correction du descriptif (battue = %.0f)" battue ]
         | _ -> []
@@ -132,7 +132,7 @@ let carte =
     |> List.sortBy (fun (t, _, _) -> t)
 
 // 4. Points d'orgue : la note la plus longue qui commence là est tenue `allongement` fois.
-let allongement = nombre (section table "fermata") "allongement"
+let allongement = nombre (section table "fermata") "stretch"
 let toutesNotes = f.Pistes |> List.collect (fun p -> fst (Midi.notes p))
 let tempoA tick = carte |> List.filter (fun (t, _, _) -> t <= tick) |> List.tryLast |> Option.map (fun (_, n, _) -> n) |> Option.defaultValue 120.0
 let orgues =

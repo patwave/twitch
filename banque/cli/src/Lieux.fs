@@ -1,7 +1,7 @@
 /// Où sont les choses : les scripts de banque/, la banque, les œuvres et leurs mouvements.
 /// Aucun chemin en dur : les scripts sont les voisins de cette source (__SOURCE_DIRECTORY__,
 /// fixé à la compilation), la banque se trouve par --bank, $BANK, en remontant depuis le
-/// dossier courant jusqu'à banque.json, ou à côté du dépôt twitch (les dépôts vivent sous ~/repo).
+/// dossier courant jusqu'à bank.json, ou à côté du dépôt twitch (les dépôts vivent sous ~/repo).
 module Banque.Lieux
 
 open System
@@ -14,7 +14,7 @@ let script nom = Path.Combine(outils, nom)
 
 let rec private remonter (d: string) =
     if String.IsNullOrEmpty d then None
-    elif File.Exists(Path.Combine(d, "banque.json")) then Some d
+    elif File.Exists(Path.Combine(d, "bank.json")) then Some d
     else remonter (Path.GetDirectoryName d)
 
 /// Racine de la banque.
@@ -28,22 +28,22 @@ let racine (option: string option) =
     candidats
     |> List.choose id
     |> List.map Path.GetFullPath
-    |> List.tryFind (fun d -> File.Exists(Path.Combine(d, "banque.json")))
+    |> List.tryFind (fun d -> File.Exists(Path.Combine(d, "bank.json")))
     |> function
         | Some d -> d
         | None -> failwith "banque introuvable : donner --bank <dossier>, ou $BANK, ou se placer dedans"
 
-/// Une œuvre : un dossier qui a un construction.json (sa source se reconstruit).
+/// Une œuvre : un dossier qui a un build.json (sa source se reconstruit).
 type Oeuvre = { Nom: string; Dossier: string }
 
 let oeuvres (racine: string) =
-    Directory.GetFiles(racine, "construction.json", SearchOption.AllDirectories)
+    Directory.GetFiles(racine, "build.json", SearchOption.AllDirectories)
     |> Array.map Path.GetDirectoryName
     |> Array.sort
     |> Array.map (fun d -> { Nom = Path.GetRelativePath(racine, d); Dossier = d })
     |> List.ofArray
 
-/// Œuvres désignées par un nom court (L-Hiver), un chemin relatif à la banque ou un chemin ; toutes
+/// Œuvres désignées par un nom court (Winter), un chemin relatif à la banque ou un chemin ; toutes
 /// si rien n'est donné.
 let choisir (racine: string) (noms: string list) =
     let toutes = oeuvres racine
@@ -58,13 +58,13 @@ let choisir (racine: string) (noms: string list) =
             | l -> l)
         |> List.distinct
 
-/// Mouvements d'une œuvre : ses MIDI de partition (pas les .joue.mid).
+/// Mouvements d'une œuvre : ses MIDI de partition (pas les .played.mid).
 let mouvements (o: Oeuvre) =
     Directory.GetFiles(o.Dossier, "*.mid")
-    |> Array.filter (fun f -> not (f.EndsWith ".joue.mid"))
+    |> Array.filter (fun f -> not (f.EndsWith ".played.mid"))
     |> Array.sort
     |> List.ofArray
 
-let joue (mid: string) = Path.ChangeExtension(mid, ".joue.mid")
-let evenements (mid: string) = Path.ChangeExtension(mid, ".evenements.tsv")
+let joue (mid: string) = Path.ChangeExtension(mid, ".played.mid")
+let evenements (mid: string) = Path.ChangeExtension(mid, ".events.tsv")
 let descriptif (mid: string) = Path.ChangeExtension(mid, ".toml")

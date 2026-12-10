@@ -19,7 +19,7 @@ let evenementsChemin = option "--events" |> Option.defaultValue (cheminEvenement
 
 let racine = racineBanque (Path.GetDirectoryName(Path.GetFullPath evenementsChemin))
 let table = lireTable racine
-let tr, mo = section table "ornements.trille", section table "ornements.mordant"
+let tr, mo = section table "ornaments.trill", section table "ornaments.mordent"
 let f = Midi.lire entree
 let div = f.Division
 let sigs = Midi.signatures f
@@ -50,13 +50,13 @@ let tickDeSec (s: float) =
     let rec go a b = if b - a <= 1 then b else (let m = (a + b) / 2 in if sec m < s then go m b else go a m)
     go 0 (Int32.MaxValue / 4)
 
-let vitesses = match plage tr "notes_par_seconde" with Some p -> p | None -> 8.0, 14.0
+let vitesses = match plage tr "notes_per_second" with Some p -> p | None -> 8.0, 14.0
 let acceleration = nombre tr "acceleration"
-let courtMs = nombre tr "court_ms"
-let velTr = nombre tr "velocite"
-let decroissance = nombre tr "decroissance_velocite"
-let appuiMs = nombre tr "appui_ms"
-let tour = (tr["terminaison"] :?> string) = "tour"
+let courtMs = nombre tr "short_ms"
+let velTr = nombre tr "velocity"
+let decroissance = nombre tr "velocity_decay"
+let appuiMs = nombre tr "lean_ms"
+let tour = (tr["ending"] :?> string) = "turn"
 
 /// Notes d'un trille sur la note n : (début, fin, hauteur, vélocité).
 let trille (n: Midi.Note) =
@@ -102,9 +102,9 @@ let trille (n: Midi.Note) =
 let mordant (n: Midi.Note) =
     let bas = voisin n.Hauteur n.Debut -1
     let s0 = sec n.Debut
-    let d = nombre mo "duree_ms" / 1000.0 / 3.0
+    let d = nombre mo "duration_ms" / 1000.0 / 3.0
     let t1, t2 = tickDeSec (s0 + d), tickDeSec (s0 + 2.0 * d)
-    let v2 = n.Velocite + int (nombre mo "velocite")
+    let v2 = n.Velocite + int (nombre mo "velocity")
     [ n.Debut, t1 - 1, n.Hauteur, n.Velocite; t1, t2 - 1, bas, v2; t2, n.Fin, n.Hauteur, v2 ]
 
 // ── Application ─────────────────────────────────────────────────────────────────────────────────
