@@ -67,7 +67,7 @@ let canauxParPiste (midi: string) =
 /// Voix d'un MIDI de la banque, d'après le descriptif <même nom>.toml et le catalogue. Une voix sans
 /// `son`, ou dont la piste n'existe pas dans le MIDI, est une erreur : mieux vaut le savoir avant de jouer.
 let voixPour (racineBanque: string) (midi: string) =
-    let descriptif = Path.ChangeExtension(midi, ".toml")
+    let descriptif = Path.ChangeExtension(midi.Replace(".joue.mid", ".mid"), ".toml")
     if not (File.Exists descriptif) then failwithf "descriptif absent : %s" descriptif
     let catalogue = lireCatalogue racineBanque
     let canaux = canauxParPiste midi |> Map.ofList

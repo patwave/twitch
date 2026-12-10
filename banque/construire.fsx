@@ -5,7 +5,9 @@
 // Étapes : version de LilyPond conforme à banque.json → copie de source/ dans un dossier
 // temporaire → corrections.patch → liste blanche du Scheme (lyscan) → LilyPond dans le bac à
 // sable (pas de réseau, écriture limitée à la sortie) → comparaison note par note avec le MIDI
-// de référence Mutopia → comparaison octet par octet avec le MIDI commité.
+// de référence Mutopia → comparaison octet par octet avec le MIDI commité. LilyPond exporte en même
+// temps les événements de la partition (evenements.ly → <mouvement>.evenements.tsv), lus par les
+// outils d'interprétation (interpreter.fsx) ; le MIDI n'en est pas changé.
 // Sans --ecrire, rien n'est modifié dans la banque : on vérifie seulement.
 open System
 open System.Diagnostics
@@ -79,10 +81,24 @@ for cible in construction.GetProperty("cibles").EnumerateArray() do
     let code, journal =
         lancer tmp "sandbox-exec"
             [ "-f"; Path.Combine(outils, "lilypond.sb"); "-D"; "SORTIE=" + sortie
-              "lilypond"; "-dno-print-pages"; "-dmidi-extension=mid"; "-o"; Path.Combine(sortie, nom); ly ]
+              "lilypond"; "-dno-print-pages"; "-dmidi-extension=mid"
+              "-dinclude-settings=" + Path.Combine(outils, "evenements.ly")
+              "-o"; Path.Combine(sortie, nom); ly ]
     let produit = Path.Combine(sortie, nom + ".mid")
     if code <> 0 || not (File.Exists produit) then
         echouer (sprintf "%s : LilyPond a échoué\n%s" ly journal)
+    // Événements de la partition (evenements.ly) : à côté du MIDI, pour les outils d'interprétation
+    let evenements = Path.Combine(sortie, nom + ".evenements.tsv")
+    if not (File.Exists evenements) then echouer (sprintf "%s : événements non produits" ly)
+    let evenementsBanque = Path.Combine(oeuvre, nom + ".evenements.tsv")
+    if File.Exists evenementsBanque && File.ReadAllBytes evenementsBanque = File.ReadAllBytes evenements then
+        printfn "%s : événements inchangés" (Path.GetFileName evenementsBanque)
+    elif ecrire then
+        File.Copy(evenements, evenementsBanque, true)
+        printfn "%s : événements ÉCRITS dans la banque" (Path.GetFileName evenementsBanque)
+    else
+        printfn "%s : événements DIFFÉRENTS ou absents (relancer avec --ecrire)" (Path.GetFileName evenementsBanque)
+        problemes <- problemes + 1
     // Comparaison avec la référence Mutopia
     let reference = Path.Combine(oeuvre, cible.GetProperty("reference").GetString())
     let codeCmp, rapport = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit ]

@@ -3,6 +3,10 @@
 //
 //   dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre dans la banque> [...]
 //          [--hote 127.0.0.1] [--port 9000] [--retour 9001] [--duree <s>] [--vitesse <%>] [--volume <0-100>]
+//          [--partition]
+//
+// Joue la version interprétée d'un mouvement (<mouvement>.joue.mid, voir interpreter.fsx) quand elle
+// existe ; --partition joue le MIDI brut de la partition.
 //
 // Au démarrage, /lecteur/ping doit recevoir /lecteur/pret : sinon stream.pd n'est pas ouvert.
 // Pour chaque MIDI : /lecteur/charger, une /lecteur/voix par voix, /lecteur/lecture 1, puis attend
@@ -30,6 +34,7 @@ let rec racineBanque (depart: string) =
 let rec options (o: Map<string, string>) chemins (reste: string list) =
     match reste with
     | ("--hote" | "--port" | "--retour" | "--duree" | "--vitesse" | "--volume" as cle) :: v :: suite -> options (o.Add(cle, v)) chemins suite
+    | "--partition" :: suite -> options (o.Add("--partition", "")) chemins suite
     | a :: suite -> options o (a :: chemins) suite
     | [] -> o, List.rev chemins
 let opts, chemins = options Map.empty [] (fsi.CommandLineArgs |> Array.skip 1 |> List.ofArray)
@@ -38,11 +43,19 @@ if chemins.IsEmpty then
     eprintfn "usage : dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre> [...] [--port 9000] [--retour 9001] [--duree s]"
     exit 1
 
+// Version interprétée (<mouvement>.joue.mid, interpreter.fsx) quand elle existe, sinon la partition.
+// --partition force le MIDI brut de la partition.
+let brut = opts.ContainsKey "--partition"
+let interpretee (mid: string) =
+    let j = Path.ChangeExtension(mid, ".joue.mid")
+    if not brut && not (mid.EndsWith ".joue.mid") && File.Exists j then j else mid
 let midis =
     chemins |> List.collect (fun c ->
         let c = Path.GetFullPath c
-        if Directory.Exists c then Directory.GetFiles(c, "*.mid") |> Array.sort |> List.ofArray
-        elif File.Exists c then [ c ]
+        if Directory.Exists c then
+            Directory.GetFiles(c, "*.mid") |> Array.filter (fun f -> not (f.EndsWith ".joue.mid"))
+            |> Array.sort |> Array.map interpretee |> List.ofArray
+        elif File.Exists c then [ interpretee c ]
         else
             eprintfn "introuvable : %s" c
             exit 1)

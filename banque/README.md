@@ -20,12 +20,45 @@ un CC 93 (chorus) ou d'autres effets sont à noter dans `[a_ecouter]` du descrip
 Un écart avec la référence se traite à la main : octave décalée (ancien mode relatif) → retouche dans
 `retouches.json` ; durées seules (articulations rendues par LilyPond récent) → `ecartAccepte` + `ecartType`.
 
+## Interpréter
+
+Le MIDI de la partition (LilyPond) joue tout à la même force, au même tempo, sans ornements. Quatre
+outils en font une version jouée, `<mouvement>.joue.mid`, d'après ce que veulent dire les indications
+de la partition et la table de référence `interpretation.toml` (racine de la banque) :
+
+```sh
+dotnet fsi banque/interpreter.fsx <banque>/a-valider/Vivaldi/L-Ete      # les quatre, dans l'ordre
+dotnet fsi banque/interpreter.fsx <œuvre> --sans phrase,ornements        # pour écouter l'effet de chacun
+```
+
+| outil | rôle | réglages |
+|---|---|---|
+| `tempo.fsx` | indications (Adagio, Presto…) → carte de tempo, selon la battue de la mesure ; points d'orgue | `[termes]`, `[battue]`, `[fermata]` ; `[[tempo]]` du descriptif pour corriger |
+| `nuances.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; Solo / Tutti | `[nuances]`, `[solo-tutti]` |
+| `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées, longueurs, variation lente bornée | `[phrase]`, `[appui]` |
+| `ornements.fsx` | trilles (départ supérieur appuyé, accélération, tour) et mordants, en temps réel | `[ornements.*]` |
+
+Les positions viennent de `<mouvement>.evenements.tsv`, exporté par LilyPond pendant `construire.fsx`
+(`evenements.ly`, qui ne change pas le MIDI). Bibliothèques : `Midi.fsx` (lecture/écriture),
+`Interpretation.fsx` (table, événements). Les sources Mutopia n'ont aucune liaison : le phrasé
+repose sur l'harmonie et la mesure.
+
+Corriger un tempo dans le descriptif d'un mouvement (battue de la mesure : noire, noire pointée en
+6/8-12/8, mesure entière en 3/8) :
+
+```toml
+[[tempo]]
+mesure = 110
+battue = 50
+```
+
 ## Écouter
 
 Pd joue, le F# commande : ouvrir `pd/stream.pd`, puis
 
 ```sh
-dotnet fsi banque/jouer.fsx <banque>/a-valider/Vivaldi/L-Hiver   # instrumentation des descriptifs, retour de fin
+dotnet fsi banque/jouer.fsx <banque>/a-valider/Vivaldi/L-Hiver   # version interprétée si elle existe
+dotnet fsi banque/jouer.fsx <œuvre> --partition                  # le MIDI brut de la partition
 ```
 
 Chaque voix d'un descriptif choisit un `son` ; `instrumentation.toml`, à la racine de la banque, dit
