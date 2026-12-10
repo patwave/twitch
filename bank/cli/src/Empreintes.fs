@@ -9,9 +9,18 @@ open System.IO
 open System.Security.Cryptography
 open System.Text.Json
 
+/// Empreinte d'un fichier. Dans un .toml, les lignes `sound` et `volume` (rendu des voix, réglé à l'écoute
+/// par bank play) sont ignorées : aucune étape ne les lit, les changer ne doit rien rendre périmé.
 let fichier (chemin: string) =
-    if File.Exists chemin then Convert.ToHexString(SHA256.HashData(File.ReadAllBytes chemin)).ToLowerInvariant().Substring(0, 16)
-    else "absent"
+    if not (File.Exists chemin) then "absent"
+    else
+        let octets =
+            if chemin.EndsWith ".toml" then
+                File.ReadAllLines chemin
+                |> Array.filter (fun l -> not (Text.RegularExpressions.Regex.IsMatch(l, @"^\s*(sound|volume)\s*=")))
+                |> String.concat "\n" |> Text.Encoding.UTF8.GetBytes
+            else File.ReadAllBytes chemin
+        Convert.ToHexString(SHA256.HashData octets).ToLowerInvariant().Substring(0, 16)
 
 /// Empreinte d'un ensemble de fichiers (nom + contenu), indépendante de l'ordre donné et de
 /// l'emplacement des dossiers : les lignes « nom=empreinte » sont triées, pas les chemins.

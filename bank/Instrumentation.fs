@@ -41,8 +41,12 @@ let nomsGM =
 let nomGM (r: RenduSfont) =
     if r.Banque = 0 && r.Programme >= 1 && r.Programme <= 128 then nomsGM[r.Programme - 1] else sprintf "bank %d" r.Banque
 
-/// Une voix prête à jouer : canal MIDI (1 à 16, comme [sfont~]), nom affiché, son et son rendu.
-type Voix = { Canal: int; Nom: string; Son: string; Rendu: RenduSfont }
+/// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
+/// volume (contrôleur 7, 0 à 127 ; 100 sans `volume` dans le descriptif, le niveau de la soundfont).
+type Voix = { Piste: string; Canal: int; Nom: string; Son: string; Rendu: RenduSfont; Volume: int }
+
+/// Volume d'une voix quand le descriptif n'en donne pas.
+let volumeParDefaut = 100
 
 let private table (t: TomlTable) (cle: string) =
     match t.TryGetValue cle with
@@ -119,5 +123,37 @@ let voixPour (racineBanque: string) (midi: string) =
                 match canaux.TryFind piste with
                 | Some c -> c + 1
                 | None -> failwithf "%s: track \"%s\" missing from the MIDI" (Path.GetFileName midi) piste
-            { Canal = canal; Nom = string v["instrument"]; Son = son; Rendu = rendu } ]
+            let volume =
+                match v.TryGetValue "volume" with
+                | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n
+                | true, x -> failwithf "%s: voice %s: volume %O, expected 0-127" (Path.GetFileName descriptif) piste x
+                | _ -> volumeParDefaut
+            { Piste = piste; Canal = canal; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume } ]
     | _ -> failwithf "%s: no [[voices]]" (Path.GetFileName descriptif)
+
+/// Écrit le son et le volume de chaque voix dans le descriptif du MIDI, à la place de ses lignes `sound`
+/// et `volume` (ajoutée sous `sound` si absente ; retirée si c'est le volume par défaut). Le reste du
+/// fichier est gardé à l'octet : commentaires, ordre, mise en forme.
+let enregistrerReglages (midi: string) (voix: Voix list) =
+    let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
+    let lignes = File.ReadAllLines descriptif
+    let cle (l: string) = let t = l.TrimStart() in if t.Contains "=" then t.Substring(0, t.IndexOf '=').Trim() else ""
+    let valeur (l: string) = l.Substring(l.IndexOf '=' + 1).Trim().Trim('"')
+    // blocs [[voices]] : de leur en-tête à l'en-tête suivant
+    let debuts = [ for i in 0 .. lignes.Length - 1 do if lignes[i].Trim().StartsWith "[" then yield i ] @ [ lignes.Length ]
+    let res = ResizeArray<string>(lignes |> Array.take debuts.Head)
+    for (a, b) in List.pairwise debuts do
+        let bloc = lignes[a .. b - 1]
+        let piste = bloc |> Array.tryFind (fun l -> cle l = "track") |> Option.map valeur
+        match bloc[0].Trim(), piste |> Option.bind (fun p -> voix |> List.tryFind (fun v -> v.Piste = p)) with
+        | "[[voices]]", Some v ->
+            for l in bloc do
+                match cle l with
+                | "volume" -> ()
+                | "sound" ->
+                    res.Add(sprintf "sound = \"%s\"" v.Son)
+                    if v.Volume <> volumeParDefaut then res.Add(sprintf "volume = %d" v.Volume)
+                | _ -> res.Add l
+        | _ -> res.AddRange bloc
+    File.WriteAllLines(descriptif, res)
+    descriptif

@@ -96,6 +96,20 @@ réinstaller : `dotnet fsi bank/cli/installer.fsx`.
 Chaque voix d'un descriptif choisit un `sound` ; `instrumentation.toml`, à la racine de la banque, dit
 comment le rendre (pour l'instant : banque et programme de la soundfont). Voir `pd/README.md`.
 
+Régler à l'oreille pendant `bank play` : flèches gauche / droite pour choisir une voix, haut / bas pour son
+volume (0 à 127, contrôleur 7 ; 100 par défaut, le niveau de la soundfont), `<` / `>` pour passer d'un son du
+catalogue à l'autre, `m` pour la couper. `s` écrit le résultat dans le descriptif du mouvement :
+
+```toml
+[[voices]]
+track = "violinone:"
+sound = "slow-strings"
+volume = 90          # absent = 100
+```
+
+Ces deux clés ne comptent pas dans les empreintes : les changer ne rend pas l'interprétation périmée. Une fois
+les réglages enregistrés, `bank validate`.
+
 ## Analyser
 
 ```sh

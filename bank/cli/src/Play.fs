@@ -9,7 +9,9 @@
 /// Pour chaque MIDI : /lecteur/charger, une /lecteur/voix par voix, /lecteur/lecture 1, puis attente
 /// de /lecteur/fin (renvoyé par Pd sur --reply) avant le suivant. --duration arrête chaque morceau au
 /// bout de <s> secondes (essais). Clavier : espace pause, n suivant, q arrêt, 1-9 coupe/rétablit un
-/// canal, + / - vitesse, flèches haut / bas volume.
+/// canal, + / - vitesse, v / V volume général ; flèches gauche / droite choisissent une voix, haut / bas
+/// règlent son volume (/lecteur/volume, contrôleur 7), < / > changent son son, m la coupe, s enregistre
+/// son et volume de chaque voix dans le descriptif.
 module Play
 
 open System
@@ -73,9 +75,22 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     Console.CancelKeyPress.Add(fun _ -> pd.Send("/lecteur/lecture", [ I 0 ]))
     let interactif = not Console.IsInputRedirected
 
+    let catalogue = lireCatalogue racine
+    let sons = catalogue |> Map.toList |> List.map fst   // ordre alphabétique, pour < / >
+
     /// Joue un MIDI ; rend false si l'utilisateur a demandé l'arrêt.
     let jouer (midi: string) =
-        let voix = voixPour racine midi
+        // réglages en cours : son et volume de chaque voix, modifiables pendant la lecture
+        let voix = voixPour racine midi |> Array.ofList
+        let mutable choisie = 0
+        let mutable modifie = false
+        let coupes = Collections.Generic.HashSet<int>()
+        let ligne i =
+            let v = voix[i]
+            printfn " %s channel %2d  %-38s %-18s GM %3d %-22s volume %3d%s" (if i = choisie then "›" else " ")
+                v.Canal v.Nom v.Son v.Rendu.Programme (nomGM v.Rendu) v.Volume (if coupes.Contains v.Canal then "  muted" else "")
+        let envoyerSon (v: Voix) = pd.Send("/lecteur/voix", [ I v.Canal; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom ])  // Pd : programme compté à partir de 0
+        let envoyerVolume (v: Voix) = pd.Send("/lecteur/volume", [ I v.Canal; I v.Volume ])
         // --marker : Pd joue un extrait temporaire, du repère demandé au suivant
         let fichier =
             match opts.TryFind "--marker" with
@@ -90,18 +105,24 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 printfn "\n▶ %s, %s" (Path.GetFileName midi) (if first = last then "mark " + first else sprintf "marks %s to %s" first last)
                 extrait
         pd.Send("/lecteur/charger", [ S fichier ])
-        for v in voix do
-            printfn "   channel %2d  %-40s %-18s GM %d %s" v.Canal v.Nom v.Son v.Rendu.Programme (nomGM v.Rendu)
-            pd.Send("/lecteur/voix", [ I v.Canal; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom ])  // Pd : programme compté à partir de 0
-            pd.Send("/lecteur/coupe", [ I v.Canal; I 0 ])
+        for i in 0 .. voix.Length - 1 do
+            ligne i
+            envoyerSon voix[i]
+            envoyerVolume voix[i]
+            pd.Send("/lecteur/coupe", [ I voix[i].Canal; I 0 ])
         pd.Send("/lecteur/vitesse", [ I (int (opt "--speed" "100")) ])
         finRecue.Reset() |> ignore
         pd.Send("/lecteur/lecture", [ I 1 ])
         let debut = DateTime.Now
-        let coupes = Collections.Generic.HashSet<int>()
         let mutable enPause = false
         let mutable vitesse = int (opt "--speed" "100")
         let mutable resultat = None
+        let couper canal =
+            let coupe = coupes.Add canal || (coupes.Remove canal |> ignore; false)
+            pd.Send("/lecteur/coupe", [ I canal; I (if coupe then 1 else 0) ])
+            match voix |> Array.tryFindIndex (fun v -> v.Canal = canal) with
+            | Some i -> ligne i
+            | None -> printfn "   channel %d %s" canal (if coupe then "muted" else "unmuted")
         while resultat.IsNone do
             if finRecue.WaitOne 100 then resultat <- Some true
             elif duree |> Option.exists (fun d -> (DateTime.Now - debut).TotalSeconds >= d) then
@@ -110,12 +131,34 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             elif interactif && Console.KeyAvailable then
                 let touche = Console.ReadKey(true)
                 match touche.Key with
-                | ConsoleKey.UpArrow | ConsoleKey.DownArrow ->
-                    volume <- max 0 (min 100 (volume + (if touche.Key = ConsoleKey.UpArrow then 5 else -5)))
-                    pd.Send("/sortie/volume", [ I volume ])
-                    printfn "   volume %d" volume
+                | ConsoleKey.LeftArrow | ConsoleKey.RightArrow when voix.Length > 0 ->
+                    choisie <- (choisie + (if touche.Key = ConsoleKey.RightArrow then 1 else voix.Length - 1)) % voix.Length
+                    ligne choisie
+                | ConsoleKey.UpArrow | ConsoleKey.DownArrow when voix.Length > 0 ->
+                    let v = voix[choisie]
+                    voix[choisie] <- { v with Volume = max 0 (min 127 (v.Volume + (if touche.Key = ConsoleKey.UpArrow then 5 else -5))) }
+                    envoyerVolume voix[choisie]
+                    modifie <- true
+                    ligne choisie
                 | _ ->
                 match touche.KeyChar with
+                | '<' | '>' as t when voix.Length > 0 ->
+                    let v = voix[choisie]
+                    let i = sons |> List.tryFindIndex ((=) v.Son) |> Option.defaultValue 0
+                    let son = sons[(i + (if t = '>' then 1 else sons.Length - 1)) % sons.Length]
+                    voix[choisie] <- { v with Son = son; Rendu = catalogue[son] }
+                    envoyerSon voix[choisie]
+                    modifie <- true
+                    ligne choisie
+                | 'm' when voix.Length > 0 -> couper voix[choisie].Canal
+                | 's' ->
+                    let d = enregistrerReglages midi (List.ofArray voix)
+                    modifie <- false
+                    printfn "   saved in %s" (Path.GetFileName d)
+                | 'v' | 'V' as t ->
+                    volume <- max 0 (min 100 (volume + (if t = 'V' then 5 else -5)))
+                    pd.Send("/sortie/volume", [ I volume ])
+                    printfn "   main volume %d" volume
                 | ' ' ->
                     enPause <- not enPause
                     pd.Send("/lecteur/pause", [ I (if enPause then 1 else 0) ])
@@ -130,16 +173,15 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                     vitesse <- max 10 (vitesse + (if t = '+' then 10 else -10))
                     pd.Send("/lecteur/vitesse", [ I vitesse ])
                     printfn "   speed %d %%" vitesse
-                | c when c >= '1' && c <= '9' ->
-                    let canal = int c - int '0'
-                    let coupe = coupes.Add canal || (coupes.Remove canal |> ignore; false)
-                    pd.Send("/lecteur/coupe", [ I canal; I (if coupe then 1 else 0) ])
-                    printfn "   channel %d %s" canal (if coupe then "muted" else "unmuted")
+                | c when c >= '1' && c <= '9' -> couper (int c - int '0')
                 | _ -> ()
+        if modifie then printfn "   settings not saved (s while playing saves them)"
         if fichier <> midi then (try File.Delete fichier with _ -> ())
         resultat.Value
 
-    if interactif then printfn "space pause · n next · q quit · 1-9 mute a channel · + / - speed · ↑ / ↓ volume"
+    if interactif then
+        printfn "space pause · n next · q quit · + / - speed · v / V main volume"
+        printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · s save in the description"
     let rec suite = function
         | m :: reste -> if jouer m then suite reste
         | [] -> ()

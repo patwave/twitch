@@ -1,6 +1,6 @@
-#N canvas 20 40 775 541 12;
+#N canvas 20 40 880 541 12;
 #X declare -path ../../stream-midi/soundfonts;
-#X text 10 5 lecteur : MIDI → voix → sfont~ — Pd 0.55-1 — v4;
+#X text 10 5 lecteur : MIDI → voix → sfont~ — Pd 0.55-1 — v5;
 #X obj 10 30 inlet;
 #X obj 10 55 route charger;
 #N canvas 0 0 330 290 charger 0;
@@ -235,3 +235,13 @@
 #X connect 18 0 19 0;
 #X connect 18 1 20 0;
 #X connect 21 0 22 0;
+#X obj 743 58 route volume;
+#N canvas 0 33 260 144 volume 0;
+#X obj 10 10 inlet;
+#X msg 10 35 \$1 ctl \$2 7;
+#X obj 10 60 s \$0.vers.voix;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X restore 743 83 pd volume;
+#X connect 40 1 42 0;
+#X connect 42 0 43 0;
