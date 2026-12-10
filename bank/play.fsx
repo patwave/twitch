@@ -62,6 +62,16 @@ let midis =
             eprintfn "not found: %s" c
             exit 1)
 
+// --marker : vérifié sur chaque fichier avant de parler à Pd, pour échouer tout de suite et proprement.
+match opts.TryFind "--marker" with
+| Some spec ->
+    for m in midis do
+        try Excerpt.span (Midi.lire m) spec |> ignore
+        with e ->
+            eprintfn "%s: %s" (Path.GetFileName m) e.Message
+            exit 2
+| None -> ()
+
 let pd = Sender(opt "--host" "127.0.0.1", int (opt "--port" "9000"))
 let duree = opts.TryFind "--duration" |> Option.map float
 
