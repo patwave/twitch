@@ -2,12 +2,13 @@
 // de leurs descriptifs. Le F# commande, Pd joue : ce script n'émet aucun son lui-même.
 //
 //   dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre dans la banque> [...]
-//          [--hote 127.0.0.1] [--port 9000] [--retour 9001] [--duree <s>] [--vitesse <%>]
+//          [--hote 127.0.0.1] [--port 9000] [--retour 9001] [--duree <s>] [--vitesse <%>] [--volume <0-100>]
 //
+// Au démarrage, /lecteur/ping doit recevoir /lecteur/pret : sinon stream.pd n'est pas ouvert.
 // Pour chaque MIDI : /lecteur/charger, une /lecteur/voix par voix, /lecteur/lecture 1, puis attend
 // /lecteur/fin (renvoyé par Pd sur --retour) pour passer au suivant. --duree arrête chaque morceau au
 // bout de <s> secondes (essais). Clavier : espace pause, n suivant, q arrêt, 1-9 coupe/rétablit un
-// canal, + / - vitesse.
+// canal, + / - vitesse, flèches haut / bas volume.
 #load "Instrumentation.fsx"
 #load "../osc/src/Osc.fs"
 open System
@@ -28,7 +29,7 @@ let rec racineBanque (depart: string) =
 
 let rec options (o: Map<string, string>) chemins (reste: string list) =
     match reste with
-    | ("--hote" | "--port" | "--retour" | "--duree" | "--vitesse" as cle) :: v :: suite -> options (o.Add(cle, v)) chemins suite
+    | ("--hote" | "--port" | "--retour" | "--duree" | "--vitesse" | "--volume" as cle) :: v :: suite -> options (o.Add(cle, v)) chemins suite
     | a :: suite -> options o (a :: chemins) suite
     | [] -> o, List.rev chemins
 let opts, chemins = options Map.empty [] (fsi.CommandLineArgs |> Array.skip 1 |> List.ofArray)
@@ -42,14 +43,17 @@ let midis =
         let c = Path.GetFullPath c
         if Directory.Exists c then Directory.GetFiles(c, "*.mid") |> Array.sort |> List.ofArray
         elif File.Exists c then [ c ]
-        else failwithf "introuvable : %s" c)
+        else
+            eprintfn "introuvable : %s" c
+            exit 1)
 
 let pd = Sender(opt "--hote" "127.0.0.1", int (opt "--port" "9000"))
 let duree = opts.TryFind "--duree" |> Option.map float
 
-// Retour de Pd : un message /lecteur/fin suffit, on ne décode que l'adresse.
+// Retour de Pd : /lecteur/pret et /lecteur/fin, sans argument ; on ne décode que l'adresse.
 let retour = new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--retour" "9001")))
 let finRecue = new Threading.AutoResetEvent(false)
+let pretRecu = new Threading.AutoResetEvent(false)
 let ecoute =
     Threading.Thread((fun () ->
         try
@@ -58,8 +62,16 @@ let ecoute =
                 let paquet = retour.Receive(&distant)
                 let adresse = Encoding.ASCII.GetString(paquet, 0, max 0 (Array.IndexOf(paquet, 0uy)))
                 if adresse = "/lecteur/fin" then finRecue.Set() |> ignore
+                if adresse = "/lecteur/pret" then pretRecu.Set() |> ignore
         with _ -> ()), IsBackground = true)
 ecoute.Start()
+
+pd.Send("/lecteur/ping", [])
+if not (pretRecu.WaitOne 2000) then
+    eprintfn "stream.pd ne répond pas sur le port %s : l'ouvrir dans Pd (pd/stream.pd)" (opt "--port" "9000")
+    exit 1
+let mutable volume = int (opt "--volume" "60")
+pd.Send("/sortie/volume", [ I volume ])
 
 Console.CancelKeyPress.Add(fun _ -> pd.Send("/lecteur/lecture", [ I 0 ]))
 let interactif = not Console.IsInputRedirected
@@ -87,7 +99,14 @@ let jouer (midi: string) =
             pd.Send("/lecteur/lecture", [ I 0 ])
             resultat <- Some true
         elif interactif && Console.KeyAvailable then
-            match Console.ReadKey(true).KeyChar with
+            let touche = Console.ReadKey(true)
+            match touche.Key with
+            | ConsoleKey.UpArrow | ConsoleKey.DownArrow ->
+                volume <- max 0 (min 100 (volume + (if touche.Key = ConsoleKey.UpArrow then 5 else -5)))
+                pd.Send("/sortie/volume", [ I volume ])
+                printfn "   volume %d" volume
+            | _ ->
+            match touche.KeyChar with
             | ' ' ->
                 enPause <- not enPause
                 pd.Send("/lecteur/pause", [ I (if enPause then 1 else 0) ])
@@ -110,7 +129,7 @@ let jouer (midi: string) =
             | _ -> ()
     resultat.Value
 
-if interactif then printfn "espace pause · n suivant · q arrêt · 1-9 coupe un canal · + / - vitesse"
+if interactif then printfn "espace pause · n suivant · q arrêt · 1-9 coupe un canal · + / - vitesse · ↑ / ↓ volume"
 let rec suite = function
     | m :: reste -> if jouer m then suite reste
     | [] -> ()

@@ -7,14 +7,15 @@ fichiers arrivent par message, la soundfont par un `declare -path` relatif au pa
 
 ## Ouvrir
 
-`stream.pd`, la seule racine à ouvrir. Allumer le DSP sur `[else/out~]`, puis depuis la racine du dépôt :
+`stream.pd`, la seule racine à ouvrir : il allume le DSP et règle le volume de `[else/out~]` à 0,6.
+Puis, depuis la racine du dépôt :
 
 ```sh
 dotnet fsi banque/jouer.fsx <banque>/a-valider/Vivaldi/L-Hiver
 ```
 
 Clavier dans le terminal : espace pause, `n` suivant, `q` arrêt, `1`-`9` coupe ou rétablit un canal,
-`+` / `-` vitesse. Les cases de `[lecteur]` coupent aussi une voix et affichent son instrument.
+`+` / `-` vitesse, flèches haut / bas volume. Les cases de `[lecteur]` coupent aussi une voix et affichent son instrument.
 
 ## Patchs
 
@@ -29,8 +30,9 @@ stream.pd                    racine
  │   ├ [pd synthese]         else/sfont~ FluidR3_GM.sf2 (une seule instance)
  │   └ [pd silence]          ctl 123 / 120 sur les 16 canaux
  ├ [sortie]                  limiteur de sécurité stéréo (else/compress~ + clip~)
+ ├ [pd volume]               /sortie/volume et /sortie/dsp ; au chargement DSP allumé, volume 0,6
  ├ [else/out~]
- └ /lecteur/fin → [oscformat] → [osc.sortie localhost 9001]
+ └ /lecteur/fin, /lecteur/pret → [oscformat] → [osc.sortie localhost 9001]
 ```
 
 ## Contrat OSC
@@ -46,8 +48,11 @@ Entrée, UDP 9000 :
 | `/lecteur/vitesse` | `i` pourcentage | vitesse de lecture |
 | `/lecteur/coupe` | `i` canal, `i` 1 / 0 | coupe / rétablit une voix |
 | `/lecteur/panique` | — | coupe le son sur les 16 canaux |
+| `/lecteur/ping` | — | répond `/lecteur/pret` |
+| `/sortie/volume` | `i` 0 à 100 | curseur de `[else/out~]` (échelle quartique de out~) |
+| `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |
 
-Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier.
+Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en réponse au ping.
 
 ## Pièges mesurés
 
@@ -57,4 +62,6 @@ Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier.
   configuration des voix. L'arrêt et la panique passent par `ctl 123` / `ctl 120`.
 - La ligne `#X declare` disparaît à chaque sauvegarde dans l'éditeur : vérifier qu'elle est toujours
   en tête de `lecteur.pd`.
+- `[else/out~]` n'a que deux entrées : les contrôles (volume) passent par la droite. Son `on` n'allume
+  pas le DSP de façon fiable : `stream.pd` envoie `; pd dsp 1` lui-même.
 - `[else/midi]` ne sait pas sauter à une position : le saut à un repère demandera un autre moteur.
