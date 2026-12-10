@@ -82,7 +82,7 @@ let enSolo t = passages |> List.exists (fun (a, b) -> t >= a && t < b)
 let bonusSoliste = int (nombre st "soloist_in_solo")
 let retraitOrchestre = int (nombre st "orchestra_under_solo")
 
-printfn "%s : nuances" (Path.GetFileName entree)
+printfn "%s: dynamics" (Path.GetFileName entree)
 let sigs = Midi.signatures f
 let pistes =
     f.Pistes |> List.map (fun p ->
@@ -101,8 +101,8 @@ let pistes =
                         else retraitOrchestre
                     { n with Velocite = max 1 (min 127 (niveau + ajust)) })
             let resume =
-                ch |> List.map (fun (t, n) -> let (m, _, _, _) = Midi.position div sigs t in sprintf "m%d %s" m n)
-            printfn "  %-10s %s%s" portee (if resume.IsEmpty then "(" + depart + " partout)" else String.Join(", ", resume))
-                (if Some portee = soliste then sprintf "  — soliste, %d passage(s) solo" passages.Length else "")
+                ch |> List.map (fun (t, n) -> let (m, _, _, _) = Midi.position div sigs t in sprintf "b%d %s" m n)
+            printfn "  %-10s %s%s" portee (if resume.IsEmpty then "(" + depart + " throughout)" else String.Join(", ", resume))
+                (if Some portee = soliste then sprintf "  — soloist, %d solo passage(s)" passages.Length else "")
             Midi.piste p.Nom ns2 autres)
 Midi.ecrire sortie { f with Pistes = pistes }

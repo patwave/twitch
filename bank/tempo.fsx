@@ -58,7 +58,7 @@ let tempoDe (terme: string) (num: int) (den: int) =
     match plage t cle, plage t "simple" with
     | Some(a, b), _ -> let v = round ((a + b) / 2.0) in v, enNoires battue num den v, battue
     | None, Some(a, b) -> let v = round ((a + b) / 2.0) in v, v, "quarter"   // terme lent : battu à la noire
-    | _ -> failwithf "terme %s sans plage" terme
+    | _ -> failwithf "term %s has no range" terme
 
 let sigA tick = sigs |> List.filter (fun (t, _, _) -> t <= tick) |> List.last
 
@@ -83,7 +83,7 @@ let indications0 =
     | _ ->
         match termeDescriptif with
         | Some k -> (0, k, "(descriptif)") :: indications
-        | None -> failwith "aucune indication de tempo au début, ni dans la partition ni dans le descriptif"
+        | None -> failwith "no tempo marking at the start, neither in the score nor in the description"
 
 // 2. Points de changement : indications et changements de mesure (la battue change avec la mesure).
 let points =
@@ -123,7 +123,7 @@ let corrections =
                 let t = t0 + int (temps * float tickTemps)
                 let battue = nombre c "bpm"
                 let noire = enNoires (battueDe num den) num den battue
-                yield t, noire, sprintf "correction du descriptif (battue = %.0f)" battue ]
+                yield t, noire, sprintf "description override (bpm = %.0f)" battue ]
         | _ -> []
 
 let carte =
@@ -160,14 +160,14 @@ let pistes =
         if i = 0 then { p with Evenements = p.Evenements @ metas } else p)
 Midi.ecrire sortie { f with Pistes = pistes }
 
-printfn "%s : carte de tempo" (Path.GetFileName entree)
+printfn "%s: tempo map" (Path.GetFileName entree)
 for (t, n, l) in carte do
     let (m, temps, _, _) = Midi.position div sigs t
-    printfn "  mesure %3d temps %.2g  noire = %3.0f  %s" m (temps + 1.0) n l
+    printfn "  bar %3d beat %.2g  quarter = %3.0f  %s" m (temps + 1.0) n l
 if not orgues.IsEmpty then
     let ms = orgues |> List.map (fun (t, _) -> let (m, _, _, _) = Midi.position div sigs t in string m)
-    printfn "  points d'orgue (×%g) : mesures %s" allongement (String.Join(", ", ms))
+    printfn "  fermatas (×%g): bars %s" allongement (String.Join(", ", ms))
 let carteFinale = Midi.carteTempo (Midi.lire sortie)
 let derniere = toutesNotes |> List.map (fun n -> n.Fin) |> List.max
 let s = Midi.secondes div carteFinale derniere
-printfn "  durée : %d min %02d s" (int s / 60) (int s % 60)
+printfn "  duration: %d min %02d s" (int s / 60) (int s % 60)

@@ -58,4 +58,4 @@ for f in fichiers do
     let s = duree f
     total <- total + s
     printfn "%3d:%02d  %s" (int s / 60) (int s % 60) (Path.GetFileName f)
-printfn "total %d h %02d min %02d s (%d fichiers)" (int total / 3600) (int total % 3600 / 60) (int total % 60) fichiers.Length
+printfn "total %d h %02d min %02d s (%d files)" (int total / 3600) (int total % 3600 / 60) (int total % 60) fichiers.Length

@@ -66,11 +66,11 @@ let analyser (chemin: string) =
     printfn "%s" (Path.GetFileName chemin)
     for t, e in evts |> Seq.sortBy fst |> Seq.distinct do
         let m = mesureDe t
-        let pos = if abs (m - Math.Round m) < 1e-9 then sprintf "mesure %d" (int (Math.Round m)) else sprintf "mesure %.2f" m
+        let pos = if abs (m - Math.Round m) < 1e-9 then sprintf "bar %d" (int (Math.Round m)) else sprintf "bar %.2f" m
         match e with
-        | Mesure(n, d) -> printfn "  %-14s mesure %d/%d" pos n d
-        | Tempo bpm -> printfn "  %-14s tempo %.0f à la noire" pos bpm
-        | Marqueur s -> printfn "  %-14s REPÈRE %s" pos s
-    printfn "  fin : %.2f mesures" (mesureDe dernier - 1.0)
+        | Mesure(n, d) -> printfn "  %-14s time %d/%d" pos n d
+        | Tempo bpm -> printfn "  %-14s tempo %.0f per quarter" pos bpm
+        | Marqueur s -> printfn "  %-14s MARK %s" pos s
+    printfn "  end: %.2f bars" (mesureDe dernier - 1.0)
 
 for p in fsi.CommandLineArgs |> Array.skip 1 do analyser p

@@ -25,9 +25,9 @@ let mouvements =
         if Directory.Exists c then
             Directory.GetFiles(c, "*.mid") |> Array.filter (fun f -> not (f.EndsWith ".played.mid")) |> Array.sort |> List.ofArray
         elif File.Exists c then [ c ]
-        else (eprintfn "introuvable : %s" c; exit 1))
+        else (eprintfn "not found: %s" c; exit 1))
 if mouvements.IsEmpty then
-    eprintfn "usage : dotnet fsi bank/interpret.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,dynamics,…]"
+    eprintfn "usage: dotnet fsi bank/interpret.fsx <work folder | movement.mid> [...] [--skip tempo,dynamics,…]"
     exit 1
 
 let lancer (outil: string) (arguments: string list) =
@@ -35,12 +35,12 @@ let lancer (outil: string) (arguments: string list) =
     [ "fsi"; Path.Combine(outils, outil) ] @ arguments |> List.iter psi.ArgumentList.Add
     use p = Process.Start psi
     p.WaitForExit()
-    if p.ExitCode <> 0 then (eprintfn "ÉCHEC : %s" outil; exit 1)
+    if p.ExitCode <> 0 then (eprintfn "FAILED: %s" outil; exit 1)
 
 for mid in mouvements do
     let evenements = Path.ChangeExtension(mid, ".events.tsv")
     if not (File.Exists evenements) then
-        eprintfn "%s : événements absents ; relancer build.fsx --write sur l'œuvre" (Path.GetFileName evenements)
+        eprintfn "%s: events missing; run build.fsx --write on the work" (Path.GetFileName evenements)
         exit 1
     let descriptif = Path.ChangeExtension(mid, ".toml")
     let sortie = Path.ChangeExtension(mid, ".played.mid")

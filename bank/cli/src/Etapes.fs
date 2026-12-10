@@ -49,7 +49,7 @@ let etatInterpreter racine mid traces =
 /// Reconstruit une œuvre (MIDI et événements écrits dans la banque) et note ses empreintes.
 let construire racine (o: Oeuvre) =
     let code = lancer [ script "build.fsx"; o.Dossier; "--write" ]
-    if code <> 0 then failwithf "%s : construction en échec" o.Nom
+    if code <> 0 then failwithf "%s: build failed" o.Nom
     Empreintes.lire o.Dossier
     |> fun t -> Empreintes.tracer t "build" (entreesConstruire racine o) (sortiesConstruire o)
     |> Empreintes.ecrire o.Dossier
@@ -57,7 +57,7 @@ let construire racine (o: Oeuvre) =
 /// Interprète un mouvement et note ses empreintes.
 let interpreter racine (o: Oeuvre) (mid: string) =
     let code = lancer [ script "interpret.fsx"; mid ]
-    if code <> 0 then failwithf "%s : interprétation en échec" (Path.GetFileName mid)
+    if code <> 0 then failwithf "%s: interpretation failed" (Path.GetFileName mid)
     Empreintes.lire o.Dossier
     |> fun t -> Empreintes.tracer t (cleInterpreter mid) (entreesInterpreter racine mid) [ joue mid ]
     |> Empreintes.ecrire o.Dossier

@@ -12,7 +12,7 @@ Monorepo des outils Twitch de Patrice. Chaque sous-projet a son propre CLAUDE.md
 ## Conventions
 
 - Préférer F# à JavaScript pour tout nouveau code côté serveur ou outil.
-- Textes, commentaires et messages de commit en français.
+- Commentaires, docs et messages de commit en français ; code, noms et tout ce que les outils affichent en anglais.
 - Les secrets restent dans `osc/.env` (ignoré par git). Le dépôt est public.
 
 ## Rangement

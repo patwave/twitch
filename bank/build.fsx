@@ -20,7 +20,7 @@ let rec racineBanque (depart: string) =
     if File.Exists(Path.Combine(depart, "bank.json")) then depart
     else
         match Directory.GetParent depart with
-        | null -> failwithf "bank.json introuvable au-dessus de %s : donner un chemin dans la banque" depart
+        | null -> failwithf "bank.json not found above %s: give a path inside the bank" depart
         | parent -> racineBanque parent.FullName
 let outils = __SOURCE_DIRECTORY__
 let args = fsi.CommandLineArgs |> Array.skip 1
@@ -38,7 +38,7 @@ let lancer (dossier: string) (programme: string) (arguments: string list) =
     p.ExitCode, sortie.Result + erreurs.Result
 
 let echouer (message: string) =
-    eprintfn "ÉCHEC : %s" message
+    eprintfn "FAILED: %s" message
     exit 1
 
 // 1. Version de LilyPond épinglée
@@ -47,7 +47,7 @@ let versionAttendue = banque.GetProperty("lilypond").GetString()
 let _, versionTexte = lancer racine "lilypond" [ "--version" ]
 let premiereLigne = versionTexte.Split('\n')[0]
 if not (premiereLigne.Contains(sprintf " %s " versionAttendue)) then
-    echouer (sprintf "LilyPond %s attendu, trouvé : %s" versionAttendue premiereLigne)
+    echouer (sprintf "LilyPond %s expected, found: %s" versionAttendue premiereLigne)
 printfn "LilyPond %s" versionAttendue
 
 // 2. Copie de la source et corrections
@@ -58,19 +58,19 @@ let tmp =
     let d = Path.Combine(Path.GetTempPath(), "stream-midi-" + Guid.NewGuid().ToString("N"))
     Directory.CreateDirectory d |> ignore
     let code, reel = lancer d "realpath" [ d ]
-    if code <> 0 then failwithf "realpath a échoué : %s" reel
+    if code <> 0 then failwithf "realpath failed: %s" reel
     reel.Trim()
 let sortie = Path.Combine(tmp, "out")
 Directory.CreateDirectory sortie |> ignore
 for f in Directory.GetFiles(Path.Combine(oeuvre, "source")) do File.Copy(f, Path.Combine(tmp, Path.GetFileName f))
 let code, journal = lancer tmp "patch" [ "-s"; "-p1"; "-i"; Path.Combine(oeuvre, "corrections.patch") ]
-if code <> 0 then echouer ("corrections.patch ne s'applique pas :\n" + journal)
-printfn "corrections appliquées"
+if code <> 0 then echouer ("corrections.patch does not apply:\n" + journal)
+printfn "corrections applied"
 
 // 3. Liste blanche
 let code2, journal2 = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "lyscan.fsx"); tmp ]
 printf "%s" journal2
-if code2 <> 0 then echouer "liste blanche : source refusée, à examiner à la main"
+if code2 <> 0 then echouer "allow list: source refused, check it by hand"
 
 // 4. à 6. Chaque cible
 let mutable problemes = 0
@@ -86,18 +86,18 @@ for cible in construction.GetProperty("targets").EnumerateArray() do
               "-o"; Path.Combine(sortie, nom); ly ]
     let produit = Path.Combine(sortie, nom + ".mid")
     if code <> 0 || not (File.Exists produit) then
-        echouer (sprintf "%s : LilyPond a échoué\n%s" ly journal)
+        echouer (sprintf "%s: LilyPond failed\n%s" ly journal)
     // Événements de la partition (events.ly) : à côté du MIDI, pour les outils d'interprétation
     let evenements = Path.Combine(sortie, nom + ".events.tsv")
-    if not (File.Exists evenements) then echouer (sprintf "%s : événements non produits" ly)
+    if not (File.Exists evenements) then echouer (sprintf "%s: events not produced" ly)
     let evenementsBanque = Path.Combine(oeuvre, nom + ".events.tsv")
     if File.Exists evenementsBanque && File.ReadAllBytes evenementsBanque = File.ReadAllBytes evenements then
-        printfn "%s : événements inchangés" (Path.GetFileName evenementsBanque)
+        printfn "%s: events unchanged" (Path.GetFileName evenementsBanque)
     elif ecrire then
         File.Copy(evenements, evenementsBanque, true)
-        printfn "%s : événements ÉCRITS dans la banque" (Path.GetFileName evenementsBanque)
+        printfn "%s: events WRITTEN to the bank" (Path.GetFileName evenementsBanque)
     else
-        printfn "%s : événements DIFFÉRENTS ou absents (relancer avec --write)" (Path.GetFileName evenementsBanque)
+        printfn "%s: events DIFFERENT or missing (run again with --write)" (Path.GetFileName evenementsBanque)
         problemes <- problemes + 1
     // Comparaison avec la référence Mutopia
     let reference = Path.Combine(oeuvre, cible.GetProperty("reference").GetString())
@@ -107,7 +107,7 @@ for cible in construction.GetProperty("targets").EnumerateArray() do
         | true, v -> Some(v.GetString())
         | _ -> None
     match codeCmp, accepte with
-    | 0, _ -> printfn "%s : identique à la référence Mutopia" mid
+    | 0, _ -> printfn "%s: identical to the Mutopia reference" mid
     | _, Some raison ->
         // ecartType = "durations" : l'écart n'est accepté que si les attaques (début, hauteur) restent identiques
         let typeEcart = match cible.TryGetProperty "differenceType" with | true, v -> v.GetString() | _ -> ""
@@ -115,23 +115,23 @@ for cible in construction.GetProperty("targets").EnumerateArray() do
             if typeEcart = "durations" then lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit; "--ignore-durations" ]
             else 0, ""
         if codeAttaques <> 0 then
-            printfn "%s : écart déclaré « durées » mais les attaques diffèrent\n%s" mid rapport
+            printfn "%s: difference declared as \"durations\" but the onsets differ\n%s" mid rapport
             problemes <- problemes + 1
-        else printfn "%s : écart accepté avec la référence (%s%s)" mid (if typeEcart = "durations" then "attaques identiques ; " else "") raison
+        else printfn "%s: accepted difference from the reference (%s%s)" mid (if typeEcart = "durations" then "same onsets; " else "") raison
     | _, None ->
-        printfn "%s : ÉCART NON ACCEPTÉ avec la référence\n%s" mid rapport
+        printfn "%s: DIFFERENCE NOT ACCEPTED from the reference\n%s" mid rapport
         problemes <- problemes + 1
     // Comparaison avec le MIDI commité
     let commite = Path.Combine(oeuvre, mid)
     let identique = File.Exists commite && File.ReadAllBytes commite = File.ReadAllBytes produit
-    if identique then printfn "%s : inchangé par rapport à la banque" mid
+    if identique then printfn "%s: unchanged from the bank" mid
     elif ecrire then
         File.Copy(produit, commite, true)
-        printfn "%s : ÉCRIT dans la banque" mid
+        printfn "%s: WRITTEN to the bank" mid
     else
-        printfn "%s : DIFFÉRENT de la banque (relancer avec --write pour remplacer)" mid
+        printfn "%s: DIFFERENT from the bank (run again with --write to replace)" mid
         problemes <- problemes + 1
 
 Directory.Delete(tmp, true)
-if problemes > 0 then echouer (sprintf "%d problème(s)" problemes)
-printfn "construction conforme"
+if problemes > 0 then echouer (sprintf "%d problem(s)" problemes)
+printfn "build OK"

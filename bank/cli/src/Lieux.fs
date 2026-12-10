@@ -31,7 +31,7 @@ let racine (option: string option) =
     |> List.tryFind (fun d -> File.Exists(Path.Combine(d, "bank.json")))
     |> function
         | Some d -> d
-        | None -> failwith "banque introuvable : donner --bank <dossier>, ou $BANK, ou se placer dedans"
+        | None -> failwith "bank not found: give --bank <folder>, or $BANK, or run from inside it"
 
 /// Une œuvre : un dossier qui a un build.json (sa source se reconstruit).
 type Oeuvre = { Nom: string; Dossier: string }
@@ -54,7 +54,7 @@ let choisir (racine: string) (noms: string list) =
             match toutes |> List.filter (fun o ->
                     o.Dossier = complet || o.Nom = n || Path.GetFileName o.Dossier = n
                     || o.Nom.EndsWith("/" + n)) with
-            | [] -> failwithf "œuvre inconnue : %s (bank status les liste)" n
+            | [] -> failwithf "unknown work: %s (bank status lists them)" n
             | l -> l)
         |> List.distinct
 

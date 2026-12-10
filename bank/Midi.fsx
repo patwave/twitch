@@ -31,7 +31,7 @@ let private nomPiste evs =
 
 let lire (chemin: string) : Fichier =
     let b = File.ReadAllBytes chemin
-    if Text.Encoding.ASCII.GetString(b, 0, 4) <> "MThd" then failwithf "%s : pas un fichier MIDI" chemin
+    if Text.Encoding.ASCII.GetString(b, 0, 4) <> "MThd" then failwithf "%s: not a MIDI file" chemin
     let format, n, division = be16 b 8, be16 b 10, be16 b 12
     let mutable p = 8 + be32 b 4
     let pistes =

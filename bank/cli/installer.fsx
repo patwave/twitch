@@ -33,4 +33,4 @@ let deja = installes ()
 for ancien in [ "banque"; "bank" ] do
     if deja.Contains ancien then lancer [ "tool"; "uninstall"; "-g"; ancien ] |> ignore
 let code = lancer [ "tool"; "install"; "-g"; "--add-source"; paquet; "bank" ]
-if code = 0 then printfn "bank installée : bank help" else exit code
+if code = 0 then printfn "bank installed: bank help" else exit code

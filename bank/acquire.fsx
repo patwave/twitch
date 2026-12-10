@@ -33,7 +33,7 @@ let rec lister (chemin: string) : (string * string) list =
         | _ -> () ]
 
 if Directory.Exists(Path.Combine(oeuvre, "source")) then
-    eprintfn "ÉCHEC : %s/source existe déjà ; acquisition refusée pour ne rien écraser" oeuvre
+    eprintfn "FAILED: %s/source already exists; acquire refused so nothing is overwritten" oeuvre
     exit 1
 
 // 1. Sources
@@ -44,9 +44,9 @@ let fichiers =
 for p, url in fichiers do
     let nom = Path.GetFileName p
     let cible = Path.Combine(source, nom)
-    if File.Exists cible then failwithf "deux fichiers source portent le même nom : %s" nom
+    if File.Exists cible then failwithf "two source files have the same name: %s" nom
     File.WriteAllBytes(cible, http.GetByteArrayAsync(url).Result)
-printfn "source : %d fichiers" fichiers.Length
+printfn "source: %d files" fichiers.Length
 
 // 2. MIDI publiés : <nom>-mids.zip (plusieurs mouvements) ou <nom>.mid
 let reference = Directory.CreateDirectory(Path.Combine(oeuvre, "reference")).FullName
@@ -67,8 +67,8 @@ match essayer (nomCourt + "-mids.zip") with
 | None ->
     match essayer (nomCourt + ".mid") with
     | Some mid -> File.WriteAllBytes(Path.Combine(reference, nomCourt + ".mid"), mid)
-    | None -> printfn "AVERTISSEMENT : aucun MIDI publié trouvé (ni %s-mids.zip ni %s.mid)" nomCourt nomCourt
-printfn "référence : %s" (Directory.GetFiles reference |> Array.map Path.GetFileName |> String.concat ", ")
+    | None -> printfn "WARNING: no published MIDI found (neither %s-mids.zip nor %s.mid)" nomCourt nomCourt
+printfn "reference: %s" (Directory.GetFiles reference |> Array.map Path.GetFileName |> String.concat ", ")
 
 // 3. Provenance
 let commitSource =
@@ -95,4 +95,4 @@ let construction =
 File.WriteAllText(
     Path.Combine(oeuvre, "build.json"),
     JsonSerializer.Serialize(construction, JsonSerializerOptions(WriteIndented = true, Encoder = Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)))
-printfn "provenance : %s, licence « %s », LilyPond %s" (champ "footer") (champ "copyright") version
+printfn "provenance: %s, license \"%s\", LilyPond %s" (champ "footer") (champ "copyright") version

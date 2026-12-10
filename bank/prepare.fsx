@@ -35,7 +35,7 @@ let lancer (dossier: string) (programme: string) (arguments: string list) =
     p.ExitCode, sortie.Result + erreurs.Result
 
 let echouer (message: string) =
-    eprintfn "ÉCHEC : %s" message
+    eprintfn "FAILED: %s" message
     exit 1
 
 /// « Allegro non molto » → « allegro-non-molto »
@@ -51,7 +51,7 @@ let tmp =
     let d = Path.Combine(Path.GetTempPath(), "stream-midi-prep-" + Guid.NewGuid().ToString("N"))
     Directory.CreateDirectory d |> ignore
     let code, reel = lancer d "realpath" [ d ]
-    if code <> 0 then failwithf "realpath a échoué : %s" reel
+    if code <> 0 then failwithf "realpath failed: %s" reel
     reel.Trim()
 let a, b, sortie = Path.Combine(tmp, "a"), Path.Combine(tmp, "b"), Path.Combine(tmp, "out")
 for d in [ a; b; sortie ] do Directory.CreateDirectory d |> ignore
@@ -62,7 +62,7 @@ for f in Directory.GetFiles(Path.Combine(oeuvre, "source")) do
 // 1. Liste blanche sur la source d'origine
 let codeScan, journalScan = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "lyscan.fsx"); a ]
 printf "%s" journalScan
-if codeScan <> 0 then echouer "liste blanche : source refusée, à examiner à la main"
+if codeScan <> 0 then echouer "allow list: source refused, check it by hand"
 
 // 2. Retouches avant conversion : convert-ly s'arrête sur l'ancien mode relatif
 let retirerLignes (motif: string) =
@@ -71,14 +71,14 @@ let retirerLignes (motif: string) =
         let gardees = lignes |> Array.filter (fun l -> not (l.Contains motif))
         if gardees.Length <> lignes.Length then
             File.WriteAllLines(f, gardees)
-            printfn "retouche : %s, %d ligne(s) « %s » retirée(s)" (Path.GetFileName f) (lignes.Length - gardees.Length) motif
+            printfn "edit: %s, %d line(s) \"%s\" removed" (Path.GetFileName f) (lignes.Length - gardees.Length) motif
 retirerLignes "ly:set-option 'old-relative"
 
 // 3. Conversion vers la version de LilyPond installée
 let lys = Directory.GetFiles(b, "*.ly") |> Array.map Path.GetFileName |> List.ofArray
 let codeConv, journalConv = lancer b "convert-ly" ("-e" :: lys)
 if codeConv <> 0 then
-    printfn "convert-ly signale des erreurs :"
+    printfn "convert-ly reports errors:"
     journalConv.Split('\n') |> Array.filter (fun l -> l.Contains "rreur" || l.Contains "intelligent") |> Array.iter (printfn "  %s")
 
 // 4. Retouches après conversion : fonctions de ligature retirées de LilyPond (mise en page seule)
@@ -94,22 +94,22 @@ if File.Exists cheminRetouches then
         let avant, apres = string r["before"], string r["after"]
         let texte = File.ReadAllText f
         let n = (texte.Split([| avant |], StringSplitOptions.None).Length) - 1
-        if n <> 1 then echouer (sprintf "retouche introuvable ou ambiguë (%d) dans %s : %s" n (string r["file"]) avant)
+        if n <> 1 then echouer (sprintf "edit not found or ambiguous (%d) in %s: %s" n (string r["file"]) avant)
         File.WriteAllText(f, texte.Replace(avant, apres))
-        printfn "retouche manuelle : %s — %s" (string r["file"]) (string r["reason"])
+        printfn "manual edit: %s — %s" (string r["file"]) (string r["reason"])
 
 // 5. Un wrapper par bloc \score du fichier de partition
 let fichierScore =
     match Directory.GetFiles(b, "*-score.ly") with
     | [| f |] -> f
-    | t -> echouer (sprintf "un seul fichier *-score.ly attendu, %d trouvé(s)" t.Length)
+    | t -> echouer (sprintf "one *-score.ly file expected, %d found" t.Length)
 let lignesScore = File.ReadAllLines fichierScore
 let version =
     lignesScore |> Array.tryPick (fun l -> let m = Regex.Match(l, @"^\\version\s+""([^""]+)""") in if m.Success then Some m.Groups[1].Value else None)
     |> Option.defaultValue "2.24.0"
 let includes = lignesScore |> Array.filter (fun l -> Regex.IsMatch(l, @"^\s*\\include\s+"""))
 let debuts = lignesScore |> Array.indexed |> Array.choose (fun (i, l) -> if l.StartsWith "\\score" then Some i else None)
-if debuts.Length = 0 then echouer "aucun bloc \\score en début de ligne dans le fichier de partition"
+if debuts.Length = 0 then echouer "no \\score block at the start of a line in the score file"
 let blocs =
     debuts |> Array.mapi (fun k d ->
         let f = if k + 1 < debuts.Length then debuts[k + 1] else lignesScore.Length
@@ -145,7 +145,7 @@ for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + 1, bl) do
               "lilypond"; "-dno-print-pages"; "-dmidi-extension=mid"; "-o"; Path.Combine(sortie, nom); wrapper ]
     let produit = Path.Combine(sortie, nom + ".mid")
     if code <> 0 || not (File.Exists produit) then
-        printfn "%s : LilyPond a échoué\n%s" wrapper (journal.Split('\n') |> Array.filter (fun l -> l.Contains "rreur") |> String.concat "\n")
+        printfn "%s: LilyPond failed\n%s" wrapper (journal.Split('\n') |> Array.filter (fun l -> l.Contains "rreur") |> String.concat "\n")
         ecarts <- ecarts + 1
     else
         File.Copy(produit, Path.Combine(oeuvre, nom + ".mid"), true)
@@ -156,21 +156,21 @@ for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + 1, bl) do
         | Some r ->
             cible["reference"] <- JsonValue.Create("reference/" + r)
             let codeCmp, rapport = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); Path.Combine(oeuvre, "reference", r); produit ]
-            if codeCmp = 0 then printfn "%s.mid : identique à la référence %s" nom r
+            if codeCmp = 0 then printfn "%s.mid: identical to reference %s" nom r
             elif acceptes.ContainsKey(nom + ".mid") then
                 cible["acceptedDifference"] <- JsonValue.Create acceptes[nom + ".mid"]
-                printfn "%s.mid : écart accepté avec la référence %s (%s)" nom r acceptes[nom + ".mid"]
+                printfn "%s.mid: accepted difference from reference %s (%s)" nom r acceptes[nom + ".mid"]
             else
-                printfn "%s.mid : ÉCART avec la référence %s\n%s" nom r rapport
+                printfn "%s.mid: DIFFERENCE from reference %s\n%s" nom r rapport
                 ecarts <- ecarts + 1
-        | None -> printfn "%s.mid : pas de référence publiée à comparer" nom
+        | None -> printfn "%s.mid: no published reference to compare" nom
         cibles.Add cible
 
 // 6. Patch : de la source d'origine à la source compilable
 for f in Directory.GetFiles(b) |> Array.filter (fun f -> not (f.EndsWith ".ly" || Path.GetFileName f = "Makefile")) do File.Delete f
 let _, patch = lancer tmp "diff" [ "-ruN"; "a"; "b" ]
 File.WriteAllText(Path.Combine(oeuvre, "corrections.patch"), patch)
-printfn "corrections.patch : %d lignes" (patch.Split('\n').Length)
+printfn "corrections.patch: %d lines" (patch.Split('\n').Length)
 
 // 7. Cibles dans build.json (la provenance écrite par acquire.fsx est conservée)
 let cheminConstruction = Path.Combine(oeuvre, "build.json")
@@ -179,5 +179,5 @@ construction["targets"] <- cibles
 File.WriteAllText(cheminConstruction, construction.ToJsonString(Text.Json.JsonSerializerOptions(WriteIndented = true, Encoder = Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)))
 
 Directory.Delete(tmp, true)
-if ecarts > 0 then echouer (sprintf "%d écart(s) ou échec(s) à examiner" ecarts)
-printfn "préparation conforme"
+if ecarts > 0 then echouer (sprintf "%d difference(s) or failure(s) to check" ecarts)
+printfn "prepare OK"

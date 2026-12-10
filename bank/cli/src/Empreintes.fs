@@ -56,7 +56,7 @@ let etat (traces: Map<string, Trace>) (cle: string) (entrees: string seq) (sorti
         let retouchees =
             sorties |> List.filter (fun s -> File.Exists s && t.Sorties.TryFind(Path.GetFileName s) <> Some(fichier s))
         if not absentes.IsEmpty then Perime(sprintf "%s absent" (Path.GetFileName absentes.Head))
-        elif ensemble entrees <> t.Entrees then Perime "une entrée a changé"
+        elif ensemble entrees <> t.Entrees then Perime "an input changed"
         elif not retouchees.IsEmpty then Retouche(retouchees |> List.map Path.GetFileName)
         else AJour
 

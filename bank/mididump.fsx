@@ -15,8 +15,8 @@ let rec vlq (b: byte[]) i acc =
     if c < 0x80 then v, i + 1 else vlq b (i + 1) v
 
 let nomMeta =
-    dict [ 1, "texte"; 2, "copyright"; 3, "nom"; 4, "instrument"; 5, "paroles"; 6, "MARQUEUR"; 7, "cue"
-           0x51, "tempo"; 0x58, "mesure"; 0x59, "tonalité" ]
+    dict [ 1, "text"; 2, "copyright"; 3, "name"; 4, "instrument"; 5, "lyrics"; 6, "MARKER"; 7, "cue"
+           0x51, "tempo"; 0x58, "time"; 0x59, "key" ]
 
 let valeurMeta ty (data: byte[]) =
     if ty < 10 then Encoding.Latin1.GetString data
@@ -28,7 +28,7 @@ let valeurMeta ty (data: byte[]) =
 let sonder (chemin: string) =
     let b = File.ReadAllBytes chemin
     let ntr = be16 b 10
-    printfn "%s  format %d, %d pistes, division %d" chemin (be16 b 8) ntr (be16 b 12)
+    printfn "%s  format %d, %d tracks, division %d" chemin (be16 b 8) ntr (be16 b 12)
     let mutable i = 14
     for t in 0 .. ntr - 1 do
         let fin = i + 8 + be32 b (i + 4)
@@ -64,9 +64,9 @@ let sonder (chemin: string) =
                 canaux.Add(run &&& 0x0f) |> ignore
                 j <- j + (if hi = 0xc0 || hi = 0xd0 then 1 else 2)
         let cc = ctls |> Seq.map (fun kv -> sprintf "%d×%d" kv.Key kv.Value) |> String.concat " "
-        printfn "  piste %d : notes=%d canaux=%A programmes=%A contrôleurs=[%s] fin=%d" t notes (List.ofSeq canaux) (List.ofSeq progs) cc tick
+        printfn "  track %d: notes=%d channels=%A programs=%A controllers=[%s] end=%d" t notes (List.ofSeq canaux) (List.ofSeq progs) cc tick
         for (tk, n, v) in (if t = 0 then Seq.truncate 200 metas else Seq.truncate 12 metas) do printfn "    %8d  %-10s %s" tk n v
-        if metas.Count > 12 then printfn "    ... + %d méta" (metas.Count - 12)
+        if metas.Count > 12 then printfn "    ... + %d meta" (metas.Count - 12)
         i <- fin
 
 for p in fsi.CommandLineArgs |> Array.skip 1 do sonder p

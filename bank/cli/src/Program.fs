@@ -5,24 +5,32 @@ open System
 open System.IO
 open Banque.Lieux
 
-let aide = """bank — la banque musicale du stream
+let aide = """bank — the stream's music bank
 
-  bank list [mots…]             mouvements numérotés (titre, durée, état) ; avec des mots : ceux qui
-                                les contiennent tous (titre, compositeur, tags, description, sonnet…)
-  bank play <quoi> [options]    fait jouer par Pd (pd/stream.pd ouvert) : numéros (4 5 7-9), œuvres
-                                (Winter) ou mots-clés ; options de play.fsx (--duration, --volume,
-                                --speed, --score, --port, --reply, --host)
-  bank status [œuvres]          ce qui est à jour, périmé ou retouché à la main (empreintes)
-  bank run [œuvres] [--force]   reconstruit et réinterprète ce qui a changé, et seulement ça
-  bank doctor                   descriptifs, sons, événements, versions jouées, durée vers l'objectif
-  bank dump|markers <quoi> [--score]  sonde MIDI, repères en mesures ; quoi : comme pour play
-                                (version jouée si elle existe, partition avec --score), ou des fichiers
-  bank cmp <a> <b> [--score]    compare deux MIDI note par note (un mouvement ou un fichier chacun)
-  bank acquire|prepare …        acquérir et préparer une œuvre Mutopia (bank prepare Winter spring)
+  bank list [words…]            numbered movements (title, duration, state); with words: those
+                                containing all of them (title, composer, tags, description, sonnet…)
+  bank play <what> [options]    play through Pd (pd/stream.pd open): numbers (4 5 7-9), works
+                                (Winter) or keywords; the played version if it exists
+                                --score          the score instead of the played version
+                                --duration <s>   stop each movement after s seconds
+                                --volume <0-100> --speed <%>   --port 9000 --reply 9001 --host
+  bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
+  bank run [works] [--force]    rebuild and interpret again what changed, and only that
+  bank doctor                   descriptions, sounds, events, played versions, duration vs target
+  bank dump <what> [--score]    MIDI probe: tracks, channels, programs, controllers, meta events
+                                <what>: as for play, or MIDI files
+  bank markers <what> [--score] time signatures, tempos and marks, in bars; total bars
+                                <what>: as for play, or MIDI files
+  bank cmp <a> <b> [--score]    compare two MIDI files note by note (a movement or a file each)
+                                --ignore-durations   compare onsets only
+  bank acquire <mutopia path> <work folder>
+                                fetch a Mutopia work: sources, published MIDI, provenance
+  bank prepare <work> <prefix>  from the Mutopia source to MIDI, with corrections.patch
+                                (bank prepare Winter winter)
 
-  bank <commande> help          aide d'une commande (ou : bank help <commande>)
+  bank <command> help           help for one command (or: bank help <command>)
 
-  Options générales : --bank <dossier> (sinon $BANK, le dossier courant, ou ../stream-midi)
+  General option: --bank <folder> (otherwise $BANK, the current folder, or ../stream-midi)
 """
 
 let couleur (code: string) (s: string) = if Console.IsOutputRedirected then s else sprintf "\u001b[%sm%s\u001b[0m" code s
@@ -30,10 +38,10 @@ let vert, jaune, rouge, gris, gras = couleur "32", couleur "33", couleur "31", c
 
 let afficherEtat (e: Empreintes.Etat) =
     match e with
-    | Empreintes.AJour -> vert "à jour"
-    | Empreintes.Jamais -> gris "jamais tracé"
-    | Empreintes.Perime p -> jaune ("périmé : " + p)
-    | Empreintes.Retouche fs -> rouge ("retouché à la main : " + String.Join(", ", fs))
+    | Empreintes.AJour -> vert "up to date"
+    | Empreintes.Jamais -> gris "never fingerprinted"
+    | Empreintes.Perime p -> jaune ("out of date: " + p)
+    | Empreintes.Retouche fs -> rouge ("edited by hand: " + String.Join(", ", fs))
 
 // ── liste ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -48,16 +56,16 @@ let liste racine (mots: string list) =
         let traces = Empreintes.lire m.Oeuvre.Dossier
         let marque =
             match File.Exists(joue m.Mid), Etapes.etatInterpreter racine m.Mid traces with
-            | false, _ -> gris "partition"
-            | true, Empreintes.AJour -> vert "jouée"
-            | true, Empreintes.Jamais -> vert "jouée"
-            | true, Empreintes.Retouche _ -> jaune "retouchée"
-            | true, Empreintes.Perime _ -> jaune "à refaire"
+            | false, _ -> gris "score"
+            | true, Empreintes.AJour -> vert "played"
+            | true, Empreintes.Jamais -> vert "played"
+            | true, Empreintes.Retouche _ -> jaune "edited"
+            | true, Empreintes.Perime _ -> jaune "redo"
         let titre = match m.Titre.LastIndexOf " — " with i when i > 0 -> m.Titre.Substring(i + 3) | _ -> m.Titre
         printfn "  %3d  %-58s %10s  %-10s %s" m.Numero titre (Etapes.formatDuree m.Duree) marque (gris m.Statut)
     let total = ms |> List.sumBy (fun m -> m.Duree)
-    printfn "\n%d mouvement(s), %s%s" ms.Length (Etapes.formatDuree total)
-        (if mots.IsEmpty then "" else sprintf " (sur %d)" tous.Length)
+    printfn "\n%d movement(s), %s%s" ms.Length (Etapes.formatDuree total)
+        (if mots.IsEmpty then "" else sprintf " (of %d)" tous.Length)
 
 // ── désigner des mouvements ─────────────────────────────────────────────────────────────────────
 
@@ -74,13 +82,13 @@ let designer racine (quoi: string list) =
             quoi |> List.collect (fun a -> (numeros a).Value)
             |> List.map (fun n -> match tous |> List.tryFind (fun m -> m.Numero = n) with
                                   | Some m -> m
-                                  | None -> failwithf "pas de mouvement n° %d (bank list)" n)
+                                  | None -> failwithf "no movement #%d (bank list)" n)
         else
             let parOeuvre = try Some(choisir racine quoi) with _ -> None
             match parOeuvre with
             | Some os -> tous |> List.filter (fun m -> os |> List.exists (fun o -> o.Dossier = m.Oeuvre.Dossier))
             | None -> Doctor.chercher quoi tous
-    if choisis.IsEmpty then failwith "rien ne correspond (bank list <mots> pour chercher)"
+    if choisis.IsEmpty then failwith "nothing matches (bank list <words> to search)"
     choisis
 
 /// Le fichier d'un mouvement : la version jouée si elle existe, sauf avec --score.
@@ -108,7 +116,7 @@ let jouer racine (args: string list) =
         | a :: r -> separer (quoi @ [ a ]) opts r
         | [] -> quoi, opts
     let quoi, opts = separer [] [] args
-    if quoi.IsEmpty then failwith "bank play <numéros | œuvres | mots-clés> : quoi jouer ?"
+    if quoi.IsEmpty then failwith "bank play <numbers | works | keywords>: what to play?"
     let choisis = designer racine quoi
     for m in choisis do printfn "  %3d  %s" m.Numero m.Titre
     exit (Etapes.lancer ([ script "play.fsx" ] @ (choisis |> List.map (fun m -> m.Mid)) @ opts))
@@ -118,7 +126,7 @@ let jouer racine (args: string list) =
 let status racine noms =
     for o in choisir racine noms do
         let traces = Empreintes.lire o.Dossier
-        printfn "%s\n  construction        %s" (gras o.Nom) (afficherEtat (Etapes.etatConstruire racine o traces))
+        printfn "%s\n  build               %s" (gras o.Nom) (afficherEtat (Etapes.etatConstruire racine o traces))
         for m in mouvements o do
             printfn "  %-36s %s" (Path.GetFileNameWithoutExtension m) (afficherEtat (Etapes.etatInterpreter racine m traces))
 
@@ -130,23 +138,23 @@ let run racine (args: string list) =
         let traces = Empreintes.lire o.Dossier
         match Etapes.etatConstruire racine o traces with
         | Empreintes.Retouche fs when not force ->
-            printfn "%s : %s modifié(s) à la main depuis la construction ; rien d'écrasé (--force pour reconstruire)" o.Nom (String.Join(", ", fs))
+            printfn "%s: %s edited by hand since the build; nothing overwritten (--force to rebuild)" o.Nom (String.Join(", ", fs))
         | Empreintes.AJour when not force -> ()
         | e ->
-            printfn "%s %s : construction (%s)" (gras "▶") o.Nom (afficherEtat e)
+            printfn "%s %s: build (%s)" (gras "▶") o.Nom (afficherEtat e)
             Etapes.construire racine o
             faits <- faits + 1
         let traces = Empreintes.lire o.Dossier
         for m in mouvements o do
             match Etapes.etatInterpreter racine m traces with
             | Empreintes.Retouche fs when not force ->
-                printfn "%s : retouché à la main ; rien d'écrasé (--force pour réinterpréter)" (String.Join(", ", fs))
+                printfn "%s: edited by hand; nothing overwritten (--force to interpret again)" (String.Join(", ", fs))
             | Empreintes.AJour when not force -> ()
             | e ->
-                printfn "%s %s : interprétation (%s)" (gras "▶") (Path.GetFileNameWithoutExtension m) (afficherEtat e)
+                printfn "%s %s: interpret (%s)" (gras "▶") (Path.GetFileNameWithoutExtension m) (afficherEtat e)
                 Etapes.interpreter racine o m
                 faits <- faits + 1
-    printfn "%s" (if faits = 0 then vert "tout est à jour" else sprintf "%d étape(s) refaite(s)" faits)
+    printfn "%s" (if faits = 0 then vert "everything is up to date" else sprintf "%d step(s) redone" faits)
 
 // ── doctor ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -159,10 +167,10 @@ let doctor racine =
         printfn "  %s %-34s %s" (if c.Grave then rouge "✗" else jaune "·") c.Ou c.Quoi
     let valide = ms |> List.filter (fun m -> m.Statut = "validated") |> List.sumBy (fun m -> m.Duree)
     let total = ms |> List.sumBy (fun m -> m.Duree)
-    printfn "\nvalidé : %s sur %s visées (%.0f %%) ; à valider : %s"
+    printfn "\nvalidated: %s of %s target (%.0f %%); to validate: %s"
         (Etapes.formatDuree valide) (Etapes.formatDuree objectif) (100.0 * valide / objectif) (Etapes.formatDuree (total - valide))
     let graves = constats |> List.filter (fun c -> c.Grave) |> List.length
-    printfn "%s" (if graves = 0 then vert "rien de grave" else rouge (sprintf "%d problème(s)" graves))
+    printfn "%s" (if graves = 0 then vert "nothing serious" else rouge (sprintf "%d problem(s)" graves))
     if graves > 0 then exit 1
 
 // ── entrée ──────────────────────────────────────────────────────────────────────────────────────
@@ -172,8 +180,7 @@ let scripts = Map [ "acquire", "acquire.fsx"; "prepare", "prepare.fsx"; "dump", 
 
 let estAide a = a = "help" || a = "--help" || a = "-h"
 
-/// Aide d'une commande : pour un script, son commentaire d'en-tête (avec « bank <commande> » à la
-/// place de « dotnet fsi bank/<script> ») ; sinon, son bloc dans l'aide générale.
+/// Aide d'une commande : son bloc dans l'aide générale (en anglais, comme toute la sortie).
 let aideDe (cmd: string) =
     let cmd = if cmd = "ls" then "list" else cmd
     let lignes = aide.Split('\n')
@@ -183,15 +190,7 @@ let aideDe (cmd: string) =
         | Some i -> Array.append [| lignes[i] |] (lignes |> Array.skip (i + 1) |> Array.takeWhile (fun l -> l.StartsWith "                "))
         | None -> [||]
     bloc |> Array.iter (printfn "%s")
-    match scripts.TryFind cmd with
-    | Some s ->
-        if bloc.Length > 0 then printfn ""
-        File.ReadLines(script s)
-        |> Seq.takeWhile (fun l -> l.StartsWith "//")
-        |> Seq.map (fun l -> l.Substring(min 3 l.Length).Replace("dotnet fsi bank/" + s, "bank " + cmd))
-        |> Seq.iter (printfn "%s")
-        true
-    | None -> bloc.Length > 0
+    bloc.Length > 0
 
 [<EntryPoint>]
 let main argv =
@@ -204,7 +203,7 @@ let main argv =
     try
         match args with
         | [] | [ "help" ] | [ "--help" ] | [ "-h" ] -> printf "%s" aide; 0
-        | [ h; cmd ] when estAide h -> if aideDe cmd then 0 else (eprintfn "commande inconnue : %s\n\n%s" cmd aide; 2)
+        | [ h; cmd ] when estAide h -> if aideDe cmd then 0 else (eprintfn "unknown command: %s\n\n%s" cmd aide; 2)
         | cmd :: reste when reste |> List.exists estAide && aideDe cmd -> 0
         | [ cmd ] when scripts.ContainsKey cmd -> aideDe cmd |> ignore; 2
         | ("dump" | "markers" as cmd) :: reste ->
@@ -217,13 +216,13 @@ let main argv =
                 if File.Exists a then a
                 else match designer (racine banqueOpt) [ a ] with
                      | [ m ] -> fichierDe partition m
-                     | ms -> failwithf "%s désigne %d mouvements : un seul pour cmp" a ms.Length
+                     | ms -> failwithf "%s matches %d movements: cmp needs exactly one" a ms.Length
             let args = reste |> List.filter ((<>) "--score") |> List.map (fun a -> if a.StartsWith "--" then a else un a)
             Etapes.lancer (script scripts["cmp"] :: args)
         | "prepare" :: oeuvre :: reste when not (Directory.Exists oeuvre) ->
             match choisir (racine banqueOpt) [ oeuvre ] with
             | [ o ] -> Etapes.lancer (script scripts["prepare"] :: o.Dossier :: reste)
-            | os -> failwithf "%s désigne %d œuvres : une seule pour prepare" oeuvre os.Length
+            | os -> failwithf "%s matches %d works: prepare needs exactly one" oeuvre os.Length
         | cmd :: reste when scripts.ContainsKey cmd -> Etapes.lancer (script scripts[cmd] :: reste)
         | cmd :: reste ->
             let racine = racine banqueOpt
@@ -233,7 +232,7 @@ let main argv =
             | "status" -> status racine reste; 0
             | "run" -> run racine reste; 0
             | "doctor" -> doctor racine; 0
-            | _ -> eprintfn "commande inconnue : %s\n\n%s" cmd aide; 2
+            | _ -> eprintfn "unknown command: %s\n\n%s" cmd aide; 2
     with e ->
         eprintfn "%s" (rouge e.Message)
         1

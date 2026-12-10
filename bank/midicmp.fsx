@@ -62,24 +62,24 @@ let lireNotes (chemin: string) =
         yield notes |> Seq.sortBy (fun n -> n.Debut, n.Hauteur) |> List.ofSeq ]
     |> List.filter (not << List.isEmpty)
 
-let nomNote h = [| "do"; "do#"; "ré"; "ré#"; "mi"; "fa"; "fa#"; "sol"; "sol#"; "la"; "la#"; "si" |][h % 12] + string (h / 12 - 1)
-let montrer n = sprintf "noire %M  %s (%d)  durée %M" n.Debut (nomNote n.Hauteur) n.Hauteur n.Duree
+let nomNote h = [| "C"; "C#"; "D"; "D#"; "E"; "F"; "F#"; "G"; "G#"; "A"; "A#"; "B" |][h % 12] + string (h / 12 - 1)
+let montrer n = sprintf "quarter %M  %s (%d)  length %M" n.Debut (nomNote n.Hauteur) n.Hauteur n.Duree
 
 let sansDurees = fsi.CommandLineArgs |> Array.contains "--ignore-durations"
 let normaliser = List.map (List.map (fun n -> if sansDurees then { n with Duree = 0m } else n))
 let reference, candidat = normaliser (lireNotes fsi.CommandLineArgs[1]), normaliser (lireNotes fsi.CommandLineArgs[2])
 let mutable ecarts = 0
 if reference.Length <> candidat.Length then
-    printfn "nombre de pistes avec notes différent : %d contre %d" reference.Length candidat.Length
+    printfn "different number of tracks with notes: %d vs %d" reference.Length candidat.Length
     ecarts <- ecarts + 1
 for p, (r, c) in List.zip (List.truncate candidat.Length reference) (List.truncate reference.Length candidat) |> List.indexed do
     let rs, cs = set r, set c
     let manquantes, enTrop = Set.difference rs cs, Set.difference cs rs
     if manquantes.IsEmpty && enTrop.IsEmpty then
-        printfn "piste %d : identique (%d notes)" (p + 1) r.Length
+        printfn "track %d: identical (%d notes)" (p + 1) r.Length
     else
         ecarts <- ecarts + 1
-        printfn "piste %d : %d notes absentes du candidat, %d en trop (sur %d / %d)" (p + 1) manquantes.Count enTrop.Count r.Length c.Length
+        printfn "track %d: %d notes missing from candidate, %d extra (of %d / %d)" (p + 1) manquantes.Count enTrop.Count r.Length c.Length
         for n in Seq.truncate 5 manquantes do printfn "    - %s" (montrer n)
         for n in Seq.truncate 5 enTrop do printfn "    + %s" (montrer n)
 exit (if ecarts = 0 then 0 else 1)

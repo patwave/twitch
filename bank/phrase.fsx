@@ -177,9 +177,9 @@ let traiter (p: Midi.Piste) =
             g |> Array.mapi (fun i n ->
                 if i + 1 < g.Length && n.Fin >= g[i + 1].Debut then { n with Fin = max (n.Debut + 1) (g[i + 1].Debut - 1) } else n))
         |> Array.sortBy (fun n -> n.Debut)
-    printfn "  %-10s %4d notes, %3d appuis, %3d débuts de liaison" portee arr.Length appui.Count debutsLiaison.Count
+    printfn "  %-10s %4d notes, %3d appoggiaturas, %3d slur starts" portee arr.Length appui.Count debutsLiaison.Count
     Midi.piste p.Nom (List.ofArray ns3) autres
 
-printfn "%s : phrasé" (Path.GetFileName entree)
+printfn "%s: phrasing" (Path.GetFileName entree)
 let pistes = f.Pistes |> List.map traiter
 Midi.ecrire sortie { f with Pistes = pistes }

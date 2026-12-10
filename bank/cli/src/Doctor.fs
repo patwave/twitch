@@ -79,31 +79,31 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
         let traces = Empreintes.lire o.Dossier
         match Etapes.etatConstruire racine o traces with
         | Empreintes.AJour -> ()
-        | Empreintes.Jamais -> yield { Grave = false; Ou = o.Nom; Quoi = "construction jamais tracée : bank run " + Path.GetFileName o.Dossier }
-        | Empreintes.Perime p -> yield { Grave = true; Ou = o.Nom; Quoi = "construction périmée (" + p + ") : bank run" }
-        | Empreintes.Retouche fs -> yield { Grave = true; Ou = o.Nom; Quoi = "modifié à la main depuis la construction : " + String.Join(", ", fs) }
+        | Empreintes.Jamais -> yield { Grave = false; Ou = o.Nom; Quoi = "build never fingerprinted: bank run " + Path.GetFileName o.Dossier }
+        | Empreintes.Perime p -> yield { Grave = true; Ou = o.Nom; Quoi = "build out of date (" + p + "): bank run" }
+        | Empreintes.Retouche fs -> yield { Grave = true; Ou = o.Nom; Quoi = "edited by hand since the build: " + String.Join(", ", fs) }
       for m in ms do
         let ou = Path.GetFileNameWithoutExtension m.Mid
         let traces = Empreintes.lire m.Oeuvre.Dossier
-        if not (File.Exists(evenements m.Mid)) then yield { Grave = true; Ou = ou; Quoi = "événements absents : bank run" }
+        if not (File.Exists(evenements m.Mid)) then yield { Grave = true; Ou = ou; Quoi = "events missing: bank run" }
         match Etapes.etatInterpreter racine m.Mid traces with
         | Empreintes.AJour -> ()
-        | Empreintes.Jamais -> yield { Grave = false; Ou = ou; Quoi = "version jouée jamais tracée : bank run" }
-        | Empreintes.Perime p -> yield { Grave = true; Ou = ou; Quoi = "version jouée périmée (" + p + ")" }
-        | Empreintes.Retouche fs -> yield { Grave = false; Ou = ou; Quoi = "version jouée retouchée à la main : " + String.Join(", ", fs) }
+        | Empreintes.Jamais -> yield { Grave = false; Ou = ou; Quoi = "played version never fingerprinted: bank run" }
+        | Empreintes.Perime p -> yield { Grave = true; Ou = ou; Quoi = "played version out of date (" + p + ")" }
+        | Empreintes.Retouche fs -> yield { Grave = false; Ou = ou; Quoi = "played version edited by hand: " + String.Join(", ", fs) }
         match m.Descriptif with
-        | None -> yield { Grave = true; Ou = ou; Quoi = "pas de descriptif (.toml)" }
+        | None -> yield { Grave = true; Ou = ou; Quoi = "no description (.toml)" }
         | Some t ->
             match t.TryGetValue "voices" with
             | true, (:? TomlTableArray as voix) ->
                 for v in voix do
                     let son = chaine v "sound"
-                    if son = "" then yield { Grave = true; Ou = ou; Quoi = sprintf "voix %s sans son" (chaine v "track") }
-                    elif not (sons.Contains son) then yield { Grave = true; Ou = ou; Quoi = sprintf "son « %s » absent de instrumentation.toml" son }
-            | _ -> yield { Grave = true; Ou = ou; Quoi = "descriptif sans [[voices]]" }
+                    if son = "" then yield { Grave = true; Ou = ou; Quoi = sprintf "voice %s has no sound" (chaine v "track") }
+                    elif not (sons.Contains son) then yield { Grave = true; Ou = ou; Quoi = sprintf "sound \"%s\" missing from instrumentation.toml" son }
+            | _ -> yield { Grave = true; Ou = ou; Quoi = "description without [[voices]]" }
             match t.TryGetValue "to_listen" with
             | true, (:? TomlTable as a) ->
                 match a.TryGetValue "points" with
-                | true, (:? TomlArray as p) when p.Count > 0 -> yield { Grave = false; Ou = ou; Quoi = sprintf "%d point(s) à écouter" p.Count }
+                | true, (:? TomlArray as p) when p.Count > 0 -> yield { Grave = false; Ou = ou; Quoi = sprintf "%d point(s) to listen to" p.Count }
                 | _ -> ()
             | _ -> () ]

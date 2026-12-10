@@ -17,7 +17,7 @@ type Voix = { Canal: int; Nom: string; Son: string; Rendu: RenduSfont }
 let private table (t: TomlTable) (cle: string) =
     match t.TryGetValue cle with
     | true, (:? TomlTable as v) -> v
-    | _ -> failwithf "table « %s » absente" cle
+    | _ -> failwithf "table \"%s\" missing" cle
 
 /// Catalogue instrumentation.toml : nom du son → rendu soundfont.
 let lireCatalogue (racineBanque: string) =
@@ -68,7 +68,7 @@ let canauxParPiste (midi: string) =
 /// `sound`, ou dont la piste n'existe pas dans le MIDI, est une erreur : mieux vaut le savoir avant de jouer.
 let voixPour (racineBanque: string) (midi: string) =
     let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
-    if not (File.Exists descriptif) then failwithf "descriptif absent : %s" descriptif
+    if not (File.Exists descriptif) then failwithf "description missing: %s" descriptif
     let catalogue = lireCatalogue racineBanque
     let canaux = canauxParPiste midi |> Map.ofList
     match Toml.ToModel(File.ReadAllText descriptif).TryGetValue "voices" with
@@ -78,14 +78,14 @@ let voixPour (racineBanque: string) (midi: string) =
             let son =
                 match v.TryGetValue "sound" with
                 | true, (:? string as s) -> s
-                | _ -> failwithf "%s : voix %s sans son" (Path.GetFileName descriptif) piste
+                | _ -> failwithf "%s: voice %s has no sound" (Path.GetFileName descriptif) piste
             let rendu =
                 match catalogue.TryFind son with
                 | Some r -> r
-                | None -> failwithf "%s : son « %s » absent de instrumentation.toml" (Path.GetFileName descriptif) son
+                | None -> failwithf "%s: sound \"%s\" missing from instrumentation.toml" (Path.GetFileName descriptif) son
             let canal =
                 match canaux.TryFind piste with
                 | Some c -> c + 1
-                | None -> failwithf "%s : piste « %s » absente du MIDI" (Path.GetFileName midi) piste
+                | None -> failwithf "%s: track \"%s\" missing from the MIDI" (Path.GetFileName midi) piste
             { Canal = canal; Nom = string v["instrument"]; Son = son; Rendu = rendu } ]
-    | _ -> failwithf "%s : aucune [[voices]]" (Path.GetFileName descriptif)
+    | _ -> failwithf "%s: no [[voices]]" (Path.GetFileName descriptif)

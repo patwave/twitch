@@ -90,17 +90,17 @@ let verifier (jetons: Jeton list) =
     let rec parcourir js =
         match js with
         | [] -> ()
-        | QuasiCitation :: _ -> refus.Add "quasi-citation (` ou ,) non acceptée"
+        | QuasiCitation :: _ -> refus.Add "quasiquote (` or ,) not accepted"
         | Citation :: reste -> parcourir (sauterDonnee reste)
         | Ouvrante :: Atome "define" :: Atome _ :: valeur :: reste ->
             if litteral valeur then parcourir (if valeur = Citation then sauterDonnee reste else reste)
-            else refus.Add "define d'autre chose qu'une valeur littérale"
-        | Ouvrante :: Atome "define" :: _ -> refus.Add "define mal formé"
+            else refus.Add "define of something other than a literal value"
+        | Ouvrante :: Atome "define" :: _ -> refus.Add "malformed define"
         | Ouvrante :: Atome "ly:set-option" :: Citation :: Atome opt :: reste ->
-            if optionsAutorisees.Contains opt then parcourir reste else refus.Add("option refusée : " + opt)
-        | Ouvrante :: Atome "ly:set-option" :: _ -> refus.Add "ly:set-option avec une option non littérale"
+            if optionsAutorisees.Contains opt then parcourir reste else refus.Add("option refused: " + opt)
+        | Ouvrante :: Atome "ly:set-option" :: _ -> refus.Add "ly:set-option with a non-literal option"
         | Ouvrante :: Atome f :: reste ->
-            if fonctionsAutorisees.Contains f then parcourir reste else refus.Add("fonction refusée : " + f)
+            if fonctionsAutorisees.Contains f then parcourir reste else refus.Add("function refused: " + f)
         | Ouvrante :: reste ->
             refus.Add "appel dont la fonction n'est pas un nom"
             parcourir reste
@@ -134,20 +134,20 @@ let examiner (chemin: string) =
                 let cible = m.Groups[1].Value
                 let local = not (cible.Contains "/") && not (cible.Contains "..")
                 if not (local && File.Exists(Path.Combine(Path.GetDirectoryName chemin, cible))) then
-                    refuser i ("include refusé : " + cible)
+                    refuser i ("include refused: " + cible)
                 i <- i + m.Length
             else
-                refuser i "include sans chaîne littérale"
+                refuser i "include without a literal string"
                 i <- i + 8
         elif c = '#' || c = '$' then
             let suite = if i + 1 < texte.Length then texte[i + 1] else ' '
             if c = '#' && suite = '#' then i <- i + 2                  // ##t ##f : booléens
             elif suite = '{' then
-                refuser i "bloc #{ #} non accepté"
+                refuser i "#{ #} block not accepted"
                 i <- i + 2
             elif suite = '(' then
                 let jetons, fin, fini = lireExpression texte (i + 1)
-                if not fini then refuser i "expression Scheme non fermée"
+                if not fini then refuser i "unclosed Scheme expression"
                 for r in verifier jetons do refuser i r
                 i <- fin
             elif suite = '\'' then
@@ -164,7 +164,7 @@ let examiner (chemin: string) =
                 let mot = if m.Success then m.Value else ""
                 if c = '#' && constantes.IsMatch mot then i <- i + 1 + mot.Length
                 else
-                    refuser i (sprintf "expression inconnue : %c%s" c mot)
+                    refuser i (sprintf "unknown expression: %c%s" c mot)
                     i <- i + 1 + max 1 mot.Length
         else i <- i + 1
 
@@ -172,9 +172,9 @@ let dossier = fsi.CommandLineArgs[1]
 let fichiers = Directory.GetFiles(dossier, "*.ly") |> Array.sort
 fichiers |> Array.iter examiner
 if tousLesRefus.Count = 0 then
-    printfn "accepté : %d fichiers .ly examinés" fichiers.Length
+    printfn "accepted: %d .ly files checked" fichiers.Length
     exit 0
 else
     tousLesRefus |> Seq.iter (printfn "%s")
-    printfn "REFUSÉ : %d point(s) sur %d fichiers" tousLesRefus.Count fichiers.Length
+    printfn "REFUSED: %d issue(s) in %d files" tousLesRefus.Count fichiers.Length
     exit 1

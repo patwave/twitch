@@ -110,7 +110,7 @@ let mordant (n: Midi.Note) =
 // ── Application ─────────────────────────────────────────────────────────────────────────────────
 
 let tolerance = div / 16   // le phrasé a pu décaler l'attaque de quelques ticks
-printfn "%s : ornements" (Path.GetFileName entree)
+printfn "%s: ornaments" (Path.GetFileName entree)
 let pistes =
     f.Pistes |> List.map (fun p ->
         let ns, autres = Midi.notes p
@@ -131,6 +131,6 @@ let pistes =
                     (if typ = "trill" then trille n else mordant n)
                     |> List.map (fun (d, fi, h, v) -> { n with Debut = d; Fin = fi; Hauteur = h; Velocite = max 1 (min 127 v) }))
             let nbT = cibles |> List.filter (fun (_, t) -> t = "trill") |> List.length
-            printfn "  %-10s %3d trilles, %3d mordants" portee nbT (cibles.Length - nbT)
+            printfn "  %-10s %3d trills, %3d mordents" portee nbT (cibles.Length - nbT)
             Midi.piste p.Nom ((ns |> List.filter (fun n -> not (remplacees.Contains n))) @ nouvelles) autres)
 Midi.ecrire sortie { f with Pistes = pistes }

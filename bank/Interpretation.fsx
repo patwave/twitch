@@ -13,7 +13,7 @@ let rec racineBanque (depart: string) =
     if File.Exists(Path.Combine(depart, "bank.json")) then depart
     else
         match Directory.GetParent depart with
-        | null -> failwithf "bank.json introuvable au-dessus de %s" depart
+        | null -> failwithf "bank.json not found above %s" depart
         | parent -> racineBanque parent.FullName
 
 // ── Table de référence ───────────────────────────────────────────────────────────────────────────
@@ -30,7 +30,7 @@ let nombre (t: TomlTable) (cle: string) =
     match t[cle] with
     | :? int64 as i -> float i
     | :? float as f -> f
-    | v -> failwithf "%s : nombre attendu, trouvé %A" cle v
+    | v -> failwithf "%s: number expected, found %A" cle v
 
 let plage (t: TomlTable) (cle: string) =
     match t.TryGetValue cle with
