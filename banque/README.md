@@ -5,24 +5,26 @@ seulement). Aucun chemin en dur : chaque outil reçoit le chemin d'une œuvre ou
 trouve la racine de la banque en remontant jusqu'à `banque.json`. Les exemples ci-dessous se lancent
 depuis la racine de ce dépôt, `<banque>` étant l'endroit où la banque est clonée.
 
-## La commande `banque`
+## La commande `bank`
 
 Une seule commande pour tout, à la manière de franz (`banque/cli/`, F#). Installation, à refaire
-après un changement du CLI : `dotnet fsi banque/cli/installer.fsx` (outil dotnet global).
+après un changement du CLI : `dotnet fsi banque/cli/installer.fsx` (outil dotnet global). Les
+commandes et les options sont en anglais (`bank play 7 --score --duration 30`), les messages en
+français.
 
 ```sh
-banque liste                    # mouvements numérotés : titre, durée, version jouée ou partition, statut
-banque liste orage              # recherche : tous les mots, dans titre, tags, description, sonnet…
-banque jouer 7-9                # par numéros (pd/stream.pd ouvert) ; ou : banque jouer L-Hiver, banque jouer pluie
-banque status                   # à jour, périmé, retouché à la main
-banque run [œuvres] [--force]   # refait ce qui a changé, et seulement ça
-banque doctor                   # sons, événements, versions jouées, points à écouter, durée vers les 2 h
+bank list                       # mouvements numérotés : titre, durée, version jouée ou partition, statut
+bank list orage                 # recherche : tous les mots, dans titre, tags, description, sonnet…
+bank play 7-9                   # par numéros (pd/stream.pd ouvert) ; ou : bank play L-Hiver, bank play pluie
+bank status                     # à jour, périmé, retouché à la main
+bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
+bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
 ```
 
 `run` et `status` reposent sur des empreintes, comme `franz pipeline` : chaque étape note celle de
 ses entrées (source, corrections, scripts, table d'interprétation, descriptif…) et de ses sorties dans
 `<œuvre>/empreintes.json`. Une entrée changée rend l'étape périmée ; une sortie modifiée à la main
-n'est jamais écrasée sans `--force`. La banque se trouve par `--banque`, `$BANQUE`, le dossier courant
+n'est jamais écrasée sans `--force`. La banque se trouve par `--bank`, `$BANK`, le dossier courant
 ou le dépôt voisin `../stream-midi`.
 
 ## Acquérir une œuvre Mutopia
@@ -48,7 +50,7 @@ de la partition et la table de référence `interpretation.toml` (racine de la b
 
 ```sh
 dotnet fsi banque/interpreter.fsx <banque>/a-valider/Vivaldi/L-Ete      # les quatre, dans l'ordre
-dotnet fsi banque/interpreter.fsx <œuvre> --sans phrase,ornements        # pour écouter l'effet de chacun
+dotnet fsi banque/interpreter.fsx <œuvre> --skip phrase,ornements        # pour écouter l'effet de chacun
 ```
 
 | outil | rôle | réglages |
@@ -78,7 +80,7 @@ Pd joue, le F# commande : ouvrir `pd/stream.pd`, puis
 
 ```sh
 dotnet fsi banque/jouer.fsx <banque>/a-valider/Vivaldi/L-Hiver   # version interprétée si elle existe
-dotnet fsi banque/jouer.fsx <œuvre> --partition                  # le MIDI brut de la partition
+dotnet fsi banque/jouer.fsx <œuvre> --score                  # le MIDI brut de la partition
 ```
 
 Chaque voix d'un descriptif choisit un `son` ; `instrumentation.toml`, à la racine de la banque, dit
@@ -87,7 +89,7 @@ comment le rendre (pour l'instant : banque et programme de la soundfont). Voir `
 ## Analyser
 
 ```sh
-dotnet fsi banque/construire.fsx <œuvre> [--ecrire]               # reproductibilité ; --ecrire réécrit les MIDI
+dotnet fsi banque/construire.fsx <œuvre> [--write]               # reproductibilité ; --write réécrit les MIDI
 dotnet fsi banque/duree.fsx <banque>/banque                       # durée totale
 dotnet fsi banque/mididump.fsx f.mid      # pistes, canaux, programmes, méta-événements
 dotnet fsi banque/midicmp.fsx a.mid b.mid # comparaison note par note

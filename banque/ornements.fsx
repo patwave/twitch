@@ -15,7 +15,7 @@ open Interpretation
 let args = fsi.CommandLineArgs |> Array.skip 1
 let entree, sortie = Path.GetFullPath args[0], Path.GetFullPath args[1]
 let option nom = args |> Array.tryFindIndex ((=) nom) |> Option.map (fun i -> args[i + 1])
-let evenementsChemin = option "--evenements" |> Option.defaultValue (cheminEvenements entree)
+let evenementsChemin = option "--events" |> Option.defaultValue (cheminEvenements entree)
 
 let racine = racineBanque (Path.GetDirectoryName(Path.GetFullPath evenementsChemin))
 let table = lireTable racine

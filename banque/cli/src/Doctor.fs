@@ -1,5 +1,5 @@
 /// Ce que la banque sait de chaque mouvement (descriptif, durée, état), la recherche par mots-clés,
-/// et le diagnostic de la banque (banque doctor).
+/// et le diagnostic de la banque (bank doctor).
 module Banque.Doctor
 
 open System
@@ -79,16 +79,16 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
         let traces = Empreintes.lire o.Dossier
         match Etapes.etatConstruire racine o traces with
         | Empreintes.AJour -> ()
-        | Empreintes.Jamais -> yield { Grave = false; Ou = o.Nom; Quoi = "construction jamais tracée : banque run " + Path.GetFileName o.Dossier }
-        | Empreintes.Perime p -> yield { Grave = true; Ou = o.Nom; Quoi = "construction périmée (" + p + ") : banque run" }
+        | Empreintes.Jamais -> yield { Grave = false; Ou = o.Nom; Quoi = "construction jamais tracée : bank run " + Path.GetFileName o.Dossier }
+        | Empreintes.Perime p -> yield { Grave = true; Ou = o.Nom; Quoi = "construction périmée (" + p + ") : bank run" }
         | Empreintes.Retouche fs -> yield { Grave = true; Ou = o.Nom; Quoi = "modifié à la main depuis la construction : " + String.Join(", ", fs) }
       for m in ms do
         let ou = Path.GetFileNameWithoutExtension m.Mid
         let traces = Empreintes.lire m.Oeuvre.Dossier
-        if not (File.Exists(evenements m.Mid)) then yield { Grave = true; Ou = ou; Quoi = "événements absents : banque run" }
+        if not (File.Exists(evenements m.Mid)) then yield { Grave = true; Ou = ou; Quoi = "événements absents : bank run" }
         match Etapes.etatInterpreter racine m.Mid traces with
         | Empreintes.AJour -> ()
-        | Empreintes.Jamais -> yield { Grave = false; Ou = ou; Quoi = "version jouée jamais tracée : banque run" }
+        | Empreintes.Jamais -> yield { Grave = false; Ou = ou; Quoi = "version jouée jamais tracée : bank run" }
         | Empreintes.Perime p -> yield { Grave = true; Ou = ou; Quoi = "version jouée périmée (" + p + ")" }
         | Empreintes.Retouche fs -> yield { Grave = false; Ou = ou; Quoi = "version jouée retouchée à la main : " + String.Join(", ", fs) }
         match m.Descriptif with

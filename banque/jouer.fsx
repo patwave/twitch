@@ -2,15 +2,15 @@
 // de leurs descriptifs. Le F# commande, Pd joue : ce script n'émet aucun son lui-même.
 //
 //   dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre dans la banque> [...]
-//          [--hote 127.0.0.1] [--port 9000] [--retour 9001] [--duree <s>] [--vitesse <%>] [--volume <0-100>]
-//          [--partition]
+//          [--host 127.0.0.1] [--port 9000] [--reply 9001] [--duration <s>] [--speed <%>] [--volume <0-100>]
+//          [--score]
 //
 // Joue la version interprétée d'un mouvement (<mouvement>.joue.mid, voir interpreter.fsx) quand elle
-// existe ; --partition joue le MIDI brut de la partition.
+// existe ; --score joue le MIDI brut de la partition.
 //
 // Au démarrage, /lecteur/ping doit recevoir /lecteur/pret : sinon stream.pd n'est pas ouvert.
 // Pour chaque MIDI : /lecteur/charger, une /lecteur/voix par voix, /lecteur/lecture 1, puis attend
-// /lecteur/fin (renvoyé par Pd sur --retour) pour passer au suivant. --duree arrête chaque morceau au
+// /lecteur/fin (renvoyé par Pd sur --reply) pour passer au suivant. --duration arrête chaque morceau au
 // bout de <s> secondes (essais). Clavier : espace pause, n suivant, q arrêt, 1-9 coupe/rétablit un
 // canal, + / - vitesse, flèches haut / bas volume.
 #load "Instrumentation.fsx"
@@ -33,19 +33,19 @@ let rec racineBanque (depart: string) =
 
 let rec options (o: Map<string, string>) chemins (reste: string list) =
     match reste with
-    | ("--hote" | "--port" | "--retour" | "--duree" | "--vitesse" | "--volume" as cle) :: v :: suite -> options (o.Add(cle, v)) chemins suite
-    | "--partition" :: suite -> options (o.Add("--partition", "")) chemins suite
+    | ("--host" | "--port" | "--reply" | "--duration" | "--speed" | "--volume" as cle) :: v :: suite -> options (o.Add(cle, v)) chemins suite
+    | "--score" :: suite -> options (o.Add("--score", "")) chemins suite
     | a :: suite -> options o (a :: chemins) suite
     | [] -> o, List.rev chemins
 let opts, chemins = options Map.empty [] (fsi.CommandLineArgs |> Array.skip 1 |> List.ofArray)
 let opt cle defaut = opts.TryFind cle |> Option.defaultValue defaut
 if chemins.IsEmpty then
-    eprintfn "usage : dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre> [...] [--port 9000] [--retour 9001] [--duree s]"
+    eprintfn "usage : dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre> [...] [--port 9000] [--reply 9001] [--duration s]"
     exit 1
 
 // Version interprétée (<mouvement>.joue.mid, interpreter.fsx) quand elle existe, sinon la partition.
-// --partition force le MIDI brut de la partition.
-let brut = opts.ContainsKey "--partition"
+// --score force le MIDI brut de la partition.
+let brut = opts.ContainsKey "--score"
 let interpretee (mid: string) =
     let j = Path.ChangeExtension(mid, ".joue.mid")
     if not brut && not (mid.EndsWith ".joue.mid") && File.Exists j then j else mid
@@ -60,14 +60,14 @@ let midis =
             eprintfn "introuvable : %s" c
             exit 1)
 
-let pd = Sender(opt "--hote" "127.0.0.1", int (opt "--port" "9000"))
-let duree = opts.TryFind "--duree" |> Option.map float
+let pd = Sender(opt "--host" "127.0.0.1", int (opt "--port" "9000"))
+let duree = opts.TryFind "--duration" |> Option.map float
 
 // Retour de Pd : /lecteur/pret et /lecteur/fin, sans argument ; on ne décode que l'adresse.
 let retour =
-    try new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--retour" "9001")))
+    try new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--reply" "9001")))
     with :? SocketException ->
-        eprintfn "port %s déjà utilisé : un autre jouer.fsx tourne encore (l'arrêter avec q ou Ctrl-C)" (opt "--retour" "9001")
+        eprintfn "port %s déjà utilisé : un autre jouer.fsx tourne encore (l'arrêter avec q ou Ctrl-C)" (opt "--reply" "9001")
         exit 1
 let finRecue = new Threading.AutoResetEvent(false)
 let pretRecu = new Threading.AutoResetEvent(false)
@@ -102,13 +102,13 @@ let jouer (midi: string) =
         printfn "   canal %2d  %-40s %s (programme %d)" v.Canal v.Nom v.Son v.Rendu.Programme
         pd.Send("/lecteur/voix", [ I v.Canal; I v.Rendu.Programme; I v.Rendu.Banque; S v.Nom ])
         pd.Send("/lecteur/coupe", [ I v.Canal; I 0 ])
-    pd.Send("/lecteur/vitesse", [ I (int (opt "--vitesse" "100")) ])
+    pd.Send("/lecteur/vitesse", [ I (int (opt "--speed" "100")) ])
     finRecue.Reset() |> ignore
     pd.Send("/lecteur/lecture", [ I 1 ])
     let debut = DateTime.Now
     let coupes = Collections.Generic.HashSet<int>()
     let mutable enPause = false
-    let mutable vitesse = int (opt "--vitesse" "100")
+    let mutable vitesse = int (opt "--speed" "100")
     let mutable resultat = None
     while resultat.IsNone do
         if finRecue.WaitOne 100 then resultat <- Some true

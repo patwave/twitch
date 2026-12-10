@@ -1,6 +1,6 @@
 /// Où sont les choses : les scripts de banque/, la banque, les œuvres et leurs mouvements.
 /// Aucun chemin en dur : les scripts sont les voisins de cette source (__SOURCE_DIRECTORY__,
-/// fixé à la compilation), la banque se trouve par --banque, $BANQUE, en remontant depuis le
+/// fixé à la compilation), la banque se trouve par --bank, $BANK, en remontant depuis le
 /// dossier courant jusqu'à banque.json, ou à côté du dépôt twitch (les dépôts vivent sous ~/repo).
 module Banque.Lieux
 
@@ -21,7 +21,7 @@ let rec private remonter (d: string) =
 let racine (option: string option) =
     let candidats =
         [ option
-          Option.ofObj (Environment.GetEnvironmentVariable "BANQUE")
+          Option.ofObj (Environment.GetEnvironmentVariable "BANK")
           remonter (Directory.GetCurrentDirectory())
           // dépôt voisin : <repo>/twitch/banque → <repo>/stream-midi
           Some(Path.Combine(outils, "..", "..", "stream-midi")) ]
@@ -31,7 +31,7 @@ let racine (option: string option) =
     |> List.tryFind (fun d -> File.Exists(Path.Combine(d, "banque.json")))
     |> function
         | Some d -> d
-        | None -> failwith "banque introuvable : donner --banque <dossier>, ou $BANQUE, ou se placer dedans"
+        | None -> failwith "banque introuvable : donner --bank <dossier>, ou $BANK, ou se placer dedans"
 
 /// Une œuvre : un dossier qui a un construction.json (sa source se reconstruit).
 type Oeuvre = { Nom: string; Dossier: string }
@@ -54,7 +54,7 @@ let choisir (racine: string) (noms: string list) =
             match toutes |> List.filter (fun o ->
                     o.Dossier = complet || o.Nom = n || Path.GetFileName o.Dossier = n
                     || o.Nom.EndsWith("/" + n)) with
-            | [] -> failwithf "œuvre inconnue : %s (banque status les liste)" n
+            | [] -> failwithf "œuvre inconnue : %s (bank status les liste)" n
             | l -> l)
         |> List.distinct
 

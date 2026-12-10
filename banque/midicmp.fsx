@@ -2,8 +2,8 @@
 // Une note = (début en noires, hauteur, durée en noires). Les canaux, noms de pistes et
 // vélocités sont ignorés : on vérifie que la musique est la même, pas l'emballage.
 // Les pistes sans note (piste de contrôle) sont écartées, puis appariées dans l'ordre.
-// Usage : dotnet fsi banque/midicmp.fsx reference.mid candidat.mid [--sans-durees]  → code 0 si identiques.
-// --sans-durees : ne compare que les attaques (début et hauteur), pour isoler un écart d'articulation.
+// Usage : dotnet fsi banque/midicmp.fsx reference.mid candidat.mid [--ignore-durations]  → code 0 si identiques.
+// --ignore-durations : ne compare que les attaques (début et hauteur), pour isoler un écart d'articulation.
 open System
 open System.IO
 
@@ -65,7 +65,7 @@ let lireNotes (chemin: string) =
 let nomNote h = [| "do"; "do#"; "ré"; "ré#"; "mi"; "fa"; "fa#"; "sol"; "sol#"; "la"; "la#"; "si" |][h % 12] + string (h / 12 - 1)
 let montrer n = sprintf "noire %M  %s (%d)  durée %M" n.Debut (nomNote n.Hauteur) n.Hauteur n.Duree
 
-let sansDurees = fsi.CommandLineArgs |> Array.contains "--sans-durees"
+let sansDurees = fsi.CommandLineArgs |> Array.contains "--ignore-durations"
 let normaliser = List.map (List.map (fun n -> if sansDurees then { n with Duree = 0m } else n))
 let reference, candidat = normaliser (lireNotes fsi.CommandLineArgs[1]), normaliser (lireNotes fsi.CommandLineArgs[2])
 let mutable ecarts = 0

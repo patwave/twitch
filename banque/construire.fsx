@@ -1,6 +1,6 @@
 // Reconstruit les MIDI d'une œuvre depuis sa source Mutopia, de façon reproductible.
 //
-//   dotnet fsi banque/construire.fsx <dossier de l'œuvre dans la banque> [--ecrire]
+//   dotnet fsi banque/construire.fsx <dossier de l'œuvre dans la banque> [--write]
 //
 // Étapes : version de LilyPond conforme à banque.json → copie de source/ dans un dossier
 // temporaire → corrections.patch → liste blanche du Scheme (lyscan) → LilyPond dans le bac à
@@ -8,7 +8,7 @@
 // de référence Mutopia → comparaison octet par octet avec le MIDI commité. LilyPond exporte en même
 // temps les événements de la partition (evenements.ly → <mouvement>.evenements.tsv), lus par les
 // outils d'interprétation (interpreter.fsx) ; le MIDI n'en est pas changé.
-// Sans --ecrire, rien n'est modifié dans la banque : on vérifie seulement.
+// Sans --write, rien n'est modifié dans la banque : on vérifie seulement.
 open System
 open System.Diagnostics
 open System.IO
@@ -26,7 +26,7 @@ let outils = __SOURCE_DIRECTORY__
 let args = fsi.CommandLineArgs |> Array.skip 1
 let oeuvre = Path.GetFullPath args[0]
 let racine = racineBanque oeuvre
-let ecrire = args |> Array.contains "--ecrire"
+let ecrire = args |> Array.contains "--write"
 
 let lancer (dossier: string) (programme: string) (arguments: string list) =
     let psi = ProcessStartInfo(programme, WorkingDirectory = dossier, RedirectStandardOutput = true, RedirectStandardError = true)
@@ -97,7 +97,7 @@ for cible in construction.GetProperty("cibles").EnumerateArray() do
         File.Copy(evenements, evenementsBanque, true)
         printfn "%s : événements ÉCRITS dans la banque" (Path.GetFileName evenementsBanque)
     else
-        printfn "%s : événements DIFFÉRENTS ou absents (relancer avec --ecrire)" (Path.GetFileName evenementsBanque)
+        printfn "%s : événements DIFFÉRENTS ou absents (relancer avec --write)" (Path.GetFileName evenementsBanque)
         problemes <- problemes + 1
     // Comparaison avec la référence Mutopia
     let reference = Path.Combine(oeuvre, cible.GetProperty("reference").GetString())
@@ -112,7 +112,7 @@ for cible in construction.GetProperty("cibles").EnumerateArray() do
         // ecartType = "durees" : l'écart n'est accepté que si les attaques (début, hauteur) restent identiques
         let typeEcart = match cible.TryGetProperty "ecartType" with | true, v -> v.GetString() | _ -> ""
         let codeAttaques, _ =
-            if typeEcart = "durees" then lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit; "--sans-durees" ]
+            if typeEcart = "durees" then lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit; "--ignore-durations" ]
             else 0, ""
         if codeAttaques <> 0 then
             printfn "%s : écart déclaré « durées » mais les attaques diffèrent\n%s" mid rapport
@@ -129,7 +129,7 @@ for cible in construction.GetProperty("cibles").EnumerateArray() do
         File.Copy(produit, commite, true)
         printfn "%s : ÉCRIT dans la banque" mid
     else
-        printfn "%s : DIFFÉRENT de la banque (relancer avec --ecrire pour remplacer)" mid
+        printfn "%s : DIFFÉRENT de la banque (relancer avec --write pour remplacer)" mid
         problemes <- problemes + 1
 
 Directory.Delete(tmp, true)

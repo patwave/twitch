@@ -1,23 +1,23 @@
-/// banque : une seule commande pour la banque musicale, à la manière de franz.
+/// bank : une seule commande pour la banque musicale, à la manière de franz.
 module Banque.Program
 
 open System
 open System.IO
 open Banque.Lieux
 
-let aide = """banque — la banque musicale du stream
+let aide = """bank — la banque musicale du stream
 
-  banque liste [mots…]          mouvements numérotés (titre, durée, état) ; avec des mots : ceux qui
+  bank list [mots…]             mouvements numérotés (titre, durée, état) ; avec des mots : ceux qui
                                 les contiennent tous (titre, compositeur, tags, description, sonnet…)
-  banque jouer <quoi> [options] fait jouer par Pd (pd/stream.pd ouvert) : numéros (4 5 7-9), œuvres
-                                (L-Hiver) ou mots-clés ; options de jouer.fsx (--duree, --volume,
-                                --vitesse, --partition, --port, --retour, --hote)
-  banque status [œuvres]        ce qui est à jour, périmé ou retouché à la main (empreintes)
-  banque run [œuvres] [--force] reconstruit et réinterprète ce qui a changé, et seulement ça
-  banque doctor                 descriptifs, sons, événements, versions jouées, durée vers l'objectif
-  banque acquerir|preparer|dump|reperes|cmp …   les scripts de banque/, arguments transmis
+  bank play <quoi> [options]    fait jouer par Pd (pd/stream.pd ouvert) : numéros (4 5 7-9), œuvres
+                                (L-Hiver) ou mots-clés ; options de jouer.fsx (--duration, --volume,
+                                --speed, --score, --port, --reply, --host)
+  bank status [œuvres]          ce qui est à jour, périmé ou retouché à la main (empreintes)
+  bank run [œuvres] [--force]   reconstruit et réinterprète ce qui a changé, et seulement ça
+  bank doctor                  descriptifs, sons, événements, versions jouées, durée vers l'objectif
+  bank acquire|prepare|dump|markers|cmp …   les scripts de banque/, arguments transmis
 
-  Options générales : --banque <dossier> (sinon $BANQUE, le dossier courant, ou ../stream-midi)
+  Options générales : --bank <dossier> (sinon $BANK, le dossier courant, ou ../stream-midi)
 """
 
 let couleur (code: string) (s: string) = if Console.IsOutputRedirected then s else sprintf "\u001b[%sm%s\u001b[0m" code s
@@ -56,16 +56,16 @@ let liste racine (mots: string list) =
 
 // ── jouer ───────────────────────────────────────────────────────────────────────────────────────
 
-let optionsJouer = set [ "--duree"; "--volume"; "--vitesse"; "--port"; "--retour"; "--hote" ]
+let optionsJouer = set [ "--duration"; "--volume"; "--speed"; "--port"; "--reply"; "--host" ]
 
 let jouer racine (args: string list) =
     let rec separer quoi opts = function
         | o :: v :: r when optionsJouer.Contains o -> separer quoi (opts @ [ o; v ]) r
-        | "--partition" :: r -> separer quoi (opts @ [ "--partition" ]) r
+        | "--score" :: r -> separer quoi (opts @ [ "--score" ]) r
         | a :: r -> separer (quoi @ [ a ]) opts r
         | [] -> quoi, opts
     let quoi, opts = separer [] [] args
-    if quoi.IsEmpty then failwith "banque jouer <numéros | œuvres | mots-clés> : quoi jouer ?"
+    if quoi.IsEmpty then failwith "bank play <numéros | œuvres | mots-clés> : quoi jouer ?"
     let tous = Doctor.mouvementsDe racine
     let numeros (a: string) =
         match a.Split('-') with
@@ -77,13 +77,13 @@ let jouer racine (args: string list) =
             quoi |> List.collect (fun a -> (numeros a).Value)
             |> List.map (fun n -> match tous |> List.tryFind (fun m -> m.Numero = n) with
                                   | Some m -> m
-                                  | None -> failwithf "pas de mouvement n° %d (banque liste)" n)
+                                  | None -> failwithf "pas de mouvement n° %d (bank list)" n)
         else
             let parOeuvre = try Some(choisir racine quoi) with _ -> None
             match parOeuvre with
             | Some os -> tous |> List.filter (fun m -> os |> List.exists (fun o -> o.Dossier = m.Oeuvre.Dossier))
             | None -> Doctor.chercher quoi tous
-    if choisis.IsEmpty then failwith "rien ne correspond (banque liste <mots> pour chercher)"
+    if choisis.IsEmpty then failwith "rien ne correspond (bank list <mots> pour chercher)"
     for m in choisis do printfn "  %3d  %s" m.Numero m.Titre
     exit (Etapes.lancer ([ script "jouer.fsx" ] @ (choisis |> List.map (fun m -> m.Mid)) @ opts))
 
@@ -141,26 +141,26 @@ let doctor racine =
 
 // ── entrée ──────────────────────────────────────────────────────────────────────────────────────
 
-let scripts = Map [ "acquerir", "acquerir.fsx"; "preparer", "preparer.fsx"; "dump", "mididump.fsx"
-                    "reperes", "reperes.fsx"; "cmp", "midicmp.fsx" ]
+let scripts = Map [ "acquire", "acquerir.fsx"; "prepare", "preparer.fsx"; "dump", "mididump.fsx"
+                    "markers", "reperes.fsx"; "cmp", "midicmp.fsx" ]
 
 [<EntryPoint>]
 let main argv =
     let args = List.ofArray argv
     let rec extraire acc = function
-        | "--banque" :: d :: r -> Some d, (List.rev acc) @ r
+        | "--bank" :: d :: r -> Some d, (List.rev acc) @ r
         | a :: r -> extraire (a :: acc) r
         | [] -> None, List.rev acc
     let banqueOpt, args = extraire [] args
     try
         match args with
-        | [] | [ "aide" ] | [ "--help" ] | [ "-h" ] -> printf "%s" aide; 0
+        | [] | [ "help" ] | [ "--help" ] | [ "-h" ] -> printf "%s" aide; 0
         | cmd :: reste when scripts.ContainsKey cmd -> Etapes.lancer (script scripts[cmd] :: reste)
         | cmd :: reste ->
             let racine = racine banqueOpt
             match cmd with
-            | "liste" | "ls" -> liste racine reste; 0
-            | "jouer" -> jouer racine reste; 0
+            | "list" | "ls" -> liste racine reste; 0
+            | "play" -> jouer racine reste; 0
             | "status" -> status racine reste; 0
             | "run" -> run racine reste; 0
             | "doctor" -> doctor racine; 0

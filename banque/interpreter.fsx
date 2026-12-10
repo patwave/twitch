@@ -1,7 +1,7 @@
 // Interprète les mouvements d'une œuvre : enchaîne les quatre outils sur le MIDI de la partition et
 // écrit <mouvement>.joue.mid à côté, que jouer.fsx joue par défaut.
 //
-//   dotnet fsi banque/interpreter.fsx <dossier d'œuvre | mouvement.mid> [...] [--sans tempo,nuances,phrase,ornements]
+//   dotnet fsi banque/interpreter.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,nuances,phrase,ornements]
 //
 // Ordre : tempo (carte de tempo, points d'orgue) → nuances (vélocité de base) → phrase (mesure,
 // appuis, notes répétées, longueurs, variation lente) → ornements (trilles en temps réel, à partir
@@ -14,7 +14,7 @@ open System.IO
 let outils = __SOURCE_DIRECTORY__
 let args = fsi.CommandLineArgs |> Array.skip 1
 let sans =
-    match args |> Array.tryFindIndex ((=) "--sans") with
+    match args |> Array.tryFindIndex ((=) "--skip") with
     | Some i -> args[i + 1].Split(',') |> Set.ofArray
     | None -> Set.empty
 let chemins = args |> Array.filter (fun a -> not (a.StartsWith "--")) |> Array.filter (fun a -> not (sans.Contains a) && not (a.Contains ","))
@@ -27,7 +27,7 @@ let mouvements =
         elif File.Exists c then [ c ]
         else (eprintfn "introuvable : %s" c; exit 1))
 if mouvements.IsEmpty then
-    eprintfn "usage : dotnet fsi banque/interpreter.fsx <dossier d'œuvre | mouvement.mid> [...] [--sans tempo,nuances,…]"
+    eprintfn "usage : dotnet fsi banque/interpreter.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,nuances,…]"
     exit 1
 
 let lancer (outil: string) (arguments: string list) =
@@ -40,7 +40,7 @@ let lancer (outil: string) (arguments: string list) =
 for mid in mouvements do
     let evenements = Path.ChangeExtension(mid, ".evenements.tsv")
     if not (File.Exists evenements) then
-        eprintfn "%s : événements absents ; relancer construire.fsx --ecrire sur l'œuvre" (Path.GetFileName evenements)
+        eprintfn "%s : événements absents ; relancer construire.fsx --write sur l'œuvre" (Path.GetFileName evenements)
         exit 1
     let descriptif = Path.ChangeExtension(mid, ".toml")
     let sortie = Path.ChangeExtension(mid, ".joue.mid")
@@ -50,9 +50,9 @@ for mid in mouvements do
     let etape nom extra =
         if not (sans.Contains nom) then
             let suivant = Path.Combine(tmp, nom + ".mid")
-            lancer (nom + ".fsx") ([ courant; suivant; "--evenements"; evenements ] @ extra)
+            lancer (nom + ".fsx") ([ courant; suivant; "--events"; evenements ] @ extra)
             courant <- suivant
-    etape "tempo" (if File.Exists descriptif then [ "--descriptif"; descriptif ] else [])
+    etape "tempo" (if File.Exists descriptif then [ "--description"; descriptif ] else [])
     etape "nuances" []
     etape "phrase" []
     etape "ornements" []

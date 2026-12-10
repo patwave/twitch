@@ -1,6 +1,6 @@
 // Carte de tempo d'un mouvement, d'après ce que veulent dire ses indications.
 //
-//   dotnet fsi banque/tempo.fsx <entrée.mid> <sortie.mid> [--descriptif <mouvement.toml>]
+//   dotnet fsi banque/tempo.fsx <entrée.mid> <sortie.mid> [--description <mouvement.toml>]
 //
 // Lit les indications de tempo de la partition (<mouvement>.evenements.tsv, à côté du MIDI de la
 // banque), les traduit par la table interpretation.toml (milieu de la plage du terme, pour la battue
@@ -14,8 +14,8 @@ open Interpretation
 let args = fsi.CommandLineArgs |> Array.skip 1
 let entree, sortie = Path.GetFullPath args[0], Path.GetFullPath args[1]
 let option nom = args |> Array.tryFindIndex ((=) nom) |> Option.map (fun i -> args[i + 1])
-let descriptif = option "--descriptif"
-let evenementsChemin = option "--evenements" |> Option.defaultValue (cheminEvenements entree)
+let descriptif = option "--description"
+let evenementsChemin = option "--events" |> Option.defaultValue (cheminEvenements entree)
 
 let racine = racineBanque (Path.GetDirectoryName(Path.GetFullPath evenementsChemin))
 let table = lireTable racine
