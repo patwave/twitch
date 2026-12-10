@@ -19,6 +19,8 @@ bank play 7-9                   # par numéros (pd/stream.pd ouvert) ; ou : bank
 bank status                     # à jour, périmé, retouché à la main
 bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
 bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
+bank markers 11                 # repères en mesures (version jouée ; --score : la partition) ; aussi dump, cmp 11 <fichier>
+bank markers help               # aide de chaque commande
 ```
 
 `run` et `status` reposent sur des empreintes, comme `franz pipeline` : chaque étape note celle de

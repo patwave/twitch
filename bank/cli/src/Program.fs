@@ -15,7 +15,10 @@ let aide = """bank — la banque musicale du stream
   bank status [œuvres]          ce qui est à jour, périmé ou retouché à la main (empreintes)
   bank run [œuvres] [--force]   reconstruit et réinterprète ce qui a changé, et seulement ça
   bank doctor                   descriptifs, sons, événements, versions jouées, durée vers l'objectif
-  bank acquire|prepare|dump|markers|cmp …   les scripts de bank/, arguments transmis
+  bank dump|markers <quoi> [--score]  sonde MIDI, repères en mesures ; quoi : comme pour play
+                                (version jouée si elle existe, partition avec --score), ou des fichiers
+  bank cmp <a> <b> [--score]    compare deux MIDI note par note (un mouvement ou un fichier chacun)
+  bank acquire|prepare …        acquérir et préparer une œuvre Mutopia (bank prepare Winter spring)
 
   bank <commande> help          aide d'une commande (ou : bank help <commande>)
 
@@ -56,18 +59,10 @@ let liste racine (mots: string list) =
     printfn "\n%d mouvement(s), %s%s" ms.Length (Etapes.formatDuree total)
         (if mots.IsEmpty then "" else sprintf " (sur %d)" tous.Length)
 
-// ── jouer ───────────────────────────────────────────────────────────────────────────────────────
+// ── désigner des mouvements ─────────────────────────────────────────────────────────────────────
 
-let optionsJouer = set [ "--duration"; "--volume"; "--speed"; "--port"; "--reply"; "--host" ]
-
-let jouer racine (args: string list) =
-    let rec separer quoi opts = function
-        | o :: v :: r when optionsJouer.Contains o -> separer quoi (opts @ [ o; v ]) r
-        | "--score" :: r -> separer quoi (opts @ [ "--score" ]) r
-        | a :: r -> separer (quoi @ [ a ]) opts r
-        | [] -> quoi, opts
-    let quoi, opts = separer [] [] args
-    if quoi.IsEmpty then failwith "bank play <numéros | œuvres | mots-clés> : quoi jouer ?"
+/// Mouvements désignés par des numéros (4 5 7-9), des œuvres (Winter) ou des mots-clés.
+let designer racine (quoi: string list) =
     let tous = Doctor.mouvementsDe racine
     let numeros (a: string) =
         match a.Split('-') with
@@ -86,6 +81,35 @@ let jouer racine (args: string list) =
             | Some os -> tous |> List.filter (fun m -> os |> List.exists (fun o -> o.Dossier = m.Oeuvre.Dossier))
             | None -> Doctor.chercher quoi tous
     if choisis.IsEmpty then failwith "rien ne correspond (bank list <mots> pour chercher)"
+    choisis
+
+/// Le fichier d'un mouvement : la version jouée si elle existe, sauf avec --score.
+let fichierDe partition (m: Doctor.Mouvement) =
+    if not partition && File.Exists(joue m.Mid) then joue m.Mid else m.Mid
+
+/// Arguments d'un script qui prend des MIDI : les chemins existants passent tels quels, le reste
+/// (numéros, œuvres, mots-clés) désigne des mouvements, comme pour play. --score : la partition.
+let midisDe racine (args: string list) =
+    let partition = args |> List.contains "--score"
+    let args = args |> List.filter ((<>) "--score")
+    let options = args |> List.filter (fun a -> a.StartsWith "--")
+    let chemins, quoi = args |> List.filter (fun a -> not (a.StartsWith "--")) |> List.partition (fun a -> File.Exists a || Directory.Exists a)
+    let designes = if quoi.IsEmpty then [] else designer racine quoi |> List.map (fichierDe partition)
+    chemins @ designes, options
+
+// ── jouer ───────────────────────────────────────────────────────────────────────────────────────
+
+let optionsJouer = set [ "--duration"; "--volume"; "--speed"; "--port"; "--reply"; "--host" ]
+
+let jouer racine (args: string list) =
+    let rec separer quoi opts = function
+        | o :: v :: r when optionsJouer.Contains o -> separer quoi (opts @ [ o; v ]) r
+        | "--score" :: r -> separer quoi (opts @ [ "--score" ]) r
+        | a :: r -> separer (quoi @ [ a ]) opts r
+        | [] -> quoi, opts
+    let quoi, opts = separer [] [] args
+    if quoi.IsEmpty then failwith "bank play <numéros | œuvres | mots-clés> : quoi jouer ?"
+    let choisis = designer racine quoi
     for m in choisis do printfn "  %3d  %s" m.Numero m.Titre
     exit (Etapes.lancer ([ script "play.fsx" ] @ (choisis |> List.map (fun m -> m.Mid)) @ opts))
 
@@ -151,22 +175,23 @@ let estAide a = a = "help" || a = "--help" || a = "-h"
 /// Aide d'une commande : pour un script, son commentaire d'en-tête (avec « bank <commande> » à la
 /// place de « dotnet fsi bank/<script> ») ; sinon, son bloc dans l'aide générale.
 let aideDe (cmd: string) =
+    let cmd = if cmd = "ls" then "list" else cmd
+    let lignes = aide.Split('\n')
+    let bloc =
+        match lignes |> Array.tryFindIndex (fun l ->
+                l.StartsWith "  bank " && (l.Substring(7).Split(' ').[0].Split('|') |> Array.contains cmd)) with
+        | Some i -> Array.append [| lignes[i] |] (lignes |> Array.skip (i + 1) |> Array.takeWhile (fun l -> l.StartsWith "                "))
+        | None -> [||]
+    bloc |> Array.iter (printfn "%s")
     match scripts.TryFind cmd with
     | Some s ->
+        if bloc.Length > 0 then printfn ""
         File.ReadLines(script s)
         |> Seq.takeWhile (fun l -> l.StartsWith "//")
         |> Seq.map (fun l -> l.Substring(min 3 l.Length).Replace("dotnet fsi bank/" + s, "bank " + cmd))
         |> Seq.iter (printfn "%s")
         true
-    | None ->
-        let lignes = aide.Split('\n')
-        let cmds = if cmd = "ls" then [ "list" ] else [ cmd ]
-        match lignes |> Array.tryFindIndex (fun l -> cmds |> List.exists (fun c -> l.StartsWith("  bank " + c + " ") || l.TrimEnd() = "  bank " + c)) with
-        | Some i ->
-            printfn "%s" lignes[i]
-            lignes |> Array.skip (i + 1) |> Array.takeWhile (fun l -> l.StartsWith "                ") |> Array.iter (printfn "%s")
-            true
-        | None -> false
+    | None -> bloc.Length > 0
 
 [<EntryPoint>]
 let main argv =
@@ -182,6 +207,23 @@ let main argv =
         | [ h; cmd ] when estAide h -> if aideDe cmd then 0 else (eprintfn "commande inconnue : %s\n\n%s" cmd aide; 2)
         | cmd :: reste when reste |> List.exists estAide && aideDe cmd -> 0
         | [ cmd ] when scripts.ContainsKey cmd -> aideDe cmd |> ignore; 2
+        | ("dump" | "markers" as cmd) :: reste ->
+            let midis, options = midisDe (racine banqueOpt) reste
+            Etapes.lancer (script scripts[cmd] :: midis @ options)
+        | "cmp" :: reste ->
+            // deux MIDI, chacun un chemin ou un seul mouvement désigné
+            let partition = reste |> List.contains "--score"
+            let un a =
+                if File.Exists a then a
+                else match designer (racine banqueOpt) [ a ] with
+                     | [ m ] -> fichierDe partition m
+                     | ms -> failwithf "%s désigne %d mouvements : un seul pour cmp" a ms.Length
+            let args = reste |> List.filter ((<>) "--score") |> List.map (fun a -> if a.StartsWith "--" then a else un a)
+            Etapes.lancer (script scripts["cmp"] :: args)
+        | "prepare" :: oeuvre :: reste when not (Directory.Exists oeuvre) ->
+            match choisir (racine banqueOpt) [ oeuvre ] with
+            | [ o ] -> Etapes.lancer (script scripts["prepare"] :: o.Dossier :: reste)
+            | os -> failwithf "%s désigne %d œuvres : une seule pour prepare" oeuvre os.Length
         | cmd :: reste when scripts.ContainsKey cmd -> Etapes.lancer (script scripts[cmd] :: reste)
         | cmd :: reste ->
             let racine = racine banqueOpt
