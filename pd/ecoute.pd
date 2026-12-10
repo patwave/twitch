@@ -1,5 +1,6 @@
 #N canvas 40 60 560 420 12;
-#X text 10 5 lecteur d'écoute de la banque — Pd 0.55-1 — patch v2;
+#X declare -path ../../stream-midi/soundfonts;
+#X text 10 5 lecteur d'écoute de la banque — Pd 0.55-1 — patch v3;
 #X msg 20 35 open;
 #X msg 70 35 1;
 #X msg 100 35 pause;
