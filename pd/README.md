@@ -7,7 +7,7 @@ fichiers arrivent par message, la soundfont par un `declare -path` relatif au pa
 
 ## Ouvrir
 
-`stream.pd`, la seule racine à ouvrir : il allume le DSP et règle le volume de `[else/out~]` à 0,6.
+`stream.pd`, la seule racine à ouvrir : il allume le DSP et règle le volume de `[else/out~]` à 0,85.
 Puis :
 
 ```sh
@@ -32,7 +32,7 @@ stream.pd                    racine
 │   │                       À chaque chargement : étiquette = numéro de canal, voix rétablie
  │   ├ [pd synthese]         else/sfont~ FluidR3_GM.sf2 (une seule instance)
  │   └ [pd silence]          ctl 123 / 120 sur les 16 canaux
- ├ [pd volume]               /sortie/volume et /sortie/dsp ; au chargement DSP allumé, volume 0,6
+ ├ [pd volume]               /sortie/volume et /sortie/dsp ; au chargement DSP allumé, volume 0,85
  ├ [sortie $0]               limiteur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
  │                           le volume arrive par [r $1.volume.sortie] sur l'entrée gauche de out~
  └ /lecteur/fin, /lecteur/pret → [oscformat] → [osc.sortie localhost 9001]

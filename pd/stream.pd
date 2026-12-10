@@ -1,5 +1,5 @@
 #N canvas 557 121 620 374 12;
-#X text 10 5 stream : racine du moteur audio — Pd 0.55-1 — v4;
+#X text 10 5 stream : racine du moteur audio — Pd 0.55-1 — v5;
 #X obj 10 30 osc.entree 9000;
 #X obj 10 55 route lecteur;
 #X obj 130 80 route sortie;
@@ -14,7 +14,7 @@
 #X obj 10 145 loadbang;
 #X obj 10 170 t b b;
 #X msg 60 195 \; pd dsp 1;
-#X msg 10 235 set 0.6;
+#X msg 10 235 set 0.85;
 #X obj 10 260 s \$0.volume.sortie;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;
