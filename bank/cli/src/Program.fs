@@ -12,6 +12,8 @@ let aide = """bank — the stream's music bank
   bank play <what> [options]    play through Pd (pd/stream.pd open): numbers (4 5 7-9), works
                                 (Winter) or keywords; the played version if it exists
                                 --score          the score instead of the played version
+                                --marker <m>     only part m: a mark (A) or its rank (1), up to the
+                                                 next mark; or a range of parts (A-C, 2-3)
                                 --duration <s>   stop each movement after s seconds
                                 --volume <0-100> --speed <%>   --port 9000 --reply 9001 --host
   bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
@@ -107,7 +109,7 @@ let midisDe racine (args: string list) =
 
 // ── jouer ───────────────────────────────────────────────────────────────────────────────────────
 
-let optionsJouer = set [ "--duration"; "--volume"; "--speed"; "--port"; "--reply"; "--host" ]
+let optionsJouer = set [ "--duration"; "--volume"; "--speed"; "--port"; "--reply"; "--host"; "--marker" ]
 
 let jouer racine (args: string list) =
     let rec separer quoi opts = function

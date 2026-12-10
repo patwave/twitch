@@ -3,10 +3,11 @@
 //
 //   dotnet fsi bank/play.fsx <fichier.mid | dossier d'œuvre dans la banque> [...]
 //          [--host 127.0.0.1] [--port 9000] [--reply 9001] [--duration <s>] [--speed <%>] [--volume <0-100>]
-//          [--score]
+//          [--score] [--marker <A | 1 | A-C>]
 //
 // Joue la version interprétée d'un mouvement (<mouvement>.played.mid, voir interpret.fsx) quand elle
-// existe ; --score joue le MIDI brut de la partition.
+// existe ; --score joue le MIDI brut de la partition. --marker ne joue qu'une partie : du repère
+// donné (nom ou rang, 1 = le premier) au suivant, ou une suite de parties (A-C) ; voir Excerpt.fsx.
 //
 // Au démarrage, /lecteur/ping doit recevoir /lecteur/pret : sinon stream.pd n'est pas ouvert.
 // Pour chaque MIDI : /lecteur/charger, une /lecteur/voix par voix, /lecteur/lecture 1, puis attend
@@ -14,6 +15,7 @@
 // bout de <s> secondes (essais). Clavier : espace pause, n suivant, q arrêt, 1-9 coupe/rétablit un
 // canal, + / - vitesse, flèches haut / bas volume.
 #load "Instrumentation.fsx"
+#load "Excerpt.fsx"
 #load "../osc/src/Osc.fs"
 open System
 open System.IO
@@ -33,7 +35,7 @@ let rec racineBanque (depart: string) =
 
 let rec options (o: Map<string, string>) chemins (reste: string list) =
     match reste with
-    | ("--host" | "--port" | "--reply" | "--duration" | "--speed" | "--volume" as cle) :: v :: suite -> options (o.Add(cle, v)) chemins suite
+    | ("--host" | "--port" | "--reply" | "--duration" | "--speed" | "--volume" | "--marker" as cle) :: v :: suite -> options (o.Add(cle, v)) chemins suite
     | "--score" :: suite -> options (o.Add("--score", "")) chemins suite
     | a :: suite -> options o (a :: chemins) suite
     | [] -> o, List.rev chemins
@@ -96,8 +98,20 @@ let interactif = not Console.IsInputRedirected
 /// Joue un MIDI ; rend false si l'utilisateur a demandé l'arrêt.
 let jouer (midi: string) =
     let voix = voixPour (racineBanque (Path.GetDirectoryName midi)) midi
-    printfn "\n▶ %s" (Path.GetFileName midi)
-    pd.Send("/lecteur/charger", [ S midi ])
+    // --marker : Pd joue un extrait temporaire, du repère demandé au suivant
+    let fichier =
+        match opts.TryFind "--marker" with
+        | None ->
+            printfn "\n▶ %s" (Path.GetFileName midi)
+            midi
+        | Some spec ->
+            let f = Midi.lire midi
+            let start, finish, first, last = Excerpt.span f spec
+            let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-excerpt-%s.mid" (Guid.NewGuid().ToString "N"))
+            Midi.ecrire extrait (Excerpt.cut f start finish)
+            printfn "\n▶ %s, %s" (Path.GetFileName midi) (if first = last then "mark " + first else sprintf "marks %s to %s" first last)
+            extrait
+    pd.Send("/lecteur/charger", [ S fichier ])
     for v in voix do
         printfn "   channel %2d  %-40s %s (program %d)" v.Canal v.Nom v.Son v.Rendu.Programme
         pd.Send("/lecteur/voix", [ I v.Canal; I v.Rendu.Programme; I v.Rendu.Banque; S v.Nom ])
@@ -144,6 +158,7 @@ let jouer (midi: string) =
                 pd.Send("/lecteur/coupe", [ I canal; I (if coupe then 1 else 0) ])
                 printfn "   channel %d %s" canal (if coupe then "muted" else "unmuted")
             | _ -> ()
+    if fichier <> midi then (try File.Delete fichier with _ -> ())
     resultat.Value
 
 if interactif then printfn "space pause · n next · q quit · 1-9 mute a channel · + / - speed · ↑ / ↓ volume"

@@ -16,6 +16,7 @@ français.
 bank list                       # mouvements numérotés : titre, durée, version jouée ou partition, statut
 bank list orage                 # recherche : tous les mots, dans titre, tags, description, sonnet…
 bank play 7-9                   # par numéros (pd/stream.pd ouvert) ; ou : bank play Winter, bank play pluie
+bank play 1 --marker A          # seulement la partie A (jusqu'au repère suivant) ; aussi --marker 2, --marker A-C
 bank status                     # à jour, périmé, retouché à la main
 bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
 bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
