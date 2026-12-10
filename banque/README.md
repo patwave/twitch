@@ -5,6 +5,26 @@ seulement). Aucun chemin en dur : chaque outil reçoit le chemin d'une œuvre ou
 trouve la racine de la banque en remontant jusqu'à `banque.json`. Les exemples ci-dessous se lancent
 depuis la racine de ce dépôt, `<banque>` étant l'endroit où la banque est clonée.
 
+## La commande `banque`
+
+Une seule commande pour tout, à la manière de franz (`banque/cli/`, F#). Installation, à refaire
+après un changement du CLI : `dotnet fsi banque/cli/installer.fsx` (outil dotnet global).
+
+```sh
+banque liste                    # mouvements numérotés : titre, durée, version jouée ou partition, statut
+banque liste orage              # recherche : tous les mots, dans titre, tags, description, sonnet…
+banque jouer 7-9                # par numéros (pd/stream.pd ouvert) ; ou : banque jouer L-Hiver, banque jouer pluie
+banque status                   # à jour, périmé, retouché à la main
+banque run [œuvres] [--force]   # refait ce qui a changé, et seulement ça
+banque doctor                   # sons, événements, versions jouées, points à écouter, durée vers les 2 h
+```
+
+`run` et `status` reposent sur des empreintes, comme `franz pipeline` : chaque étape note celle de
+ses entrées (source, corrections, scripts, table d'interprétation, descriptif…) et de ses sorties dans
+`<œuvre>/empreintes.json`. Une entrée changée rend l'étape périmée ; une sortie modifiée à la main
+n'est jamais écrasée sans `--force`. La banque se trouve par `--banque`, `$BANQUE`, le dossier courant
+ou le dépôt voisin `../stream-midi`.
+
 ## Acquérir une œuvre Mutopia
 
 ```sh

@@ -1,0 +1,64 @@
+/// Empreintes, comme franz pipeline : chaque étape note l'empreinte de ce qu'elle a lu et de ce
+/// qu'elle a écrit. Une étape est à refaire si une entrée a changé ; une sortie dont l'empreinte ne
+/// correspond plus a été modifiée à la main (on le signale au lieu de l'écraser en silence).
+/// Stockées dans <œuvre>/empreintes.json (données de la banque, à côté de ce qu'elles décrivent).
+module Banque.Empreintes
+
+open System
+open System.IO
+open System.Security.Cryptography
+open System.Text.Json
+
+let fichier (chemin: string) =
+    if File.Exists chemin then Convert.ToHexString(SHA256.HashData(File.ReadAllBytes chemin)).ToLowerInvariant().Substring(0, 16)
+    else "absent"
+
+/// Empreinte d'un ensemble de fichiers (nom + contenu), indépendante de l'ordre donné.
+let ensemble (chemins: string seq) =
+    let texte =
+        chemins |> Seq.distinct |> Seq.sort
+        |> Seq.map (fun c -> Path.GetFileName c + "=" + fichier c) |> String.concat "\n"
+    Convert.ToHexString(SHA256.HashData(Text.Encoding.UTF8.GetBytes texte)).ToLowerInvariant().Substring(0, 16)
+
+type Trace = { Entrees: string; Sorties: Map<string, string> }
+
+type Etat =
+    | AJour
+    | Perime of pourquoi: string
+    | Jamais
+    | Retouche of fichiers: string list   // sorties modifiées depuis la dernière étape
+
+let private chemin (oeuvre: string) = Path.Combine(oeuvre, "empreintes.json")
+
+let lire (oeuvre: string) : Map<string, Trace> =
+    let c = chemin oeuvre
+    if not (File.Exists c) then Map.empty
+    else
+        let doc = JsonDocument.Parse(File.ReadAllText c).RootElement
+        [ for e in doc.EnumerateObject() ->
+            e.Name,
+            { Entrees = e.Value.GetProperty("entrees").GetString()
+              Sorties = [ for s in e.Value.GetProperty("sorties").EnumerateObject() -> s.Name, s.Value.GetString() ] |> Map.ofList } ]
+        |> Map.ofList
+
+let ecrire (oeuvre: string) (traces: Map<string, Trace>) =
+    let o = Collections.Generic.SortedDictionary<string, obj>()
+    for KeyValue(k, t) in traces do
+        o[k] <- {| entrees = t.Entrees; sorties = Collections.Generic.SortedDictionary<string, string>(t.Sorties) |}
+    File.WriteAllText(chemin oeuvre, JsonSerializer.Serialize(o, JsonSerializerOptions(WriteIndented = true)) + "\n")
+
+/// État d'une étape `cle` de l'œuvre, d'après ses entrées et ses sorties actuelles.
+let etat (traces: Map<string, Trace>) (cle: string) (entrees: string seq) (sorties: string list) =
+    match traces.TryFind cle with
+    | None -> Jamais
+    | Some t ->
+        let absentes = sorties |> List.filter (fun s -> not (File.Exists s))
+        let retouchees =
+            sorties |> List.filter (fun s -> File.Exists s && t.Sorties.TryFind(Path.GetFileName s) <> Some(fichier s))
+        if not absentes.IsEmpty then Perime(sprintf "%s absent" (Path.GetFileName absentes.Head))
+        elif ensemble entrees <> t.Entrees then Perime "une entrée a changé"
+        elif not retouchees.IsEmpty then Retouche(retouchees |> List.map Path.GetFileName)
+        else AJour
+
+let tracer (traces: Map<string, Trace>) (cle: string) (entrees: string seq) (sorties: string list) =
+    traces.Add(cle, { Entrees = ensemble entrees; Sorties = sorties |> List.map (fun s -> Path.GetFileName s, fichier s) |> Map.ofList })
