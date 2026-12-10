@@ -129,8 +129,14 @@ let jouer racine (args: string list) =
 
 // ── status et run ───────────────────────────────────────────────────────────────────────────────
 
+/// Œuvres désignées, dans l'ordre du catalogue (celui de bank list).
+let oeuvresDansLOrdre racine noms =
+    let rang = Doctor.mouvementsDe racine |> List.map (fun m -> m.Oeuvre.Dossier, m.Numero) |> List.groupBy fst
+               |> List.map (fun (d, l) -> d, l |> List.map snd |> List.min) |> Map.ofList
+    choisir racine noms |> List.sortBy (fun o -> rang.TryFind o.Dossier |> Option.defaultValue System.Int32.MaxValue)
+
 let status racine noms =
-    for o in choisir racine noms do
+    for o in oeuvresDansLOrdre racine noms do
         let traces = Empreintes.lire o.Dossier
         printfn "%s\n  build               %s" (gras o.Nom) (afficherEtat (Etapes.etatConstruire racine o traces))
         for m in mouvements o do
@@ -140,7 +146,7 @@ let run racine (args: string list) =
     let force = args |> List.contains "--force"
     let noms = args |> List.filter (fun a -> a <> "--force")
     let mutable faits = 0
-    for o in choisir racine noms do
+    for o in oeuvresDansLOrdre racine noms do
         let traces = Empreintes.lire o.Dossier
         match Etapes.etatConstruire racine o traces with
         | Empreintes.Retouche fs when not force ->
