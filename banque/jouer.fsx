@@ -51,7 +51,11 @@ let pd = Sender(opt "--hote" "127.0.0.1", int (opt "--port" "9000"))
 let duree = opts.TryFind "--duree" |> Option.map float
 
 // Retour de Pd : /lecteur/pret et /lecteur/fin, sans argument ; on ne décode que l'adresse.
-let retour = new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--retour" "9001")))
+let retour =
+    try new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--retour" "9001")))
+    with :? SocketException ->
+        eprintfn "port %s déjà utilisé : un autre jouer.fsx tourne encore (l'arrêter avec q ou Ctrl-C)" (opt "--retour" "9001")
+        exit 1
 let finRecue = new Threading.AutoResetEvent(false)
 let pretRecu = new Threading.AutoResetEvent(false)
 let ecoute =

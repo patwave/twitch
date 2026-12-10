@@ -49,19 +49,23 @@ Entrée, UDP 9000 :
 | `/lecteur/coupe` | `i` canal, `i` 1 / 0 | coupe / rétablit une voix |
 | `/lecteur/panique` | — | coupe le son sur les 16 canaux |
 | `/lecteur/ping` | — | répond `/lecteur/pret` |
-| `/sortie/volume` | `i` 0 à 100 | curseur de `[else/out~]` (échelle quartique de out~) |
+| `/sortie/volume` | `i` 0 à 100 | curseur de `[else/out~]`, envoyé en `set` (échelle quartique de out~) |
 | `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |
 
 Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en réponse au ping.
 
 ## Pièges mesurés
 
+- Les CC 91 (envoi de reverb) des MIDI sont jetés par le décodeur. La reverb entendue vient de la
+  reverb interne de FluidSynth dans `[sfont~]`, alimentée par l'envoi propre aux instruments de la
+  soundfont : elle ne se règle pas par message (aucun dans l'aide de `[sfont~]`).
 - Les changements de programme écrits dans le MIDI sont ignorés : l'instrumentation vient du
   descriptif (`son` de chaque voix → `instrumentation.toml` de la banque).
 - `panic` de `[sfont~]` remet aussi les programmes à zéro : il n'est envoyé qu'au chargement, avant la
   configuration des voix. L'arrêt et la panique passent par `ctl 123` / `ctl 120`.
 - La ligne `#X declare` disparaît à chaque sauvegarde dans l'éditeur : vérifier qu'elle est toujours
   en tête de `lecteur.pd`.
-- `[else/out~]` n'a que deux entrées : les contrôles (volume) passent par la droite. Son `on` n'allume
+- `[else/out~]` n'a que deux entrées : les contrôles passent par la droite, et un nombre seul y est
+  ignoré sans erreur (sortie de rejet de son `route` non câblée) : le volume s'envoie `set <0-1>`. Son `on` n'allume
   pas le DSP de façon fiable : `stream.pd` envoie `; pd dsp 1` lui-même.
 - `[else/midi]` ne sait pas sauter à une position : le saut à un repère demandera un autre moteur.

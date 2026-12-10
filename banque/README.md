@@ -14,6 +14,9 @@ dotnet fsi banque/construire.fsx <banque>/a-valider/Vivaldi/Le-Printemps        
 dotnet fsi banque/reperes.fsx <banque>/a-valider/Vivaldi/Le-Printemps/*.mid                     # repères en mesures, pour le descriptif
 ```
 
+Contrôleurs : `mididump.fsx` liste ceux de chaque piste. Un CC 91 (reverb) est jeté par le lecteur ;
+un CC 93 (chorus) ou d'autres effets sont à noter dans `[a_ecouter]` du descriptif.
+
 Un écart avec la référence se traite à la main : octave décalée (ancien mode relatif) → retouche dans
 `retouches.json` ; durées seules (articulations rendues par LilyPond récent) → `ecartAccepte` + `ecartType`.
 

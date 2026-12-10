@@ -1,6 +1,6 @@
 #N canvas 20 40 870 480 12;
 #X declare -path ../../stream-midi/soundfonts;
-#X text 10 5 lecteur : MIDI → voix → sfont~ — Pd 0.55-1 — v2;
+#X text 10 5 lecteur : MIDI → voix → sfont~ — Pd 0.55-1 — v3;
 #X obj 10 30 inlet;
 #X obj 10 55 route charger;
 #N canvas 0 0 330 240 charger 0;
@@ -101,7 +101,7 @@
 #X obj 10 135 moses 0;
 #X obj 66 160 expr nb\$0 = 0 \; statut\$0 >> 4 \; (statut\$0 & 15) + 1 \; d1\$0 \; $f1, f 64;
 #X obj 66 210 pack f f f f;
-#N canvas 0 0 420 170 nommer 0;
+#N canvas 0 0 470 220 nommer 0;
 #X obj 10 10 inlet;
 #X obj 10 35 route 9;
 #X msg 10 60 \$1 note \$2 \$3;
@@ -110,8 +110,10 @@
 #X msg 140 85 \$1 note \$2 0;
 #X obj 140 110 s \$0.vers.voix;
 #X obj 270 85 route 11;
-#X msg 270 110 \$1 ctl \$3 \$2;
-#X obj 270 135 s \$0.vers.voix;
+#X msg 270 110 \$2 \$1 \$3;
+#X obj 270 135 route 91;
+#X msg 330 160 \$2 ctl \$3 \$1;
+#X obj 330 185 s \$0.vers.voix;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;
@@ -121,6 +123,8 @@
 #X connect 4 1 7 0;
 #X connect 7 0 8 0;
 #X connect 8 0 9 0;
+#X connect 9 1 10 0;
+#X connect 10 0 11 0;
 #X restore 66 235 pd nommer;
 #N canvas 0 0 200 125 etat 0;
 #X obj 10 10 value statut\$0;

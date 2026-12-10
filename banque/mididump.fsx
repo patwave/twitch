@@ -1,4 +1,6 @@
-// Sonde MIDI : pistes, canaux, programmes, nombre de notes et méta-événements.
+// Sonde MIDI : pistes, canaux, programmes, contrôleurs, nombre de notes et méta-événements.
+// Les contrôleurs s'affichent « numéro×nombre » : à l'acquisition, repérer les CC 91 (reverb, ignoré par
+// le lecteur Pd) et 93 (chorus), qui ajoutent des effets de la soundfont.
 // Usage : dotnet fsi banque/mididump.fsx fichier.mid [...]
 open System
 open System.IO
@@ -36,6 +38,7 @@ let sonder (chemin: string) =
         let mutable notes = 0
         let canaux = Collections.Generic.SortedSet<int>()
         let progs = Collections.Generic.SortedSet<int>()
+        let ctls = Collections.Generic.SortedDictionary<int, int>()
         let metas = ResizeArray()
         while j < fin do
             let d, k = vlq b j 0
@@ -57,9 +60,11 @@ let sonder (chemin: string) =
                 let hi = run &&& 0xf0
                 if hi = 0x90 && b[j + 1] > 0uy then notes <- notes + 1
                 if hi = 0xc0 then progs.Add(int b[j]) |> ignore
+                if hi = 0xb0 then ctls[int b[j]] <- (match ctls.TryGetValue(int b[j]) with | true, n -> n + 1 | _ -> 1)
                 canaux.Add(run &&& 0x0f) |> ignore
                 j <- j + (if hi = 0xc0 || hi = 0xd0 then 1 else 2)
-        printfn "  piste %d : notes=%d canaux=%A programmes=%A fin=%d" t notes (List.ofSeq canaux) (List.ofSeq progs) tick
+        let cc = ctls |> Seq.map (fun kv -> sprintf "%d×%d" kv.Key kv.Value) |> String.concat " "
+        printfn "  piste %d : notes=%d canaux=%A programmes=%A contrôleurs=[%s] fin=%d" t notes (List.ofSeq canaux) (List.ofSeq progs) cc tick
         for (tk, n, v) in (if t = 0 then Seq.truncate 200 metas else Seq.truncate 12 metas) do printfn "    %8d  %-10s %s" tk n v
         if metas.Count > 12 then printfn "    ... + %d méta" (metas.Count - 12)
         i <- fin
