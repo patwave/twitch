@@ -43,7 +43,7 @@ Entrée, UDP 9000 :
 | Adresse | Arguments | Effet |
 |---|---|---|
 | `/lecteur/charger` | `s` chemin absolu du `.mid` | arrête, remet le synthé à zéro, ouvre |
-| `/lecteur/voix` | `i` canal, `i` programme, `i` banque, `s` nom | instrument d'une voix (après `charger`) |
+| `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom | instrument d'une voix (après `charger`) |
 | `/lecteur/lecture` | `i` 1 / 0 | lance / arrête (notes relâchées) |
 | `/lecteur/pause` | `i` 1 / 0 | pause / reprise |
 | `/lecteur/vitesse` | `i` pourcentage | vitesse de lecture |

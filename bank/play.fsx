@@ -113,8 +113,8 @@ let jouer (midi: string) =
             extrait
     pd.Send("/lecteur/charger", [ S fichier ])
     for v in voix do
-        printfn "   channel %2d  %-40s %s (program %d)" v.Canal v.Nom v.Son v.Rendu.Programme
-        pd.Send("/lecteur/voix", [ I v.Canal; I v.Rendu.Programme; I v.Rendu.Banque; S v.Nom ])
+        printfn "   channel %2d  %-40s %-18s GM %d %s" v.Canal v.Nom v.Son v.Rendu.Programme (nomGM v.Rendu)
+        pd.Send("/lecteur/voix", [ I v.Canal; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom ])  // Pd : programme compté à partir de 0
         pd.Send("/lecteur/coupe", [ I v.Canal; I 0 ])
     pd.Send("/lecteur/vitesse", [ I (int (opt "--speed" "100")) ])
     finRecue.Reset() |> ignore
