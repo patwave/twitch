@@ -26,12 +26,13 @@ stream.pd                    racine
  │   ├ route charger … panique, un sous-patch par commande
  │   ├ [pd sequence]         else/midi → [pd decodage] (octets → type canal d1 d2) → voix
  │   ├ [pd vers.voix]        envoie chaque message à la voix de son canal
- │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; future tranche de console
+ │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; future tranche de console.
+│   │                       À chaque chargement : étiquette = numéro de canal, voix rétablie
  │   ├ [pd synthese]         else/sfont~ FluidR3_GM.sf2 (une seule instance)
  │   └ [pd silence]          ctl 123 / 120 sur les 16 canaux
- ├ [sortie]                  limiteur de sécurité stéréo (else/compress~ + clip~)
  ├ [pd volume]               /sortie/volume et /sortie/dsp ; au chargement DSP allumé, volume 0,6
- ├ [else/out~]
+ ├ [sortie $0]               limiteur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
+ │                           le volume arrive par [r $1.volume.sortie] sur l'entrée gauche de out~
  └ /lecteur/fin, /lecteur/pret → [oscformat] → [osc.sortie localhost 9001]
 ```
 
@@ -65,7 +66,10 @@ Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en répo
   configuration des voix. L'arrêt et la panique passent par `ctl 123` / `ctl 120`.
 - La ligne `#X declare` disparaît à chaque sauvegarde dans l'éditeur : vérifier qu'elle est toujours
   en tête de `lecteur.pd`.
-- `[else/out~]` n'a que deux entrées : les contrôles passent par la droite, et un nombre seul y est
-  ignoré sans erreur (sortie de rejet de son `route` non câblée) : le volume s'envoie `set <0-1>`. Son `on` n'allume
+- `[else/out~]` : ses contrôles entrent par la **gauche** (un `[inlet~ fwd]`), pas par la droite comme
+  le dit l'aide ; un nombre seul y est ignoré sans erreur : le volume s'envoie `set <0-1>`. Son `on` n'allume
   pas le DSP de façon fiable : `stream.pd` envoie `; pd dsp 1` lui-même.
+- Un `$0` dans un message-box n'est pas remplacé (le message part vers `0.nom`) : passer par `[s $0.nom]`.
+- Un `outlet~` d'abstraction refuse les messages (« expected 'signal' ») : pas de contrôle par ce chemin.
+- Une étiquette de `tgl` doit être un symbole : `label 3` échoue, passer par `[makefilename %d]`.
 - `[else/midi]` ne sait pas sauter à une position : le saut à un repère demandera un autre moteur.
