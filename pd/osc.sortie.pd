@@ -1,0 +1,15 @@
+#N canvas 0 50 340 170 12;
+#X text 10 5 osc.sortie <hôte> <port> — Pd 0.55-1 — v1;
+#X obj 10 30 inlet;
+#X obj 10 55 list prepend send;
+#X obj 10 80 list trim;
+#X obj 10 130 netsend -u -b;
+#X obj 170 30 loadbang;
+#X obj 170 55 list append \$1 \$2;
+#X msg 170 80 connect \$1 \$2;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;
+#X connect 7 0 4 0;
