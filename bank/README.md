@@ -3,7 +3,9 @@
 Scripts `dotnet fsi` qui travaillent sur la banque (dépôt privé `patwave/stream-midi`, données
 seulement). Aucun chemin en dur : chaque outil reçoit le chemin d'une œuvre ou d'un fichier, et
 trouve la racine de la banque en remontant jusqu'à `bank.json`. Les exemples ci-dessous se lancent
-depuis la racine de ce dépôt, `<banque>` étant l'endroit où la banque est clonée.
+depuis la racine de ce dépôt, `<banque>` étant l'endroit où la banque est clonée : `~/repo/stream-midi`, à côté
+de ce dépôt. La commande `bank` la trouve seule (voir plus bas) ; seuls les scripts lancés à la main par
+`dotnet fsi` demandent son chemin.
 
 ## La commande `bank`
 
@@ -114,7 +116,7 @@ les réglages enregistrés, `bank validate`.
 
 ```sh
 dotnet fsi bank/build.fsx <œuvre> [--write]               # reproductibilité ; --write réécrit les MIDI
-dotnet fsi bank/duration.fsx <banque>/banque                       # durée totale
+dotnet fsi bank/duration.fsx <banque>                              # durée totale
 dotnet fsi bank/mididump.fsx f.mid      # pistes, canaux, programmes, méta-événements
 dotnet fsi bank/midicmp.fsx a.mid b.mid # comparaison note par note
 dotnet fsi bank/bars.fsx f.mid       # notes par mesure et par piste
