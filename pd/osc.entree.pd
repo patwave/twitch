@@ -1,4 +1,4 @@
-#N canvas 0 50 300 140 12;
+#N canvas 0 50 300 185 12;
 #X text 10 5 osc.entree <port> — Pd 0.55-1 — v1;
 #X obj 10 30 netreceive -u -b \$1;
 #X obj 10 55 oscparse;
