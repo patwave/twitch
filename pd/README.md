@@ -2,16 +2,16 @@
 
 Pd 0.55-1, avec ELSE (objets appelés en `else/…`). Pd est le seul moteur audio : il charge, joue, rend
 le son et mixe. Il ne lit aucun fichier de configuration : tout lui arrive par message OSC, envoyé par
-le F# (`bank/play.fsx` pour l'écoute, le pont `osc/` pendant le stream). Aucun chemin en dur : les
+le F# (`bank play` pour l'écoute, le pont `osc/` pendant le stream). Aucun chemin en dur : les
 fichiers arrivent par message, la soundfont par un `declare -path` relatif au patch.
 
 ## Ouvrir
 
 `stream.pd`, la seule racine à ouvrir : il allume le DSP et règle le volume de `[else/out~]` à 0,6.
-Puis, depuis la racine du dépôt :
+Puis :
 
 ```sh
-dotnet fsi bank/play.fsx <banque>/to-validate/Vivaldi/Winter
+bank play Winter
 ```
 
 Clavier dans le terminal : espace pause, `n` suivant, `q` arrêt, `1`-`9` coupe ou rétablit un canal,

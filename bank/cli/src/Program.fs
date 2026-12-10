@@ -116,16 +116,17 @@ let midisDe racine (args: string list) =
 let optionsJouer = set [ "--duration"; "--volume"; "--speed"; "--port"; "--reply"; "--host"; "--marker" ]
 
 let jouer racine (args: string list) =
-    let rec separer quoi opts = function
-        | o :: v :: r when optionsJouer.Contains o -> separer quoi (opts @ [ o; v ]) r
-        | "--score" :: r -> separer quoi (opts @ [ "--score" ]) r
+    let rec separer quoi (opts: Map<string, string>) = function
+        | o :: v :: r when optionsJouer.Contains o -> separer quoi (opts.Add(o, v)) r
+        | "--score" :: r -> separer quoi (opts.Add("--score", "")) r
         | a :: r -> separer (quoi @ [ a ]) opts r
         | [] -> quoi, opts
-    let quoi, opts = separer [] [] args
+    let quoi, opts = separer [] Map.empty args
     if quoi.IsEmpty then failwith "bank play <numbers | works | keywords>: what to play?"
     let choisis = designer racine quoi
     for m in choisis do printfn "  %3d  %s" m.Numero m.Titre
-    exit (Etapes.lancer ([ script "play.fsx" ] @ (choisis |> List.map (fun m -> m.Mid)) @ opts))
+    Play.run racine (choisis |> List.map (fun m -> m.Mid)) opts
+    exit 0
 
 // ── status et run ───────────────────────────────────────────────────────────────────────────────
 

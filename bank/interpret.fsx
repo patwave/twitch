@@ -1,5 +1,5 @@
 // Interprète les mouvements d'une œuvre : enchaîne les quatre outils sur le MIDI de la partition et
-// écrit <mouvement>.played.mid à côté, que play.fsx joue par défaut.
+// écrit <mouvement>.played.mid à côté, que bank play joue par défaut.
 //
 //   dotnet fsi bank/interpret.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,dynamics,phrase,ornements]
 //

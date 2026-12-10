@@ -2,7 +2,7 @@
 // événements de la partition (<mouvement>.events.tsv, produit par build.fsx) et passage du
 // temps de la partition (rondes) aux ticks du MIDI.
 #r "nuget: Tomlyn, 0.19.0"
-#load "Midi.fsx"
+#load "Midi.fs"
 
 open System
 open System.IO

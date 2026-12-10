@@ -1,9 +1,9 @@
 // Instrumentation d'un MIDI de la banque : pour chaque voix du descriptif, son canal MIDI et le rendu
-// du son qu'elle a choisi. Bibliothèque, chargée par #load (play.fsx) ; ne s'exécute pas seule.
+// du son qu'elle a choisi. Compilé dans la commande bank (bank play).
 //
 // <œuvre>.toml, [[voices]] track + instrument + sound → instrumentation.toml (racine de la banque),
 // son → sfont { banque, programme } ; la piste MIDI du même nom donne le canal.
-#r "nuget: Tomlyn, 0.19.0"
+module Instrumentation
 open System.IO
 open Tomlyn
 open Tomlyn.Model

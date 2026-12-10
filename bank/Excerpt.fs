@@ -5,7 +5,7 @@
 // contrôleurs), garde les événements de la partie décalés d'autant, et relâche à la fin de la partie
 // les notes encore tenues. Une note attaquée avant le repère n'est pas reprise. Quand le premier temps
 // d'un repère résout un trille de la partie précédente, la partie commence après cette résolution.
-#load "Midi.fsx"
+module Excerpt
 open System
 open Midi
 

@@ -16,10 +16,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Bibliothèques partagées avec les scripts de bank/ (chargées par #load) et le pont osc/. -->
+    <Compile Include="../Midi.fs" />
+    <Compile Include="../Excerpt.fs" />
+    <Compile Include="../Instrumentation.fs" />
+    <Compile Include="../../osc/src/Osc.fs" />
     <Compile Include="src/Lieux.fs" />
     <Compile Include="src/Empreintes.fs" />
     <Compile Include="src/Etapes.fs" />
     <Compile Include="src/Doctor.fs" />
+    <Compile Include="src/Play.fs" />
     <Compile Include="src/Program.fs" />
   </ItemGroup>
 

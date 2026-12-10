@@ -66,7 +66,7 @@ dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour éc
 | `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour) et mordants, en temps réel | `[ornements.*]` |
 
 Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendant `build.fsx`
-(`events.ly`, qui ne change pas le MIDI). Bibliothèques : `Midi.fsx` (lecture/écriture),
+(`events.ly`, qui ne change pas le MIDI). Bibliothèques : `Midi.fs` (lecture/écriture, aussi compilée dans `bank`),
 `Interpretation.fsx` (table, événements). Les sources Mutopia n'ont aucune liaison : le phrasé
 repose sur l'harmonie et la mesure.
 
@@ -84,9 +84,14 @@ bpm = 50
 Pd joue, le F# commande : ouvrir `pd/stream.pd`, puis
 
 ```sh
-dotnet fsi bank/play.fsx <banque>/to-validate/Vivaldi/Winter   # version interprétée si elle existe
-dotnet fsi bank/play.fsx <œuvre> --score                  # le MIDI brut de la partition
+bank play Winter            # version interprétée si elle existe
+bank play 1 --score         # le MIDI brut de la partition
+bank play 1 --marker C      # une partie seule, du repère C au suivant
 ```
+
+La lecture est compilée dans la commande `bank` (`cli/src/Play.fs`, avec `Midi.fs`, `Excerpt.fs` et
+`Instrumentation.fs`) : elle démarre en un dixième de seconde. Après un changement de ces fichiers,
+réinstaller : `dotnet fsi bank/cli/installer.fsx`.
 
 Chaque voix d'un descriptif choisit un `sound` ; `instrumentation.toml`, à la racine de la banque, dit
 comment le rendre (pour l'instant : banque et programme de la soundfont). Voir `pd/README.md`.
