@@ -3,7 +3,8 @@
 //
 // L'extrait commence à 0 avec l'état du fichier à cet instant (tempo, mesure, armure, programmes,
 // contrôleurs), garde les événements de la partie décalés d'autant, et relâche à la fin de la partie
-// les notes encore tenues. Une note attaquée avant le repère n'est pas reprise.
+// les notes encore tenues. Une note attaquée avant le repère n'est pas reprise. Quand le premier temps
+// d'un repère résout un trille de la partie précédente, la partie commence après cette résolution.
 #load "Midi.fsx"
 open System
 open Midi
@@ -19,11 +20,44 @@ let marks (f: Fichier) =
     |> List.distinct
     |> List.sortBy fst
 
-/// Partie désignée par `spec` : un nom de repère (A), son rang (1 = le premier), ou une suite de
-/// parties (A-C, 2-3). Rend le tick de début, celui de fin (repère suivant, ou fin du fichier) et
-/// les noms du premier et du dernier repère.
-let span (f: Fichier) (spec: string) =
-    let ms = marks f
+/// Trilles de la partition, lus dans <mouvement>.events.tsv : (portée, tick de la note trillée).
+let trills (division: int) (tsv: string) =
+    if not (IO.File.Exists tsv) then Set.empty
+    else
+        IO.File.ReadLines tsv
+        |> Seq.choose (fun l ->
+            let c = l.Split('\t')
+            // « 0.5-0.0625 » : note de grâce, jamais trillée ici
+            if c.Length >= 5 && c[3] = "script" && c[4] = "trill" && c[0].IndexOf('-', 1) < 0 then
+                Some(c[1], int (Math.Round(float c[0] * 4.0 * float division)))
+            else None)
+        |> Set.ofSeq
+
+/// Repères dont le premier temps résout un trille de la partie précédente (trille sur la note qui
+/// finit au repère, résolution par degré conjoint sur le repère) : cette résolution termine la phrase
+/// d'avant, la partie commence quand elle s'achève (la plus courte, si plusieurs voix résolvent).
+/// Sinon on entendrait, en tête de partie, la dernière note de la précédente. Analyse faite sur la
+/// partition (`score`), sans décalages.
+let adjust (score: Fichier) (trilles: Set<string * int>) (ms: (int * string) list) =
+    let pistes = score.Pistes |> List.map (fun p -> portee p, fst (notes p))
+    ms |> List.map (fun (t, nom) ->
+        let finsDeResolution =
+            if t = 0 then []
+            else
+                [ for (por, ns) in pistes do
+                    for a in ns do
+                        if a.Fin = t && a.Debut < t && trilles.Contains(por, a.Debut) then
+                            for b in ns do
+                                let d = abs (b.Hauteur - a.Hauteur)
+                                if b.Debut = t && d >= 1 && d <= 2 then yield b.Fin ]
+        match finsDeResolution with
+        | [] -> t, nom
+        | fs -> List.min fs, nom)
+
+/// Partie désignée par `spec` parmi les repères `ms` : un nom de repère (A), son rang (1 = le
+/// premier), ou une suite de parties (A-C, 2-3). Rend le tick de début, celui de fin (repère
+/// suivant, ou fin du fichier) et les noms du premier et du dernier repère.
+let spanIn (ms: (int * string) list) (spec: string) =
     if ms.IsEmpty then failwith "no marks in this file"
     let names = String.Join(", ", ms |> List.map snd)
     let find (s: string) =
@@ -40,6 +74,19 @@ let span (f: Fichier) (spec: string) =
     if last < first then failwithf "empty range %s (marks: %s)" spec names
     let finish = if last + 1 < ms.Length then fst ms[last + 1] else Int32.MaxValue
     fst ms[first], finish, snd ms[first], snd ms[last]
+
+/// Repères d'un MIDI de la banque, ajustés d'après sa partition (<mouvement>.mid) et ses trilles
+/// (<mouvement>.events.tsv) quand ils existent ; sinon tels qu'écrits dans le fichier.
+let marksFor (chemin: string) (f: Fichier) =
+    let partition = if chemin.EndsWith ".played.mid" then chemin.Substring(0, chemin.Length - ".played.mid".Length) + ".mid" else chemin
+    let tsv = IO.Path.ChangeExtension(partition, ".events.tsv")
+    if IO.File.Exists partition && IO.File.Exists tsv then
+        let score = if partition = chemin then f else lire partition
+        adjust score (trills score.Division tsv) (marks f)
+    else marks f
+
+/// Partie `spec` d'un MIDI de la banque (voir spanIn et marksFor).
+let span (chemin: string) (f: Fichier) (spec: string) = spanIn (marksFor chemin f) spec
 
 /// Le fichier réduit à [start, finish), ramené à 0.
 let cut (f: Fichier) (start: int) (finish: int) =

@@ -66,7 +66,7 @@ let midis =
 match opts.TryFind "--marker" with
 | Some spec ->
     for m in midis do
-        try Excerpt.span (Midi.lire m) spec |> ignore
+        try Excerpt.span m (Midi.lire m) spec |> ignore
         with e ->
             eprintfn "%s: %s" (Path.GetFileName m) e.Message
             exit 2
@@ -116,7 +116,7 @@ let jouer (midi: string) =
             midi
         | Some spec ->
             let f = Midi.lire midi
-            let start, finish, first, last = Excerpt.span f spec
+            let start, finish, first, last = Excerpt.span midi f spec
             let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-excerpt-%s.mid" (Guid.NewGuid().ToString "N"))
             Midi.ecrire extrait (Excerpt.cut f start finish)
             printfn "\n▶ %s, %s" (Path.GetFileName midi) (if first = last then "mark " + first else sprintf "marks %s to %s" first last)
