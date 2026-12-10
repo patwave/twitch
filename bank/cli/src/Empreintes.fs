@@ -13,11 +13,12 @@ let fichier (chemin: string) =
     if File.Exists chemin then Convert.ToHexString(SHA256.HashData(File.ReadAllBytes chemin)).ToLowerInvariant().Substring(0, 16)
     else "absent"
 
-/// Empreinte d'un ensemble de fichiers (nom + contenu), indépendante de l'ordre donné.
+/// Empreinte d'un ensemble de fichiers (nom + contenu), indépendante de l'ordre donné et de
+/// l'emplacement des dossiers : les lignes « nom=empreinte » sont triées, pas les chemins.
 let ensemble (chemins: string seq) =
     let texte =
-        chemins |> Seq.distinct |> Seq.sort
-        |> Seq.map (fun c -> Path.GetFileName c + "=" + fichier c) |> String.concat "\n"
+        chemins |> Seq.distinct
+        |> Seq.map (fun c -> Path.GetFileName c + "=" + fichier c) |> Seq.sort |> String.concat "\n"
     Convert.ToHexString(SHA256.HashData(Text.Encoding.UTF8.GetBytes texte)).ToLowerInvariant().Substring(0, 16)
 
 type Trace = { Entrees: string; Sorties: Map<string, string> }

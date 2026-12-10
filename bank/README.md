@@ -20,6 +20,8 @@ bank play 1 --marker A          # seulement la partie A (jusqu'au repère suivan
 bank status                     # à jour, périmé, retouché à la main
 bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
 bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
+bank validate 1-3               # valide des mouvements ; l'œuvre passe dans validated/ quand tous le sont
+bank unvalidate 2               # retour à valider (l'œuvre revient dans to-validate/)
 bank markers 11                 # repères en mesures (version jouée ; --score : la partition) ; aussi dump, cmp 11 <fichier>
 bank markers help               # aide de chaque commande
 ```

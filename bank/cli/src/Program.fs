@@ -7,7 +7,8 @@ open Banque.Lieux
 
 let aide = """bank — the stream's music bank
 
-  bank list [words…]            numbered movements (title, duration, state); with words: those
+  bank list [words…]            movements numbered in catalog order (composer, catalog, movement),
+                                with title, duration, state; with words: those
                                 containing all of them (title, composer, tags, description, sonnet…)
   bank play <what> [options]    play through Pd (pd/stream.pd open): numbers (4 5 7-9), works
                                 (Winter) or keywords; the played version if it exists
@@ -19,6 +20,9 @@ let aide = """bank — the stream's music bank
   bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
   bank run [works] [--force]    rebuild and interpret again what changed, and only that
   bank doctor                   descriptions, sounds, events, played versions, duration vs target
+  bank validate <what>          mark movements as validated (numbers, works or keywords, as for
+                                play); a work moves to validated/ once all its movements are
+  bank unvalidate <what>        back to to-validate (the work moves back to to-validate/)
   bank dump <what> [--score]    MIDI probe: tracks, channels, programs, controllers, meta events
                                 <what>: as for play, or MIDI files
   bank markers <what> [--score] time signatures, tempos and marks, in bars; total bars
@@ -158,6 +162,70 @@ let run racine (args: string list) =
                 faits <- faits + 1
     printfn "%s" (if faits = 0 then vert "everything is up to date" else sprintf "%d step(s) redone" faits)
 
+// ── validate / unvalidate ───────────────────────────────────────────────────────────────────────
+
+/// Remplace la ligne `status = "…"` d'un descriptif, sans toucher au reste du fichier.
+let private ecrireStatut (toml: string) (statut: string) =
+    let texte = File.ReadAllText toml
+    let re = Text.RegularExpressions.Regex("(?m)^status\\s*=\\s*\"[^\"]*\"")
+    if not (re.IsMatch texte) then failwithf "%s: no status line" (Path.GetFileName toml)
+    File.WriteAllText(toml, re.Replace(texte, sprintf "status = \"%s\"" statut, 1))
+
+/// Déplace une œuvre (git mv si la banque est un dépôt git, pour garder l'historique) et retire les
+/// dossiers de compositeur restés vides.
+let private deplacer racine (source: string) (dest: string) =
+    Directory.CreateDirectory(Path.GetDirectoryName dest) |> ignore
+    if Directory.Exists(Path.Combine(racine, ".git")) then
+        let psi = Diagnostics.ProcessStartInfo("git", WorkingDirectory = racine)
+        [ "mv"; source; dest ] |> List.iter psi.ArgumentList.Add
+        use p = Diagnostics.Process.Start psi
+        p.WaitForExit()
+        if p.ExitCode <> 0 then failwithf "git mv %s %s failed" source dest
+    else Directory.Move(source, dest)
+    let parent = Path.GetDirectoryName source
+    let hauts = set [ Path.Combine(racine, "to-validate"); Path.Combine(racine, "validated") ]
+    if not (hauts.Contains parent) && Directory.Exists parent
+       && Directory.EnumerateFileSystemEntries(parent) |> Seq.forall (fun f -> Path.GetFileName f = ".DS_Store") then
+        Directory.Delete(parent, true)
+
+/// Passe les mouvements désignés au statut voulu ("validated" ou "to-validate"), puis range chaque
+/// œuvre concernée : dans validated/ quand tous ses mouvements sont validés, sinon dans to-validate/.
+let valider racine (statut: string) (quoi: string list) =
+    if quoi.IsEmpty then failwith "what? numbers, works or keywords, as for play"
+    let choisis = designer racine quoi
+    if statut = "validated" then
+        let noms = choisis |> List.map (fun m -> Path.GetFileNameWithoutExtension m.Mid) |> Set.ofList
+        let oeuvresNoms = choisis |> List.map (fun m -> m.Oeuvre.Nom) |> Set.ofList
+        let graves =
+            Doctor.diagnostiquer racine choisis
+            |> List.filter (fun c -> c.Grave && (noms.Contains c.Ou || oeuvresNoms.Contains c.Ou))
+        if not graves.IsEmpty then
+            for c in graves do eprintfn "  %s %-34s %s" (rouge "✗") c.Ou c.Quoi
+            failwith "not validated: fix these first (bank run, bank doctor)"
+    for m in choisis do
+        if m.Statut = statut then printfn "  %3d  %s: already %s" m.Numero m.Titre statut
+        else
+            // le statut ne change aucune note : une version jouée à jour le reste, empreintes réécrites
+            let avant = Etapes.etatInterpreter racine m.Mid (Empreintes.lire m.Oeuvre.Dossier)
+            ecrireStatut (descriptif m.Mid) statut
+            if avant = Empreintes.AJour then
+                Empreintes.lire m.Oeuvre.Dossier
+                |> fun t -> Empreintes.tracer t (Etapes.cleInterpreter m.Mid) (Etapes.entreesInterpreter racine m.Mid) [ joue m.Mid ]
+                |> Empreintes.ecrire m.Oeuvre.Dossier
+            printfn "  %3d  %s → %s" m.Numero m.Titre (if statut = "validated" then vert statut else jaune statut)
+    let tous = Doctor.mouvementsDe racine
+    for o in choisis |> List.map (fun m -> m.Oeuvre) |> List.distinct do
+        let ms = tous |> List.filter (fun m -> m.Oeuvre.Dossier = o.Dossier)
+        let cible = if ms |> List.forall (fun m -> m.Statut = "validated") then "validated" else "to-validate"
+        let haut = o.Nom.Split('/').[0]
+        if haut <> cible && (haut = "validated" || haut = "to-validate") then
+            let reste = o.Nom.Substring(haut.Length + 1)
+            deplacer racine o.Dossier (Path.Combine(racine, cible, reste))
+            printfn "  %s → %s" o.Nom (gras (cible + "/" + reste))
+    let tous = Doctor.mouvementsDe racine
+    let valide = tous |> List.filter (fun m -> m.Statut = "validated") |> List.sumBy (fun m -> m.Duree)
+    printfn "\nvalidated: %s of %s target; commit in the bank when you are done" (Etapes.formatDuree valide) (Etapes.formatDuree (2.0 * 3600.0))
+
 // ── doctor ──────────────────────────────────────────────────────────────────────────────────────
 
 let objectif = 2.0 * 3600.0   // deux heures de musique validée avant le premier stream
@@ -234,6 +302,8 @@ let main argv =
             | "status" -> status racine reste; 0
             | "run" -> run racine reste; 0
             | "doctor" -> doctor racine; 0
+            | "validate" -> valider racine "validated" reste; 0
+            | "unvalidate" -> valider racine "to-validate" reste; 0
             | _ -> eprintfn "unknown command: %s\n\n%s" cmd aide; 2
     with e ->
         eprintfn "%s" (rouge e.Message)

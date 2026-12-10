@@ -42,13 +42,30 @@ let private chaine (t: TomlTable) cle =
     | true, (:? string as s) -> s
     | _ -> ""
 
-/// Tous les mouvements de la banque, numérotés dans l'ordre (œuvre, puis fichier).
+/// Clé de classement : compositeur (nom de famille), catalogue en ordre naturel (Op. 8 n° 2 avant
+/// n° 10), puis numéro de mouvement. Le dossier n'y entre pas : un mouvement garde son rang quand son
+/// œuvre passe de to-validate/ à validated/.
+let private cleDeClassement (o: Oeuvre) (m: string) (toml: TomlTable option) =
+    let naturel (s: string) = Text.RegularExpressions.Regex.Replace(s, @"\d+", fun x -> x.Value.PadLeft(8, '0'))
+    let compositeur = toml |> Option.map (fun t -> chaine t "composer") |> Option.defaultValue ""
+    let nom = compositeur.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.tryLast |> Option.defaultValue ""
+    let catalogue = toml |> Option.map (fun t -> chaine t "catalog") |> Option.defaultValue ""
+    let numero =
+        match toml |> Option.map (fun t -> t.TryGetValue "movement") with
+        | Some(true, (:? int64 as n)) -> int n
+        | _ -> Int32.MaxValue
+    normaliser nom, normaliser compositeur, naturel catalogue, numero, naturel (Path.GetFileName o.Dossier), Path.GetFileName m
+
+/// Tous les mouvements de la banque, numérotés dans l'ordre du catalogue (voir cleDeClassement).
 let mouvementsDe (racine: string) =
     oeuvres racine
     |> List.collect (fun o -> mouvements o |> List.map (fun m -> o, m))
-    |> List.mapi (fun i (o, m) ->
+    |> List.map (fun (o, m) ->
         let d = descriptif m
         let toml = if File.Exists d then Some(Tomlyn.Toml.ToModel(File.ReadAllText d)) else None
+        cleDeClassement o m toml, (o, m, toml))
+    |> List.sortBy fst
+    |> List.mapi (fun i (_, (o, m, toml)) ->
         let titre = toml |> Option.map (fun t -> chaine t "title") |> Option.filter ((<>) "") |> Option.defaultValue (Path.GetFileNameWithoutExtension m)
         let statut = toml |> Option.map (fun t -> chaine t "status") |> Option.defaultValue "?"
         let joue = joue m
