@@ -1,0 +1,35 @@
+# banque — outils F# de la banque musicale
+
+Scripts `dotnet fsi` qui travaillent sur la banque (dépôt privé `patwave/stream-midi`, données
+seulement). Aucun chemin en dur : chaque outil reçoit le chemin d'une œuvre ou d'un fichier, et
+trouve la racine de la banque en remontant jusqu'à `banque.json`. Les exemples ci-dessous se lancent
+depuis la racine de ce dépôt, `<banque>` étant l'endroit où la banque est clonée.
+
+## Acquérir une œuvre Mutopia
+
+```sh
+dotnet fsi banque/acquerir.fsx ftp/VivaldiA/O8/spring <banque>/a-valider/Vivaldi/Le-Printemps   # source, références, provenance
+dotnet fsi banque/preparer.fsx <banque>/a-valider/Vivaldi/Le-Printemps printemps                # conversion, compilation, comparaison, patch
+dotnet fsi banque/construire.fsx <banque>/a-valider/Vivaldi/Le-Printemps                        # doit être conforme
+dotnet fsi banque/reperes.fsx <banque>/a-valider/Vivaldi/Le-Printemps/*.mid                     # repères en mesures, pour le descriptif
+```
+
+Un écart avec la référence se traite à la main : octave décalée (ancien mode relatif) → retouche dans
+`retouches.json` ; durées seules (articulations rendues par LilyPond récent) → `ecartAccepte` + `ecartType`.
+
+## Écouter et analyser
+
+```sh
+dotnet fsi banque/ecouter.fsx <banque>/a-valider/Vivaldi/L-Hiver   # FluidSynth + soundfont de la banque, --gain 0.6
+dotnet fsi banque/construire.fsx <œuvre> [--ecrire]               # reproductibilité ; --ecrire réécrit les MIDI
+dotnet fsi banque/duree.fsx <banque>/banque                       # durée totale
+dotnet fsi banque/mididump.fsx f.mid      # pistes, canaux, programmes, méta-événements
+dotnet fsi banque/midicmp.fsx a.mid b.mid # comparaison note par note
+dotnet fsi banque/mesures.fsx f.mid       # notes par mesure et par piste
+dotnet fsi banque/lyscan.fsx dossier/     # liste blanche du Scheme d'une source LilyPond
+```
+
+`construire.fsx` : version de LilyPond conforme (`banque.json`) → source copiée → `corrections.patch`
+→ liste blanche → LilyPond dans le bac à sable macOS (`lilypond.sb` : pas de réseau, écriture limitée
+à la sortie ; le mode `-dsafe` n'existe plus depuis LilyPond 2.23.12) → comparaison avec la référence
+→ comparaison avec le MIDI commité.
