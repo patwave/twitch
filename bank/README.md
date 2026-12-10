@@ -1,4 +1,4 @@
-# banque — outils F# de la banque musicale
+# bank — outils F# de la banque musicale
 
 Scripts `dotnet fsi` qui travaillent sur la banque (dépôt privé `patwave/stream-midi`, données
 seulement). Aucun chemin en dur : chaque outil reçoit le chemin d'une œuvre ou d'un fichier, et
@@ -7,8 +7,8 @@ depuis la racine de ce dépôt, `<banque>` étant l'endroit où la banque est cl
 
 ## La commande `bank`
 
-Une seule commande pour tout, à la manière de franz (`banque/cli/`, F#). Installation, à refaire
-après un changement du CLI : `dotnet fsi banque/cli/installer.fsx` (outil dotnet global). Les
+Une seule commande pour tout, à la manière de franz (`bank/cli/`, F#). Installation, à refaire
+après un changement du CLI : `dotnet fsi bank/cli/installer.fsx` (outil dotnet global). Les
 commandes et les options sont en anglais (`bank play 7 --score --duration 30`), les messages en
 français.
 
@@ -30,10 +30,10 @@ ou le dépôt voisin `../stream-midi`.
 ## Acquérir une œuvre Mutopia
 
 ```sh
-dotnet fsi banque/acquerir.fsx ftp/VivaldiA/O8/spring <banque>/to-validate/Vivaldi/Spring   # source, références, provenance
-dotnet fsi banque/preparer.fsx <banque>/to-validate/Vivaldi/Spring spring                # conversion, compilation, comparaison, patch
-dotnet fsi banque/construire.fsx <banque>/to-validate/Vivaldi/Spring                        # doit être conforme
-dotnet fsi banque/reperes.fsx <banque>/to-validate/Vivaldi/Spring/*.mid                     # repères en mesures, pour le descriptif
+dotnet fsi bank/acquire.fsx ftp/VivaldiA/O8/spring <banque>/to-validate/Vivaldi/Spring   # source, références, provenance
+dotnet fsi bank/prepare.fsx <banque>/to-validate/Vivaldi/Spring spring                # conversion, compilation, comparaison, patch
+dotnet fsi bank/build.fsx <banque>/to-validate/Vivaldi/Spring                        # doit être conforme
+dotnet fsi bank/markers.fsx <banque>/to-validate/Vivaldi/Spring/*.mid                     # repères en mesures, pour le descriptif
 ```
 
 Contrôleurs : `mididump.fsx` liste ceux de chaque piste. Un CC 91 (reverb) est jeté par le lecteur ;
@@ -49,19 +49,19 @@ outils en font une version jouée, `<mouvement>.played.mid`, d'après ce que veu
 de la partition et la table de référence `interpretation.toml` (racine de la banque) :
 
 ```sh
-dotnet fsi banque/interpreter.fsx <banque>/to-validate/Vivaldi/Summer      # les quatre, dans l'ordre
-dotnet fsi banque/interpreter.fsx <œuvre> --skip phrase,ornements        # pour écouter l'effet de chacun
+dotnet fsi bank/interpret.fsx <banque>/to-validate/Vivaldi/Summer      # les quatre, dans l'ordre
+dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour écouter l'effet de chacun
 ```
 
 | outil | rôle | réglages |
 |---|---|---|
 | `tempo.fsx` | indications (Adagio, Presto…) → carte de tempo, selon la battue de la mesure ; points d'orgue | `[terms]`, `[beat]`, `[fermata]` ; `[[tempo]]` du descriptif pour corriger |
-| `nuances.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; Solo / Tutti | `[nuances]`, `[solo-tutti]` |
+| `dynamics.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; Solo / Tutti | `[nuances]`, `[solo-tutti]` |
 | `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées, longueurs, variation lente bornée | `[phrase]`, `[appui]` |
-| `ornements.fsx` | trilles (départ supérieur appuyé, accélération, tour) et mordants, en temps réel | `[ornements.*]` |
+| `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour) et mordants, en temps réel | `[ornements.*]` |
 
-Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendant `construire.fsx`
-(`evenements.ly`, qui ne change pas le MIDI). Bibliothèques : `Midi.fsx` (lecture/écriture),
+Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendant `build.fsx`
+(`events.ly`, qui ne change pas le MIDI). Bibliothèques : `Midi.fsx` (lecture/écriture),
 `Interpretation.fsx` (table, événements). Les sources Mutopia n'ont aucune liaison : le phrasé
 repose sur l'harmonie et la mesure.
 
@@ -79,8 +79,8 @@ bpm = 50
 Pd joue, le F# commande : ouvrir `pd/stream.pd`, puis
 
 ```sh
-dotnet fsi banque/jouer.fsx <banque>/to-validate/Vivaldi/Winter   # version interprétée si elle existe
-dotnet fsi banque/jouer.fsx <œuvre> --score                  # le MIDI brut de la partition
+dotnet fsi bank/play.fsx <banque>/to-validate/Vivaldi/Winter   # version interprétée si elle existe
+dotnet fsi bank/play.fsx <œuvre> --score                  # le MIDI brut de la partition
 ```
 
 Chaque voix d'un descriptif choisit un `sound` ; `instrumentation.toml`, à la racine de la banque, dit
@@ -89,15 +89,15 @@ comment le rendre (pour l'instant : banque et programme de la soundfont). Voir `
 ## Analyser
 
 ```sh
-dotnet fsi banque/construire.fsx <œuvre> [--write]               # reproductibilité ; --write réécrit les MIDI
-dotnet fsi banque/duree.fsx <banque>/banque                       # durée totale
-dotnet fsi banque/mididump.fsx f.mid      # pistes, canaux, programmes, méta-événements
-dotnet fsi banque/midicmp.fsx a.mid b.mid # comparaison note par note
-dotnet fsi banque/mesures.fsx f.mid       # notes par mesure et par piste
-dotnet fsi banque/lyscan.fsx dossier/     # liste blanche du Scheme d'une source LilyPond
+dotnet fsi bank/build.fsx <œuvre> [--write]               # reproductibilité ; --write réécrit les MIDI
+dotnet fsi bank/duration.fsx <banque>/banque                       # durée totale
+dotnet fsi bank/mididump.fsx f.mid      # pistes, canaux, programmes, méta-événements
+dotnet fsi bank/midicmp.fsx a.mid b.mid # comparaison note par note
+dotnet fsi bank/bars.fsx f.mid       # notes par mesure et par piste
+dotnet fsi bank/lyscan.fsx dossier/     # liste blanche du Scheme d'une source LilyPond
 ```
 
-`construire.fsx` : version de LilyPond conforme (`bank.json`) → source copiée → `corrections.patch`
+`build.fsx` : version de LilyPond conforme (`bank.json`) → source copiée → `corrections.patch`
 → liste blanche → LilyPond dans le bac à sable macOS (`lilypond.sb` : pas de réseau, écriture limitée
 à la sortie ; le mode `-dsafe` n'existe plus depuis LilyPond 2.23.12) → comparaison avec la référence
 → comparaison avec le MIDI commité.

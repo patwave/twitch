@@ -1,9 +1,5 @@
-// Compare deux fichiers MIDI note par note, piste par piste.
-// Une note = (début en noires, hauteur, durée en noires). Les canaux, noms de pistes et
-// vélocités sont ignorés : on vérifie que la musique est la même, pas l'emballage.
-// Les pistes sans note (piste de contrôle) sont écartées, puis appariées dans l'ordre.
-// Usage : dotnet fsi banque/midicmp.fsx reference.mid candidat.mid [--ignore-durations]  → code 0 si identiques.
-// --ignore-durations : ne compare que les attaques (début et hauteur), pour isoler un écart d'articulation.
+// Lecture des notes d'un fichier MIDI : (début en noires, hauteur, durée en noires), piste par piste.
+// Bibliothèque, chargée par #load (bars.fsx) ; ne s'exécute pas seule.
 open System
 open System.IO
 
@@ -62,24 +58,3 @@ let lireNotes (chemin: string) =
         yield notes |> Seq.sortBy (fun n -> n.Debut, n.Hauteur) |> List.ofSeq ]
     |> List.filter (not << List.isEmpty)
 
-let nomNote h = [| "do"; "do#"; "ré"; "ré#"; "mi"; "fa"; "fa#"; "sol"; "sol#"; "la"; "la#"; "si" |][h % 12] + string (h / 12 - 1)
-let montrer n = sprintf "noire %M  %s (%d)  durée %M" n.Debut (nomNote n.Hauteur) n.Hauteur n.Duree
-
-let sansDurees = fsi.CommandLineArgs |> Array.contains "--ignore-durations"
-let normaliser = List.map (List.map (fun n -> if sansDurees then { n with Duree = 0m } else n))
-let reference, candidat = normaliser (lireNotes fsi.CommandLineArgs[1]), normaliser (lireNotes fsi.CommandLineArgs[2])
-let mutable ecarts = 0
-if reference.Length <> candidat.Length then
-    printfn "nombre de pistes avec notes différent : %d contre %d" reference.Length candidat.Length
-    ecarts <- ecarts + 1
-for p, (r, c) in List.zip (List.truncate candidat.Length reference) (List.truncate reference.Length candidat) |> List.indexed do
-    let rs, cs = set r, set c
-    let manquantes, enTrop = Set.difference rs cs, Set.difference cs rs
-    if manquantes.IsEmpty && enTrop.IsEmpty then
-        printfn "piste %d : identique (%d notes)" (p + 1) r.Length
-    else
-        ecarts <- ecarts + 1
-        printfn "piste %d : %d notes absentes du candidat, %d en trop (sur %d / %d)" (p + 1) manquantes.Count enTrop.Count r.Length c.Length
-        for n in Seq.truncate 5 manquantes do printfn "    - %s" (montrer n)
-        for n in Seq.truncate 5 enTrop do printfn "    + %s" (montrer n)
-exit (if ecarts = 0 then 0 else 1)

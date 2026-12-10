@@ -1,5 +1,5 @@
 // Durée de lecture de fichiers MIDI (carte de tempo comprise), et total.
-// Usage : dotnet fsi banque/duree.fsx fichier.mid [...]   (ou un dossier : tous les .mid sauf reference/)
+// Usage : dotnet fsi bank/duration.fsx fichier.mid [...]   (ou un dossier : tous les .mid sauf reference/)
 open System
 open System.IO
 

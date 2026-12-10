@@ -1,6 +1,6 @@
 // Liste blanche du Scheme dans des sources LilyPond téléchargées.
 //
-//   dotnet fsi banque/lyscan.fsx <dossier>   → code 0 si tout est accepté, 1 sinon
+//   dotnet fsi bank/lyscan.fsx <dossier>   → code 0 si tout est accepté, 1 sinon
 //
 // Lit chaque expression Scheme introduite par # ou $ et vérifie TOUTES les fonctions appelées,
 // y compris imbriquées : #(set-global-staff-size (system "…")) est refusé à cause de system.

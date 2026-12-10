@@ -1,7 +1,7 @@
 // Interprète les mouvements d'une œuvre : enchaîne les quatre outils sur le MIDI de la partition et
-// écrit <mouvement>.played.mid à côté, que jouer.fsx joue par défaut.
+// écrit <mouvement>.played.mid à côté, que play.fsx joue par défaut.
 //
-//   dotnet fsi banque/interpreter.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,nuances,phrase,ornements]
+//   dotnet fsi bank/interpret.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,dynamics,phrase,ornements]
 //
 // Ordre : tempo (carte de tempo, points d'orgue) → nuances (vélocité de base) → phrase (mesure,
 // appuis, notes répétées, longueurs, variation lente) → ornements (trilles en temps réel, à partir
@@ -27,7 +27,7 @@ let mouvements =
         elif File.Exists c then [ c ]
         else (eprintfn "introuvable : %s" c; exit 1))
 if mouvements.IsEmpty then
-    eprintfn "usage : dotnet fsi banque/interpreter.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,nuances,…]"
+    eprintfn "usage : dotnet fsi bank/interpret.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,dynamics,…]"
     exit 1
 
 let lancer (outil: string) (arguments: string list) =
@@ -40,7 +40,7 @@ let lancer (outil: string) (arguments: string list) =
 for mid in mouvements do
     let evenements = Path.ChangeExtension(mid, ".events.tsv")
     if not (File.Exists evenements) then
-        eprintfn "%s : événements absents ; relancer construire.fsx --write sur l'œuvre" (Path.GetFileName evenements)
+        eprintfn "%s : événements absents ; relancer build.fsx --write sur l'œuvre" (Path.GetFileName evenements)
         exit 1
     let descriptif = Path.ChangeExtension(mid, ".toml")
     let sortie = Path.ChangeExtension(mid, ".played.mid")
@@ -53,9 +53,9 @@ for mid in mouvements do
             lancer (nom + ".fsx") ([ courant; suivant; "--events"; evenements ] @ extra)
             courant <- suivant
     etape "tempo" (if File.Exists descriptif then [ "--description"; descriptif ] else [])
-    etape "nuances" []
+    etape "dynamics" []
     etape "phrase" []
-    etape "ornements" []
+    etape "ornaments" []
     File.Copy(courant, sortie, true)
     Directory.Delete(tmp, true)
     printfn "→ %s\n" (Path.GetFileName sortie)

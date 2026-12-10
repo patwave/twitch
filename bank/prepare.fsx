@@ -1,7 +1,7 @@
-// Prépare une œuvre acquise (acquerir.fsx) : de la source d'origine aux MIDI, avec le patch.
+// Prépare une œuvre acquise (acquire.fsx) : de la source d'origine aux MIDI, avec le patch.
 //
-//   dotnet fsi banque/preparer.fsx <dossier de l'œuvre> <préfixe>
-//   ex. : dotnet fsi banque/preparer.fsx <banque>/to-validate/Vivaldi/Spring printemps
+//   dotnet fsi bank/prepare.fsx <dossier de l'œuvre> <préfixe>
+//   ex. : dotnet fsi bank/prepare.fsx <banque>/to-validate/Vivaldi/Spring printemps
 //
 // Étapes, dans un dossier temporaire :
 //   liste blanche sur la source d'origine → retouches avant conversion (old-relative)
@@ -11,7 +11,7 @@
 // Écrit dans l'œuvre : corrections.patch (source d'origine → source compilable, wrappers compris),
 // les MIDI <préfixe>-<n>-<morceau>.mid et la liste des cibles de build.json.
 // Un écart avec la référence n'arrête rien : il est signalé, à examiner puis à accepter ou corriger.
-// Ensuite : dotnet fsi banque/construire.fsx <dossier> doit redonner les mêmes MIDI.
+// Ensuite : dotnet fsi bank/build.fsx <dossier> doit redonner les mêmes MIDI.
 open System
 open System.Diagnostics
 open System.Globalization
@@ -172,7 +172,7 @@ let _, patch = lancer tmp "diff" [ "-ruN"; "a"; "b" ]
 File.WriteAllText(Path.Combine(oeuvre, "corrections.patch"), patch)
 printfn "corrections.patch : %d lignes" (patch.Split('\n').Length)
 
-// 7. Cibles dans build.json (la provenance écrite par acquerir.fsx est conservée)
+// 7. Cibles dans build.json (la provenance écrite par acquire.fsx est conservée)
 let cheminConstruction = Path.Combine(oeuvre, "build.json")
 let construction = JsonNode.Parse(File.ReadAllText cheminConstruction).AsObject()
 construction["targets"] <- cibles

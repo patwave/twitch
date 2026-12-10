@@ -1,6 +1,6 @@
 // Nuances d'un mouvement : la vélocité de chaque note d'après les nuances écrites dans la partition.
 //
-//   dotnet fsi banque/nuances.fsx <entrée.mid> <sortie.mid>
+//   dotnet fsi bank/dynamics.fsx <entrée.mid> <sortie.mid>
 //
 // Chaque portée garde la nuance indiquée (Piano, Forte, Pianissimo, Più piano, ou p/f/pp…) jusqu'à
 // la suivante ; les valeurs viennent de [nuances] dans interpretation.toml. « Solo » / « Tutti » sur

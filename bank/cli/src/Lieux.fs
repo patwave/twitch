@@ -1,4 +1,4 @@
-/// Où sont les choses : les scripts de banque/, la banque, les œuvres et leurs mouvements.
+/// Où sont les choses : les scripts de bank/, la banque, les œuvres et leurs mouvements.
 /// Aucun chemin en dur : les scripts sont les voisins de cette source (__SOURCE_DIRECTORY__,
 /// fixé à la compilation), la banque se trouve par --bank, $BANK, en remontant depuis le
 /// dossier courant jusqu'à bank.json, ou à côté du dépôt twitch (les dépôts vivent sous ~/repo).
@@ -7,7 +7,7 @@ module Banque.Lieux
 open System
 open System.IO
 
-/// Dossier des scripts F# de la banque (twitch/banque).
+/// Dossier des scripts F# de la banque (twitch/bank).
 let outils = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", ".."))
 
 let script nom = Path.Combine(outils, nom)
@@ -23,7 +23,7 @@ let racine (option: string option) =
         [ option
           Option.ofObj (Environment.GetEnvironmentVariable "BANK")
           remonter (Directory.GetCurrentDirectory())
-          // dépôt voisin : <repo>/twitch/banque → <repo>/stream-midi
+          // dépôt voisin : <repo>/twitch/bank → <repo>/stream-midi
           Some(Path.Combine(outils, "..", "..", "stream-midi")) ]
     candidats
     |> List.choose id

@@ -1,5 +1,5 @@
 // Repères d'un MIDI en mesures : changements de mesure, de tempo, marqueurs, et nombre total de mesures.
-// Usage : dotnet fsi banque/reperes.fsx fichier.mid [...]
+// Usage : dotnet fsi bank/markers.fsx fichier.mid [...]
 open System
 open System.IO
 open System.Text

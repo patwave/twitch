@@ -1,7 +1,7 @@
 // Sonde MIDI : pistes, canaux, programmes, contrôleurs, nombre de notes et méta-événements.
 // Les contrôleurs s'affichent « numéro×nombre » : à l'acquisition, repérer les CC 91 (reverb, ignoré par
 // le lecteur Pd) et 93 (chorus), qui ajoutent des effets de la soundfont.
-// Usage : dotnet fsi banque/mididump.fsx fichier.mid [...]
+// Usage : dotnet fsi bank/mididump.fsx fichier.mid [...]
 open System
 open System.IO
 open System.Text

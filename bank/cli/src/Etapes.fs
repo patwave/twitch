@@ -24,14 +24,14 @@ let entreesConstruire (racine: string) (o: Oeuvre) =
       let r = Path.Combine(o.Dossier, "edits.json")
       if File.Exists r then yield r
       yield Path.Combine(racine, "bank.json")
-      for s in [ "construire.fsx"; "evenements.ly"; "lyscan.fsx"; "midicmp.fsx"; "lilypond.sb" ] -> script s ]
+      for s in [ "build.fsx"; "events.ly"; "lyscan.fsx"; "midicmp.fsx"; "lilypond.sb" ] -> script s ]
 
 let sortiesConstruire (o: Oeuvre) =
     mouvements o |> List.collect (fun m -> [ m; evenements m ])
 
 let entreesInterpreter (racine: string) (mid: string) =
     [ yield mid; yield evenements mid; yield descriptif mid; yield Path.Combine(racine, "interpretation.toml")
-      for s in [ "interpreter.fsx"; "tempo.fsx"; "nuances.fsx"; "phrase.fsx"; "ornements.fsx"
+      for s in [ "interpret.fsx"; "tempo.fsx"; "dynamics.fsx"; "phrase.fsx"; "ornaments.fsx"
                  "Midi.fsx"; "Interpretation.fsx" ] -> script s ]
 
 let cleInterpreter (mid: string) = "interpret/" + Path.GetFileNameWithoutExtension mid
@@ -48,7 +48,7 @@ let etatInterpreter racine mid traces =
 
 /// Reconstruit une œuvre (MIDI et événements écrits dans la banque) et note ses empreintes.
 let construire racine (o: Oeuvre) =
-    let code = lancer [ script "construire.fsx"; o.Dossier; "--write" ]
+    let code = lancer [ script "build.fsx"; o.Dossier; "--write" ]
     if code <> 0 then failwithf "%s : construction en échec" o.Nom
     Empreintes.lire o.Dossier
     |> fun t -> Empreintes.tracer t "build" (entreesConstruire racine o) (sortiesConstruire o)
@@ -56,7 +56,7 @@ let construire racine (o: Oeuvre) =
 
 /// Interprète un mouvement et note ses empreintes.
 let interpreter racine (o: Oeuvre) (mid: string) =
-    let code = lancer [ script "interpreter.fsx"; mid ]
+    let code = lancer [ script "interpret.fsx"; mid ]
     if code <> 0 then failwithf "%s : interprétation en échec" (Path.GetFileName mid)
     Empreintes.lire o.Dossier
     |> fun t -> Empreintes.tracer t (cleInterpreter mid) (entreesInterpreter racine mid) [ joue mid ]

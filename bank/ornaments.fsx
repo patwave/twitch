@@ -1,6 +1,6 @@
 // Ornements d'un mouvement : les trilles et mordants écrits dans la partition, joués en notes.
 //
-//   dotnet fsi banque/ornements.fsx <entrée.mid> <sortie.mid>
+//   dotnet fsi bank/ornaments.fsx <entrée.mid> <sortie.mid>
 //
 // À passer en dernier (après tempo, nuances, phrasé) : la vitesse d'un trille se compte en temps réel
 // (notes par seconde, carte de tempo du fichier), et ses notes partent de la vélocité de la note

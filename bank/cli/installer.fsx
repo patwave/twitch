@@ -1,8 +1,8 @@
 // Installe (ou réinstalle) la commande « bank » depuis ce dépôt, comme outil dotnet global.
 //
-//   dotnet fsi banque/cli/installer.fsx
+//   dotnet fsi bank/cli/installer.fsx
 //
-// Construit le paquet dans banque/cli/bin/paquet, puis désinstalle et réinstalle l'outil :
+// Construit le paquet dans bank/cli/bin/paquet, puis désinstalle et réinstalle l'outil :
 // `dotnet tool update` ne fait rien quand la version n'a pas changé. La commande garde
 // l'emplacement de ce dépôt (scripts voisins) : relancer après un changement du CLI. Retire aussi
 // l'ancienne commande « banque » (même outil, nom français) si elle est encore installée.

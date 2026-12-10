@@ -1,11 +1,11 @@
 // Fait jouer des MIDI de la banque par le moteur Pd (pd/stream.pd, déjà ouvert), avec l'instrumentation
 // de leurs descriptifs. Le F# commande, Pd joue : ce script n'émet aucun son lui-même.
 //
-//   dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre dans la banque> [...]
+//   dotnet fsi bank/play.fsx <fichier.mid | dossier d'œuvre dans la banque> [...]
 //          [--host 127.0.0.1] [--port 9000] [--reply 9001] [--duration <s>] [--speed <%>] [--volume <0-100>]
 //          [--score]
 //
-// Joue la version interprétée d'un mouvement (<mouvement>.played.mid, voir interpreter.fsx) quand elle
+// Joue la version interprétée d'un mouvement (<mouvement>.played.mid, voir interpret.fsx) quand elle
 // existe ; --score joue le MIDI brut de la partition.
 //
 // Au démarrage, /lecteur/ping doit recevoir /lecteur/pret : sinon stream.pd n'est pas ouvert.
@@ -40,10 +40,10 @@ let rec options (o: Map<string, string>) chemins (reste: string list) =
 let opts, chemins = options Map.empty [] (fsi.CommandLineArgs |> Array.skip 1 |> List.ofArray)
 let opt cle defaut = opts.TryFind cle |> Option.defaultValue defaut
 if chemins.IsEmpty then
-    eprintfn "usage : dotnet fsi banque/jouer.fsx <fichier.mid | dossier d'œuvre> [...] [--port 9000] [--reply 9001] [--duration s]"
+    eprintfn "usage : dotnet fsi bank/play.fsx <fichier.mid | dossier d'œuvre> [...] [--port 9000] [--reply 9001] [--duration s]"
     exit 1
 
-// Version interprétée (<mouvement>.played.mid, interpreter.fsx) quand elle existe, sinon la partition.
+// Version interprétée (<mouvement>.played.mid, interpret.fsx) quand elle existe, sinon la partition.
 // --score force le MIDI brut de la partition.
 let brut = opts.ContainsKey "--score"
 let interpretee (mid: string) =
@@ -67,7 +67,7 @@ let duree = opts.TryFind "--duration" |> Option.map float
 let retour =
     try new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--reply" "9001")))
     with :? SocketException ->
-        eprintfn "port %s déjà utilisé : un autre jouer.fsx tourne encore (l'arrêter avec q ou Ctrl-C)" (opt "--reply" "9001")
+        eprintfn "port %s déjà utilisé : un autre play.fsx tourne encore (l'arrêter avec q ou Ctrl-C)" (opt "--reply" "9001")
         exit 1
 let finRecue = new Threading.AutoResetEvent(false)
 let pretRecu = new Threading.AutoResetEvent(false)

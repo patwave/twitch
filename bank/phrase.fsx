@@ -1,8 +1,8 @@
 // Phrasé d'un mouvement : contre l'effet machine (« mitraillette ») d'un MIDI de partition.
 //
-//   dotnet fsi banque/phrase.fsx <entrée.mid> <sortie.mid>
+//   dotnet fsi bank/phrase.fsx <entrée.mid> <sortie.mid>
 //
-// À passer après tempo.fsx et nuances.fsx : la vélocité de chaque note part de sa nuance, puis :
+// À passer après tempo.fsx et dynamics.fsx : la vélocité de chaque note part de sa nuance, puis :
 //   1. hiérarchie de la mesure : premier temps, temps mi-fort, autres temps, notes entre les temps ;
 //   2. notes d'appui (dissonance sur un temps résolue par degré conjoint, note longue, début de
 //      liaison) appuyées et tenues, résolutions plus douces ;

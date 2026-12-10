@@ -1,6 +1,6 @@
 % Export des événements de la partition pendant le rendu MIDI, pour les outils d'interprétation.
 %
-% Inclus par construire.fsx (lilypond -dinclude-settings=evenements.ly) : aucun fichier de la source
+% Inclus par build.fsx (lilypond -dinclude-settings=events.ly) : aucun fichier de la source
 % n'est modifié. Écrit <sortie>.events.tsv, une ligne par événement, colonnes séparées par des
 % tabulations :
 %   moment   portée   voix   type   valeurs…

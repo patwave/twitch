@@ -1,13 +1,13 @@
 // Reconstruit les MIDI d'une œuvre depuis sa source Mutopia, de façon reproductible.
 //
-//   dotnet fsi banque/construire.fsx <dossier de l'œuvre dans la banque> [--write]
+//   dotnet fsi bank/build.fsx <dossier de l'œuvre dans la banque> [--write]
 //
 // Étapes : version de LilyPond conforme à bank.json → copie de source/ dans un dossier
 // temporaire → corrections.patch → liste blanche du Scheme (lyscan) → LilyPond dans le bac à
 // sable (pas de réseau, écriture limitée à la sortie) → comparaison note par note avec le MIDI
 // de référence Mutopia → comparaison octet par octet avec le MIDI commité. LilyPond exporte en même
-// temps les événements de la partition (evenements.ly → <mouvement>.events.tsv), lus par les
-// outils d'interprétation (interpreter.fsx) ; le MIDI n'en est pas changé.
+// temps les événements de la partition (events.ly → <mouvement>.events.tsv), lus par les
+// outils d'interprétation (interpret.fsx) ; le MIDI n'en est pas changé.
 // Sans --write, rien n'est modifié dans la banque : on vérifie seulement.
 open System
 open System.Diagnostics
@@ -82,12 +82,12 @@ for cible in construction.GetProperty("targets").EnumerateArray() do
         lancer tmp "sandbox-exec"
             [ "-f"; Path.Combine(outils, "lilypond.sb"); "-D"; "SORTIE=" + sortie
               "lilypond"; "-dno-print-pages"; "-dmidi-extension=mid"
-              "-dinclude-settings=" + Path.Combine(outils, "evenements.ly")
+              "-dinclude-settings=" + Path.Combine(outils, "events.ly")
               "-o"; Path.Combine(sortie, nom); ly ]
     let produit = Path.Combine(sortie, nom + ".mid")
     if code <> 0 || not (File.Exists produit) then
         echouer (sprintf "%s : LilyPond a échoué\n%s" ly journal)
-    // Événements de la partition (evenements.ly) : à côté du MIDI, pour les outils d'interprétation
+    // Événements de la partition (events.ly) : à côté du MIDI, pour les outils d'interprétation
     let evenements = Path.Combine(sortie, nom + ".events.tsv")
     if not (File.Exists evenements) then echouer (sprintf "%s : événements non produits" ly)
     let evenementsBanque = Path.Combine(oeuvre, nom + ".events.tsv")

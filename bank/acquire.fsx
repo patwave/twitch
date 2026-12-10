@@ -1,12 +1,12 @@
 // Acquiert une œuvre du Mutopia Project : sources LilyPond, MIDI publiés, provenance.
 //
-//   dotnet fsi banque/acquerir.fsx <chemin Mutopia> <dossier de l'œuvre>
-//   ex. : dotnet fsi banque/acquerir.fsx ftp/VivaldiA/O8/spring <banque>/to-validate/Vivaldi/Spring
+//   dotnet fsi bank/acquire.fsx <chemin Mutopia> <dossier de l'œuvre>
+//   ex. : dotnet fsi bank/acquire.fsx ftp/VivaldiA/O8/spring <banque>/to-validate/Vivaldi/Spring
 //
 // Remplit source/ (fichiers .ly et Makefile, à plat, intacts), reference/ (MIDI publiés par
 // Mutopia, construits avec la version de LilyPond d'origine) et un build.json de départ.
 // N'exécute rien de ce qui est téléchargé : la liste blanche et la compilation viennent après
-// (preparer.fsx). Les appels à l'API GitHub sont anonymes (60 par heure suffisent).
+// (prepare.fsx). Les appels à l'API GitHub sont anonymes (60 par heure suffisent).
 open System
 open System.IO
 open System.IO.Compression

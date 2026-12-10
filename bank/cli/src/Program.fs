@@ -10,12 +10,12 @@ let aide = """bank — la banque musicale du stream
   bank list [mots…]             mouvements numérotés (titre, durée, état) ; avec des mots : ceux qui
                                 les contiennent tous (titre, compositeur, tags, description, sonnet…)
   bank play <quoi> [options]    fait jouer par Pd (pd/stream.pd ouvert) : numéros (4 5 7-9), œuvres
-                                (Winter) ou mots-clés ; options de jouer.fsx (--duration, --volume,
+                                (Winter) ou mots-clés ; options de play.fsx (--duration, --volume,
                                 --speed, --score, --port, --reply, --host)
   bank status [œuvres]          ce qui est à jour, périmé ou retouché à la main (empreintes)
   bank run [œuvres] [--force]   reconstruit et réinterprète ce qui a changé, et seulement ça
   bank doctor                  descriptifs, sons, événements, versions jouées, durée vers l'objectif
-  bank acquire|prepare|dump|markers|cmp …   les scripts de banque/, arguments transmis
+  bank acquire|prepare|dump|markers|cmp …   les scripts de bank/, arguments transmis
 
   Options générales : --bank <dossier> (sinon $BANK, le dossier courant, ou ../stream-midi)
 """
@@ -85,7 +85,7 @@ let jouer racine (args: string list) =
             | None -> Doctor.chercher quoi tous
     if choisis.IsEmpty then failwith "rien ne correspond (bank list <mots> pour chercher)"
     for m in choisis do printfn "  %3d  %s" m.Numero m.Titre
-    exit (Etapes.lancer ([ script "jouer.fsx" ] @ (choisis |> List.map (fun m -> m.Mid)) @ opts))
+    exit (Etapes.lancer ([ script "play.fsx" ] @ (choisis |> List.map (fun m -> m.Mid)) @ opts))
 
 // ── status et run ───────────────────────────────────────────────────────────────────────────────
 
@@ -141,8 +141,8 @@ let doctor racine =
 
 // ── entrée ──────────────────────────────────────────────────────────────────────────────────────
 
-let scripts = Map [ "acquire", "acquerir.fsx"; "prepare", "preparer.fsx"; "dump", "mididump.fsx"
-                    "markers", "reperes.fsx"; "cmp", "midicmp.fsx" ]
+let scripts = Map [ "acquire", "acquire.fsx"; "prepare", "prepare.fsx"; "dump", "mididump.fsx"
+                    "markers", "markers.fsx"; "cmp", "midicmp.fsx" ]
 
 [<EntryPoint>]
 let main argv =

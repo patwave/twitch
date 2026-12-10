@@ -1,6 +1,6 @@
 // Carte de tempo d'un mouvement, d'après ce que veulent dire ses indications.
 //
-//   dotnet fsi banque/tempo.fsx <entrée.mid> <sortie.mid> [--description <mouvement.toml>]
+//   dotnet fsi bank/tempo.fsx <entrée.mid> <sortie.mid> [--description <mouvement.toml>]
 //
 // Lit les indications de tempo de la partition (<mouvement>.events.tsv, à côté du MIDI de la
 // banque), les traduit par la table interpretation.toml (milieu de la plage du terme, pour la battue

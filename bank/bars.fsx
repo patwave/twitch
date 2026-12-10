@@ -1,5 +1,5 @@
 // Nombre de notes par mesure et par piste (mesure constante supposée : lue dans le premier méta 0x58).
-// Usage : dotnet fsi banque/mesures.fsx fichier.mid
+// Usage : dotnet fsi bank/bars.fsx fichier.mid
 #load "MidiLib.fsx"
 open System.IO
 let chemin = fsi.CommandLineArgs[1]
