@@ -43,6 +43,10 @@ let span (f: Fichier) (spec: string) =
 
 /// Le fichier réduit à [start, finish), ramené à 0.
 let cut (f: Fichier) (start: int) (finish: int) =
+    // La version jouée décale les attaques de quelques millisecondes (phrase.fsx) : une attaque juste
+    // avant un repère appartient à la partie qui commence. Tolérance : 1/16 de noire.
+    let tol = f.Division / 16
+    let debut, fin = start - tol, (if finish = Int32.MaxValue then finish else finish - tol)
     let cutTrack (p: Piste) =
         // état au repère : dernières valeurs connues, posées à 0 dans l'ordre d'origine
         let state =
@@ -56,9 +60,9 @@ let cut (f: Fichier) (start: int) (finish: int) =
         let inside =
             [ for h in p.Evenements do
                 match h.Ev with
-                | NoteOn(c, n, _) when h.Tick >= start && h.Tick < finish ->
+                | NoteOn(c, n, _) when h.Tick >= debut && h.Tick < fin ->
                     held[(c, n)] <- count (c, n) + 1
-                    yield { h with Tick = h.Tick - start }
+                    yield { h with Tick = max 0 (h.Tick - start) }
                 | NoteOff(c, n) when h.Tick >= start && h.Tick <= finish && count (c, n) > 0 ->
                     held[(c, n)] <- count (c, n) - 1
                     yield { h with Tick = h.Tick - start }
