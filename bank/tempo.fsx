@@ -5,7 +5,8 @@
 // Lit les indications de tempo de la partition (<mouvement>.events.tsv, à côté du MIDI de la
 // banque), les traduit par la table interpretation.toml (milieu de la plage du terme, pour la battue
 // de la mesure), allonge les points d'orgue, et remplace tous les tempos du MIDI par cette carte.
-// Le descriptif peut corriger : [[tempo]] bar = N, bpm = X (beat = T facultatif, à partir de 1).
+// Le descriptif peut corriger : [[tempo]] bar = N, bpm = X (beat = T facultatif, à partir de 1), et
+// tempo_scale = x, qui multiplie les tempos des indications (0.92 = 8 % plus lent ; bank play, touche s).
 #load "Interpretation.fsx"
 open System
 open System.IO
@@ -94,6 +95,19 @@ let points =
     |> List.sortBy fst
 
 let mutable terme = ""
+// Échelle du descriptif (tempo_scale, 1 par défaut) : multiplie les tempos tirés des indications ; les
+// [[tempo]] du descriptif, en bpm absolus, n'y sont pas soumis.
+let echelle =
+    match descriptif with
+    | None -> 1.0
+    | Some d ->
+        match (Tomlyn.Toml.ToModel(File.ReadAllText d)).TryGetValue "tempo_scale" with
+        | true, (:? float as x) -> x
+        | true, (:? int64 as n) -> float n
+        | true, x -> failwithf "%s: tempo_scale %O, expected a number" (Path.GetFileName d) x
+        | _ -> 1.0
+if echelle < 0.25 || echelle > 4.0 then failwithf "tempo_scale %g, expected 0.25 to 4" echelle
+
 let carteBase =
     [ for (t, ind) in points do
         match ind with
@@ -101,7 +115,8 @@ let carteBase =
         | None -> ()
         let _, num, den = sigA t
         let battue, noire, unite = tempoDe terme num den
-        yield t, noire, sprintf "%s (%s = %.0f)" terme unite battue ]
+        let etiquette = if echelle = 1.0 then sprintf "%s (%s = %.0f)" terme unite battue else sprintf "%s (%s = %.0f, × %g)" terme unite battue echelle
+        yield t, noire * echelle, etiquette ]
     |> List.fold (fun acc (t, n, l) -> match acc with (_, n0, _) :: _ when n0 = n -> acc | _ -> (t, n, l) :: acc) []
     |> List.rev
 

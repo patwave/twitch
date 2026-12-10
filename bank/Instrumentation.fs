@@ -157,3 +157,30 @@ let enregistrerReglages (midi: string) (voix: Voix list) =
         | _ -> res.AddRange bloc
     File.WriteAllLines(descriptif, res)
     descriptif
+
+/// tempo_scale du descriptif d'un MIDI (1 s'il n'en a pas) : multiplie les tempos des indications (tempo.fsx).
+let lireEchelleTempo (midi: string) =
+    let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
+    match (Toml.ToModel(File.ReadAllText descriptif)).TryGetValue "tempo_scale" with
+    | true, (:? float as x) -> x
+    | true, (:? int64 as n) -> float n
+    | _ -> 1.0
+
+/// Écrit tempo_scale dans le descriptif (retiré s'il vaut 1) : à la place de la ligne existante, sinon
+/// sous tempo_marking, sinon avant la première table. Le reste du fichier est gardé à l'octet.
+let enregistrerEchelleTempo (midi: string) (echelle: float) =
+    let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
+    let lignes = File.ReadAllLines descriptif |> List.ofArray
+    let cle (l: string) = let t = l.TrimStart() in if t.Contains "=" then t.Substring(0, t.IndexOf '=').Trim() else ""
+    let nouvelle = if echelle = 1.0 then [] else [ sprintf "tempo_scale = %s" (echelle.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)) ]
+    let premiereTable = lignes |> List.tryFindIndex (fun l -> l.TrimStart().StartsWith "[") |> Option.defaultValue lignes.Length
+    let tete, reste = List.splitAt premiereTable lignes
+    let tete =
+        match tete |> List.tryFindIndex (fun l -> cle l = "tempo_scale") with
+        | Some i -> List.take i tete @ nouvelle @ List.skip (i + 1) tete
+        | None ->
+            match tete |> List.tryFindIndex (fun l -> cle l = "tempo_marking") with
+            | Some i -> List.take (i + 1) tete @ nouvelle @ List.skip (i + 1) tete
+            | None -> tete @ nouvelle
+    File.WriteAllLines(descriptif, tete @ reste)
+    descriptif

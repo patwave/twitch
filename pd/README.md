@@ -16,8 +16,8 @@ bank play Winter
 
 Clavier dans le terminal : espace pause, `n` suivant, `q` arrêt, `+` / `-` vitesse, `v` / `V` volume général.
 Réglage des voix : flèches gauche / droite pour choisir une voix, haut / bas pour son volume, `<` / `>` pour
-changer son son, `m` (ou `1`-`9`) pour la couper, `s` pour enregistrer son et volume de chaque voix dans le
-descriptif du mouvement. Voir `bank/README.md`. Les cases de `[lecteur]` coupent aussi une voix et affichent son instrument.
+changer son son, `m` (ou `1`-`9`) pour la couper, `s` pour enregistrer son et volume de chaque voix, et la vitesse, dans le
+descriptif du mouvement. `bank play` règle le volume général à 85 au départ (`--volume`). Voir `bank/README.md`. Les cases de `[lecteur]` coupent aussi une voix et affichent son instrument.
 
 ## Patchs
 

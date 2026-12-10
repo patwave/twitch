@@ -69,7 +69,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     if not (pretRecu.WaitOne 2000) then
         eprintfn "stream.pd is not answering on port %s: open it in Pd (pd/stream.pd)" (opt "--port" "9000")
         exit 1
-    let mutable volume = int (opt "--volume" "60")
+    let mutable volume = int (opt "--volume" "85")
     pd.Send("/sortie/volume", [ I volume ])
 
     Console.CancelKeyPress.Add(fun _ -> pd.Send("/lecteur/lecture", [ I 0 ]))
@@ -116,6 +116,8 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         let debut = DateTime.Now
         let mutable enPause = false
         let mutable vitesse = int (opt "--speed" "100")
+        // vitesse déjà reportée dans tempo_scale (le fichier joué n'en tient compte qu'après bank run)
+        let mutable vitesseEnregistree = 100
         let mutable resultat = None
         let couper canal =
             let coupe = coupes.Add canal || (coupes.Remove canal |> ignore; false)
@@ -153,8 +155,13 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 | 'm' when voix.Length > 0 -> couper voix[choisie].Canal
                 | 's' ->
                     let d = enregistrerReglages midi (List.ofArray voix)
+                    printfn "   sounds and volumes saved in %s" (Path.GetFileName d)
+                    if vitesse <> vitesseEnregistree then
+                        let echelle = Math.Round(lireEchelleTempo midi * float vitesse / float vitesseEnregistree, 3)
+                        enregistrerEchelleTempo midi echelle |> ignore
+                        vitesseEnregistree <- vitesse
+                        printfn "   tempo_scale = %g saved: run bank run to rebuild the played version" echelle
                     modifie <- false
-                    printfn "   saved in %s" (Path.GetFileName d)
                 | 'v' | 'V' as t ->
                     volume <- max 0 (min 100 (volume + (if t = 'V' then 5 else -5)))
                     pd.Send("/sortie/volume", [ I volume ])
@@ -172,6 +179,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 | '+' | '-' as t ->
                     vitesse <- max 10 (vitesse + (if t = '+' then 10 else -10))
                     pd.Send("/lecteur/vitesse", [ I vitesse ])
+                    modifie <- true
                     printfn "   speed %d %%" vitesse
                 | c when c >= '1' && c <= '9' -> couper (int c - int '0')
                 | _ -> ()

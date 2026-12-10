@@ -81,6 +81,10 @@ bar = 110
 bpm = 50
 ```
 
+Pour tout le mouvement, en proportion : `tempo_scale = 0.92` (en tête du descriptif) multiplie les tempos tirés
+des indications ; les `[[tempo]]` restent tels qu'écrits. Pendant `bank play`, `+` / `-` règlent la vitesse et
+`s` la reporte dans `tempo_scale`, puis `bank run` régénère la version jouée.
+
 ## Écouter
 
 Pd joue, le F# commande : ouvrir `pd/stream.pd`, puis
@@ -100,7 +104,8 @@ comment le rendre (pour l'instant : banque et programme de la soundfont). Voir `
 
 Régler à l'oreille pendant `bank play` : flèches gauche / droite pour choisir une voix, haut / bas pour son
 volume (0 à 127, contrôleur 7 ; 100 par défaut, le niveau de la soundfont), `<` / `>` pour passer d'un son du
-catalogue à l'autre, `m` pour la couper. `s` écrit le résultat dans le descriptif du mouvement :
+catalogue à l'autre, `m` pour la couper. `s` écrit le résultat dans le descriptif du mouvement, avec la vitesse (`+` / `-`) dans
+`tempo_scale` (voir Interpréter) :
 
 ```toml
 [[voices]]
