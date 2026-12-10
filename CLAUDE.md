@@ -7,7 +7,7 @@ Monorepo des outils Twitch de Patrice. Chaque sous-projet a son propre CLAUDE.md
 - `obs/face-props-plugin/` — filtre OBS C++. Importé avec son historique depuis patwave/obs-face-props-plugin. Voir `obs/face-props-plugin/CLAUDE.md`.
 - `emotes/` — emotes du chat ; sources lourdes en Git LFS (`.gitattributes` à la racine), exports PNG via `emotes/export.sh`.
 - `banque/` — outils F# de la banque musicale (acquisition Mutopia, LilyPond en bac à sable, écoute, analyse MIDI). Voir `banque/README.md`.
-- `pd/` — patchs Pure Data (lecteur d'écoute, puis lecteur de diffusion). Voir `pd/README.md`.
+- `pd/` — moteur audio Pure Data (`stream.pd`), commandé en OSC par le F#. Voir `pd/README.md`.
 
 ## Conventions
 

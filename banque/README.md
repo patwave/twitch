@@ -17,10 +17,20 @@ dotnet fsi banque/reperes.fsx <banque>/a-valider/Vivaldi/Le-Printemps/*.mid     
 Un écart avec la référence se traite à la main : octave décalée (ancien mode relatif) → retouche dans
 `retouches.json` ; durées seules (articulations rendues par LilyPond récent) → `ecartAccepte` + `ecartType`.
 
-## Écouter et analyser
+## Écouter
+
+Pd joue, le F# commande : ouvrir `pd/stream.pd`, puis
 
 ```sh
-dotnet fsi banque/ecouter.fsx <banque>/a-valider/Vivaldi/L-Hiver   # FluidSynth + soundfont de la banque, --gain 0.6
+dotnet fsi banque/jouer.fsx <banque>/a-valider/Vivaldi/L-Hiver   # instrumentation des descriptifs, retour de fin
+```
+
+Chaque voix d'un descriptif choisit un `son` ; `instrumentation.toml`, à la racine de la banque, dit
+comment le rendre (pour l'instant : banque et programme de la soundfont). Voir `pd/README.md`.
+
+## Analyser
+
+```sh
 dotnet fsi banque/construire.fsx <œuvre> [--ecrire]               # reproductibilité ; --ecrire réécrit les MIDI
 dotnet fsi banque/duree.fsx <banque>/banque                       # durée totale
 dotnet fsi banque/mididump.fsx f.mid      # pistes, canaux, programmes, méta-événements
