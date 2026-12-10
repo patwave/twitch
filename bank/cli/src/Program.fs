@@ -14,8 +14,10 @@ let aide = """bank — la banque musicale du stream
                                 --speed, --score, --port, --reply, --host)
   bank status [œuvres]          ce qui est à jour, périmé ou retouché à la main (empreintes)
   bank run [œuvres] [--force]   reconstruit et réinterprète ce qui a changé, et seulement ça
-  bank doctor                  descriptifs, sons, événements, versions jouées, durée vers l'objectif
+  bank doctor                   descriptifs, sons, événements, versions jouées, durée vers l'objectif
   bank acquire|prepare|dump|markers|cmp …   les scripts de bank/, arguments transmis
+
+  bank <commande> help          aide d'une commande (ou : bank help <commande>)
 
   Options générales : --bank <dossier> (sinon $BANK, le dossier courant, ou ../stream-midi)
 """
@@ -144,6 +146,28 @@ let doctor racine =
 let scripts = Map [ "acquire", "acquire.fsx"; "prepare", "prepare.fsx"; "dump", "mididump.fsx"
                     "markers", "markers.fsx"; "cmp", "midicmp.fsx" ]
 
+let estAide a = a = "help" || a = "--help" || a = "-h"
+
+/// Aide d'une commande : pour un script, son commentaire d'en-tête (avec « bank <commande> » à la
+/// place de « dotnet fsi bank/<script> ») ; sinon, son bloc dans l'aide générale.
+let aideDe (cmd: string) =
+    match scripts.TryFind cmd with
+    | Some s ->
+        File.ReadLines(script s)
+        |> Seq.takeWhile (fun l -> l.StartsWith "//")
+        |> Seq.map (fun l -> l.Substring(min 3 l.Length).Replace("dotnet fsi bank/" + s, "bank " + cmd))
+        |> Seq.iter (printfn "%s")
+        true
+    | None ->
+        let lignes = aide.Split('\n')
+        let cmds = if cmd = "ls" then [ "list" ] else [ cmd ]
+        match lignes |> Array.tryFindIndex (fun l -> cmds |> List.exists (fun c -> l.StartsWith("  bank " + c + " ") || l.TrimEnd() = "  bank " + c)) with
+        | Some i ->
+            printfn "%s" lignes[i]
+            lignes |> Array.skip (i + 1) |> Array.takeWhile (fun l -> l.StartsWith "                ") |> Array.iter (printfn "%s")
+            true
+        | None -> false
+
 [<EntryPoint>]
 let main argv =
     let args = List.ofArray argv
@@ -155,6 +179,9 @@ let main argv =
     try
         match args with
         | [] | [ "help" ] | [ "--help" ] | [ "-h" ] -> printf "%s" aide; 0
+        | [ h; cmd ] when estAide h -> if aideDe cmd then 0 else (eprintfn "commande inconnue : %s\n\n%s" cmd aide; 2)
+        | cmd :: reste when reste |> List.exists estAide && aideDe cmd -> 0
+        | [ cmd ] when scripts.ContainsKey cmd -> aideDe cmd |> ignore; 2
         | cmd :: reste when scripts.ContainsKey cmd -> Etapes.lancer (script scripts[cmd] :: reste)
         | cmd :: reste ->
             let racine = racine banqueOpt

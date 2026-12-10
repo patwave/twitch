@@ -1,7 +1,7 @@
 // Prépare une œuvre acquise (acquire.fsx) : de la source d'origine aux MIDI, avec le patch.
 //
 //   dotnet fsi bank/prepare.fsx <dossier de l'œuvre> <préfixe>
-//   ex. : dotnet fsi bank/prepare.fsx <banque>/to-validate/Vivaldi/Spring printemps
+//   ex. : dotnet fsi bank/prepare.fsx <banque>/to-validate/Vivaldi/Spring spring
 //
 // Étapes, dans un dossier temporaire :
 //   liste blanche sur la source d'origine → retouches avant conversion (old-relative)
