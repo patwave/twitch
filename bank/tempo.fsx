@@ -171,7 +171,8 @@ let carte =
     let ticks = reprises |> List.map (fun (t, _, _) -> t) |> Set.ofList
     (carteCorrigee |> List.filter (fun (t, _, _) -> not (ticks.Contains t))) @ reprises |> List.sortBy (fun (t, _, _) -> t)
 
-// 4. Points d'orgue : la note la plus longue qui commence là est tenue `allongement` fois.
+// 4. Points d'orgue : la note la plus longue qui commence là est tenue `allongement` fois ; sur un
+//    silence, c'est le silence qui l'est, jusqu'à la note suivante.
 let allongement = nombre (section table "fermata") "stretch"
 let toutesNotes = f.Pistes |> List.collect (fun p -> fst (Midi.notes p))
 let tempoA tick = carte |> List.filter (fun (t, _, _) -> t <= tick) |> List.tryLast |> Option.map (fun (_, n, _) -> n) |> Option.defaultValue 120.0
@@ -182,8 +183,12 @@ let orgues =
     |> List.distinct
     |> List.choose (fun t ->
         let ns = toutesNotes |> List.filter (fun n -> n.Debut = t)
-        if ns.IsEmpty then None
-        else Some(t, ns |> List.map (fun n -> n.Fin) |> List.max))
+        if not ns.IsEmpty then Some(t, ns |> List.map (fun n -> n.Fin) |> List.max)
+        else
+            // point d'orgue sur un silence (Été III, mesure 5) : le silence s'allonge jusqu'à la reprise
+            match toutesNotes |> List.filter (fun n -> n.Debut > t) |> List.map (fun n -> n.Debut) with
+            | [] -> None
+            | reprises -> Some(t, List.min reprises))
 let metas =
     [ for (t, n, _) in carte -> { Midi.Tick = t; Midi.Ev = Midi.tempoMeta n }
       for (t0, t1) in orgues do
