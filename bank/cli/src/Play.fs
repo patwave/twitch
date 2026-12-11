@@ -102,18 +102,18 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         let envoyerVolume (v: Voix) = pd.Send("/lecteur/volume", [ I v.Canal; I v.Volume ])
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker : Pd joue un extrait temporaire, du repère demandé au suivant
-        let fichier =
+        let fichier, departTick =
             match opts.TryFind "--marker" with
             | None ->
                 printfn "\n▶ %s%s" (Path.GetFileName midi) echelleAffichee
-                midi
+                midi, 0
             | Some spec ->
                 let f = Midi.lire midi
                 let start, finish, first, last = Excerpt.span midi f spec
                 let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-excerpt-%s.mid" (Guid.NewGuid().ToString "N"))
                 Midi.ecrire extrait (Excerpt.cut f start finish)
                 printfn "\n▶ %s, %s%s" (Path.GetFileName midi) (if first = last then "mark " + first else sprintf "marks %s to %s" first last) echelleAffichee
-                extrait
+                extrait, start
         pd.Send("/lecteur/charger", [ S fichier ])
         for i in 0 .. voix.Length - 1 do
             ligne i
@@ -124,6 +124,21 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         finRecue.Reset() |> ignore
         pd.Send("/lecteur/lecture", [ I 1 ])
         let debut = DateTime.Now
+        // mesure en cours : débuts de mesure (secondes depuis le début du fichier entier, numéro), et
+        // temps de lecture compté à part (arrêté en pause, multiplié par la vitesse)
+        let mesures =
+            let f = Midi.lire midi
+            let sigs = Midi.signatures f
+            let carte = Midi.carteTempo f
+            let fin = f.Pistes |> List.collect (fun p -> p.Evenements) |> List.fold (fun m h -> max m h.Tick) 0
+            [ for t in 0 .. f.Division / 8 .. fin -> t, (let (m, _, _, _) = Midi.position f.Division sigs t in m) ]
+            |> List.distinctBy snd
+            |> List.map (fun (t, m) -> Midi.secondes f.Division carte t, m)
+            |> Array.ofList
+        let departSecondes = let f = Midi.lire midi in Midi.secondes f.Division (Midi.carteTempo f) departTick
+        let mutable joue = 0.0
+        let mutable dernierInstant = DateTime.Now
+        let mutable mesureAffichee = -1
         let mutable enPause = false
         let mutable vitesse = int (opt "--speed" "100")
         // vitesse déjà reportée dans tempo_scale (le fichier joué n'en tient compte qu'après bank run)
@@ -136,6 +151,14 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             | Some i -> ligne i
             | None -> printfn "   channel %d %s" canal (if coupe then "muted" else "unmuted")
         while resultat.IsNone do
+            let maintenant = DateTime.Now
+            if not enPause then joue <- joue + (maintenant - dernierInstant).TotalSeconds * float vitesse / 100.0
+            dernierInstant <- maintenant
+            match mesures |> Array.filter (fun (d, _) -> d <= departSecondes + joue + 0.001) |> Array.tryLast with
+            | Some(_, m) when m <> mesureAffichee && interactif ->
+                mesureAffichee <- m
+                Console.Write(sprintf "\r   bar %d   " m)
+            | _ -> ()
             if finRecue.WaitOne 100 then resultat <- Some true
             elif duree |> Option.exists (fun d -> (DateTime.Now - debut).TotalSeconds >= d) then
                 pd.Send("/lecteur/lecture", [ I 0 ])
@@ -203,6 +226,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                     printfn "   speed %d %%" vitesse
                 | c when c >= '1' && c <= '9' -> couper (int c - int '0')
                 | _ -> ()
+        if interactif && mesureAffichee >= 0 then printfn ""
         if modifie then printfn "   settings not saved (s while playing saves them)"
         if fichier <> midi then (try File.Delete fichier with _ -> ())
         resultat.Value

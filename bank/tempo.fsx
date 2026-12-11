@@ -161,6 +161,9 @@ let corrections =
                 match c.TryGetValue "breath" with
                 | true, (:? bool as b) when b -> souffles <- t :: souffles
                 | _ -> ()
+                match c.TryGetValue "marking", c.TryGetValue "bpm" with
+                | (false, _), (false, _) -> ()   // breath seul : la respiration déplacée, sans toucher au tempo
+                | _ ->
                 match c.TryGetValue "marking" with
                 | true, (:? string as s) ->
                     // une indication que la partition a oubliée (Été I, mesure 52 : le « Tempo primo » du rappel de A)
@@ -187,10 +190,7 @@ let carte =
         [ for (t, num, den) in sigs do
             let marquee = indications0 |> List.exists (fun (ti, _, _) -> ti = t)
             let corrigee = corrections |> List.exists (fun (tc, _, _) -> tc = t)
-            // seulement si la battue change de nature (noire ↔ mesure entière…), sinon la pulse continue
-            let nature n d = match battueDe n d with "dotted-quarter" -> "compound" | "bar" -> "one_beat" | _ -> "simple"
-            let _, n1, d1 = sigA (max 0 (t - 1))
-            if t > 0 && not marquee && not corrigee && nature num den <> nature n1 d1 then
+            if t > 0 && not marquee && not corrigee then
                 match sigs |> List.filter (fun (t0, n0, d0) -> t0 < t && n0 = num && d0 = den) |> List.tryLast with
                 | Some(t0, _, _) ->
                     let (m0, _, _, _) = Midi.position div sigs t0
