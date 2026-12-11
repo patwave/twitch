@@ -36,6 +36,9 @@ let aide = """bank — the stream's music bank
                                 <what>: as for play, or MIDI files
   bank markers <what> [--score] time signatures, tempos and marks, in bars; total bars
                                 <what>: as for play, or MIDI files
+  bank tempo <what>             the computed tempo map and where each value comes from (marking and
+                                its range in interpretation.toml, tempo_scale, [[tempo]]), the tempo
+                                of each part, and how to change it
   bank cmp <a> <b> [--score]    compare two MIDI files note by note (a movement or a file each)
                                 --ignore-durations   compare onsets only
   bank acquire <mutopia path> <work folder>
@@ -309,6 +312,15 @@ let main argv =
             match choisir (racine banqueOpt) [ oeuvre ] with
             | [ o ] -> Etapes.lancer (script scripts["prepare"] :: o.Dossier :: reste)
             | os -> failwithf "%s matches %d works: prepare needs exactly one" oeuvre os.Length
+        | [ "tempo" ] -> aideDe "tempo" |> ignore; 2
+        | "tempo" :: reste ->
+            // carte calculée par tempo.fsx sur la partition, sans rien écrire
+            designer (racine banqueOpt) reste
+            |> List.map (fun m ->
+                let d = descriptif m.Mid
+                Etapes.lancer ([ script "tempo.fsx"; m.Mid; "--show"; "--events"; evenements m.Mid ]
+                               @ (if File.Exists d then [ "--description"; d ] else [])))
+            |> List.fold max 0
         | cmd :: reste when scripts.ContainsKey cmd -> Etapes.lancer (script scripts[cmd] :: reste)
         | cmd :: reste ->
             let racine = racine banqueOpt

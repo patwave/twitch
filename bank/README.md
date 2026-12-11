@@ -25,6 +25,7 @@ bank doctor                     # sons, événements, versions jouées, points �
 bank validate 1-3               # valide des mouvements ; l'œuvre passe dans validated/ quand tous le sont
 bank unvalidate 2               # retour à valider (l'œuvre revient dans to-validate/)
 bank markers 11                 # repères en mesures (version jouée ; --score : la partition) ; aussi dump, cmp 11 <fichier>
+bank tempo 1                    # tempo calculé, d'où vient chaque valeur, tempo de chaque partie, comment le changer
 bank markers help               # aide de chaque commande
 ```
 
@@ -71,6 +72,10 @@ Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendan
 (`events.ly`, qui ne change pas le MIDI). Bibliothèques : `Midi.fs` (lecture/écriture, aussi compilée dans `bank`),
 `Interpretation.fsx` (table, événements). Les sources Mutopia n'ont aucune liaison : le phrasé
 repose sur l'harmonie et la mesure.
+
+Le tempo n'est écrit nulle part à la main : `tempo.fsx` le calcule (indication de la partition → plage de
+`[terms]` dans `interpretation.toml`, milieu de la plage) et l'écrit dans la version jouée. `bank tempo <mouvement>`
+affiche cette carte, l'origine de chaque valeur et le tempo au début de chaque partie, dans l'unité de `bpm`.
 
 Corriger un tempo dans le descriptif d'un mouvement (`bpm` dans la battue de la mesure : noire, noire pointée en
 6/8-12/8, mesure entière en 3/8) :

@@ -13,7 +13,12 @@ open System.IO
 open Interpretation
 
 let args = fsi.CommandLineArgs |> Array.skip 1
-let entree, sortie = Path.GetFullPath args[0], Path.GetFullPath args[1]
+// --show : affiche la carte sans rien écrire (bank tempo) ; le second argument est alors facultatif.
+let montrer = args |> Array.contains "--show"
+let entree = Path.GetFullPath args[0]
+let sortie =
+    if montrer then Path.Combine(Path.GetTempPath(), sprintf "tempo-%s.mid" (Guid.NewGuid().ToString "N"))
+    else Path.GetFullPath args[1]
 let option nom = args |> Array.tryFindIndex ((=) nom) |> Option.map (fun i -> args[i + 1])
 let descriptif = option "--description"
 let evenementsChemin = option "--events" |> Option.defaultValue (cheminEvenements entree)
@@ -57,8 +62,8 @@ let tempoDe (terme: string) (num: int) (den: int) =
     let battue = battueDe num den
     let cle = match battue with "dotted-quarter" -> "compound" | "bar" -> "one_beat" | _ -> "simple"
     match plage t cle, plage t "simple" with
-    | Some(a, b), _ -> let v = round ((a + b) / 2.0) in v, enNoires battue num den v, battue
-    | None, Some(a, b) -> let v = round ((a + b) / 2.0) in v, v, "quarter"   // terme lent : battu à la noire
+    | Some(a, b), _ -> let v = round ((a + b) / 2.0) in v, enNoires battue num den v, battue, sprintf "[terms.%s] %s = [%g, %g]" terme cle a b
+    | None, Some(a, b) -> let v = round ((a + b) / 2.0) in v, v, "quarter", sprintf "[terms.%s] simple = [%g, %g]" terme a b   // terme lent : battu à la noire
     | _ -> failwithf "term %s has no range" terme
 
 let sigA tick = sigs |> List.filter (fun (t, _, _) -> t <= tick) |> List.last
@@ -114,8 +119,10 @@ let carteBase =
         | Some(k, _) -> terme <- k
         | None -> ()
         let _, num, den = sigA t
-        let battue, noire, unite = tempoDe terme num den
-        let etiquette = if echelle = 1.0 then sprintf "%s (%s = %.0f)" terme unite battue else sprintf "%s (%s = %.0f, × %g)" terme unite battue echelle
+        let battue, noire, unite, origine = tempoDe terme num den
+        let etiquette =
+            sprintf "%s%s: %s = %.0f, middle of %s in interpretation.toml" terme
+                (if echelle = 1.0 then "" else sprintf " × %g (tempo_scale)" echelle) unite battue origine
         yield t, noire * echelle, etiquette ]
     |> List.fold (fun acc (t, n, l) -> match acc with (_, n0, _) :: _ when n0 = n -> acc | _ -> (t, n, l) :: acc) []
     |> List.rev
@@ -138,7 +145,7 @@ let corrections =
                 let t = t0 + int (temps * float tickTemps)
                 let battue = nombre c "bpm"
                 let noire = enNoires (battueDe num den) num den battue
-                yield t, noire, sprintf "description override (bpm = %.0f)" battue ]
+                yield t, noire, sprintf "%s = %.0f, [[tempo]] bar = %d in the description" (battueDe num den) battue mesure ]
         | _ -> []
 
 let carte =
@@ -175,14 +182,39 @@ let pistes =
         if i = 0 then { p with Evenements = p.Evenements @ metas } else p)
 Midi.ecrire sortie { f with Pistes = pistes }
 
-printfn "%s: tempo map" (Path.GetFileName entree)
+let mesureDe t = let (m, temps, _, _) = Midi.position div sigs t in if temps = 0.0 then string m else sprintf "%d beat %g" m (temps + 1.0)
+printfn "%s: tempo map (quarter notes per minute)" (Path.GetFileName entree)
 for (t, n, l) in carte do
-    let (m, temps, _, _) = Midi.position div sigs t
-    printfn "  bar %3d beat %.2g  quarter = %3.0f  %s" m (temps + 1.0) n l
+    printfn "  bar %-12s quarter = %3.0f  %s" (mesureDe t) n l
 if not orgues.IsEmpty then
     let ms = orgues |> List.map (fun (t, _) -> let (m, _, _, _) = Midi.position div sigs t in string m)
-    printfn "  fermatas (×%g): bars %s" allongement (String.Join(", ", ms))
+    printfn "  fermatas: bars %s, held ×%g ([fermata] stretch in interpretation.toml)" (String.Join(", ", ms)) allongement
+// Tempo au début de chaque partie (repères de la partition), pour savoir quoi écrire dans [[tempo]].
+let reperes =
+    f.Pistes |> List.collect (fun p -> p.Evenements |> List.choose (fun h ->
+        match h.Ev with Midi.Meta(0x06, d) -> Some(h.Tick, Text.Encoding.Latin1.GetString(d).Trim()) | _ -> None))
+    |> List.distinct |> List.sortBy fst
+if not reperes.IsEmpty then
+    // dans la battue de la mesure, comme bpm dans [[tempo]]
+    let enBattue t =
+        let _, num, den = sigA t
+        let battue = battueDe num den
+        let n = tempoA t
+        let v = match battue with "dotted-quarter" -> n / 1.5 | "bar" -> n / (4.0 * float num / float den) | _ -> n
+        sprintf "%s = %.0f" battue v
+    printfn "  parts (in the beat of the bar, as bpm in [[tempo]]):"
+    for (t, nom) in reperes do printfn "    %-3s bar %-12s %s" nom (mesureDe t) (enBattue t)
 let carteFinale = Midi.carteTempo (Midi.lire sortie)
 let derniere = toutesNotes |> List.map (fun n -> n.Fin) |> List.max
 let s = Midi.secondes div carteFinale derniere
 printfn "  duration: %d min %02d s" (int s / 60) (int s % 60)
+if montrer then
+    File.Delete sortie
+    let nom = descriptif |> Option.map Path.GetFileName |> Option.defaultValue "<movement>.toml"
+    printfn "  to change it:"
+    printfn "    from a bar, in %s:  [[tempo]]  bar = N  bpm = X  (beat = T to start inside the bar)" nom
+    printfn "      bpm counts the beat of the bar: quarter, dotted quarter in 6/8 and 12/8, whole bar in 3/8;"
+    printfn "      add another [[tempo]] where the old tempo comes back"
+    printfn "    the whole movement, in %s:  tempo_scale = 0.9  (10 %% slower)" nom
+    printfn "    every work with the same marking: its range in interpretation.toml"
+    printfn "    then: bank run"
