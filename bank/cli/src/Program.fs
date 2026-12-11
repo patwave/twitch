@@ -18,6 +18,13 @@ let aide = """bank — the stream's music bank
                                 --duration <s>   stop each movement after s seconds
                                 --volume <0-100> --speed <%>   --port 9000 --reply 9001 --host
                                 --threshold <dB> --ratio <n>   compression of the mix (default -3 dB, 20)
+                                keys while playing:
+                                  space pause, n next, q quit, + / - speed (10 %)
+                                  v / V main volume, c / C compression threshold (1 dB),
+                                  r / R compression ratio (1 2 3 4 6 8 12 20; 1 = none)
+                                  ← / → choose a voice, ↑ / ↓ its volume (0-127), < / > its sound,
+                                  m mute it (or 1-9: mute a channel)
+                                  s save sounds, volumes and speed (tempo_scale) in the description
   bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
   bank run [works] [--force]    rebuild and interpret again what changed, and only that
   bank doctor                   descriptions, sounds, events, played versions, duration vs target
