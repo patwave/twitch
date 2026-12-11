@@ -42,10 +42,21 @@ let reconnaitre (texte: string) =
     if n.Trim().Split(' ').Length > 6 then None
     else termes |> List.tryFind (fun (k, _) -> n.Contains(" " + k.Replace('-', ' ') + " ")) |> Option.map fst
 
-/// Battue d'une mesure : "quarter", "dotted-quarter" (plusieurs par mesure) ou "bar" (à un temps).
+/// Battue d'une mesure : "quarter", "eighth", "dotted-quarter" (plusieurs par mesure) ou "bar" (à un temps).
+/// Un [beat] du descriptif l'emporte sur celui de la table (Été I : "3/8" = "eighth", la croche du
+/// 3/8 vaut la noire du 4/4).
+let battueDescriptif =
+    descriptif |> Option.bind (fun d ->
+        match (Tomlyn.Toml.ToModel(File.ReadAllText d)).TryGetValue "beat" with
+        | true, (:? Tomlyn.Model.TomlTable as b) -> Some b
+        | _ -> None)
 let battueDe (num: int) (den: int) =
+    let cle = sprintf "%d/%d" num den
     let b = section table "beat"
-    match b.TryGetValue(sprintf "%d/%d" num den) with
+    match battueDescriptif |> Option.bind (fun d -> match d.TryGetValue cle with | true, (:? string as s) -> Some s | _ -> None) with
+    | Some s -> s
+    | None ->
+    match b.TryGetValue cle with
     | true, (:? string as s) -> s
     | _ -> if den = 8 && num % 3 = 0 then "dotted-quarter" else "quarter"
 
@@ -53,6 +64,7 @@ let battueDe (num: int) (den: int) =
 let enNoires (battue: string) (num: int) (den: int) (v: float) =
     match battue with
     | "dotted-quarter" -> v * 1.5
+    | "eighth" -> v / 2.0
     | "bar" -> v * 4.0 * float num / float den
     | _ -> v
 
@@ -162,7 +174,10 @@ let carte =
         [ for (t, num, den) in sigs do
             let marquee = indications0 |> List.exists (fun (ti, _, _) -> ti = t)
             let corrigee = corrections |> List.exists (fun (tc, _, _) -> tc = t)
-            if t > 0 && not marquee && not corrigee then
+            // seulement si la battue change de nature (noire ↔ mesure entière…), sinon la pulse continue
+            let nature n d = match battueDe n d with "dotted-quarter" -> "compound" | "bar" -> "one_beat" | _ -> "simple"
+            let _, n1, d1 = sigA (max 0 (t - 1))
+            if t > 0 && not marquee && not corrigee && nature num den <> nature n1 d1 then
                 match sigs |> List.filter (fun (t0, n0, d0) -> t0 < t && n0 = num && d0 = den) |> List.tryLast with
                 | Some(t0, _, _) ->
                     let (m0, _, _, _) = Midi.position div sigs t0
@@ -189,9 +204,11 @@ let orgues =
             match toutesNotes |> List.filter (fun n -> n.Debut > t) |> List.map (fun n -> n.Debut) with
             | [] -> None
             | reprises -> Some(t, List.min reprises))
-// 4 bis. Respiration à une double barre où la mesure ou le tempo change (Été I, mesure 30 → 31) : la
-//    dernière unité de la mesure (croche en 3/8, noire en 4/4) est jouée `respiration` fois plus lentement.
-let respiration = nombre (section table "double_bar") "stretch"
+// 4 bis. Respiration à une double barre où la mesure ou le tempo change (Été I, mesures 30 et 51) : un
+//    silence de `respiration` secondes juste avant la barre, quand les dernières notes, raccourcies par le
+//    phrasé, sont déjà relâchées. Une fenêtre de quelques ticks jouée très lentement : les notes ne
+//    ralentissent pas (ralentir le dernier temps ne s'entend pas comme un arrêt).
+let respiration = nombre (section table "double_bar") "pause_s"
 let changements = Set.ofList ((carte |> List.map (fun (t, _, _) -> t)) @ (sigs |> List.map (fun (t, _, _) -> t)))
 let respirations =
     evs
@@ -200,8 +217,7 @@ let respirations =
     |> List.distinct
     |> List.filter (fun t -> t > 0 && changements.Contains t)
     |> List.map (fun t ->
-        let _, _, den = sigA (t - 1)
-        t - div * 4 / den, t)
+        t - div / 16, t - 2)
 let metas =
     [ for (t, n, _) in carte -> { Midi.Tick = t; Midi.Ev = Midi.tempoMeta n }
       for (t0, t1) in orgues do
@@ -210,9 +226,8 @@ let metas =
           if not (carte |> List.exists (fun (t, _, _) -> t = t1)) then
               yield { Midi.Tick = t1; Midi.Ev = Midi.tempoMeta (tempoA t1) }
       for (t0, t1) in respirations do
-          yield { Midi.Tick = t0; Midi.Ev = Midi.tempoMeta (tempoA t0 / respiration) }
-          if not (carte |> List.exists (fun (t, _, _) -> t = t1)) then
-              yield { Midi.Tick = t1; Midi.Ev = Midi.tempoMeta (tempoA t1) } ]
+          yield { Midi.Tick = t0; Midi.Ev = Midi.tempoMeta (60.0 * float (t1 - t0) / float div / respiration) }
+          yield { Midi.Tick = t1; Midi.Ev = Midi.tempoMeta (tempoA t1) } ]
 
 // 5. Écriture : tous les anciens tempos retirés, la carte dans la première piste.
 let sansTempo (p: Midi.Piste) = { p with Evenements = p.Evenements |> List.filter (fun h -> match h.Ev with Midi.Meta(0x51, _) -> false | _ -> true) }
@@ -230,8 +245,8 @@ if not orgues.IsEmpty then
     let ms = orgues |> List.map (fun (t, _) -> let (m, _, _, _) = Midi.position div sigs t in string m)
     printfn "  fermatas: bars %s, held ×%g ([fermata] stretch in interpretation.toml)" (String.Join(", ", ms)) allongement
 if not respirations.IsEmpty then
-    let ms = respirations |> List.map (fun (_, t) -> let (m, _, _, _) = Midi.position div sigs (t - 1) in string m)
-    printfn "  breaths at double bars: end of bars %s, last beat ×%g ([double_bar] stretch in interpretation.toml)" (String.Join(", ", ms)) respiration
+    let ms = respirations |> List.map (fun (t, _) -> let (m, _, _, _) = Midi.position div sigs t in string m)
+    printfn "  breaths at double bars: end of bars %s, silence of %g s ([double_bar] pause_s in interpretation.toml)" (String.Join(", ", ms)) respiration
 // Tempo au début de chaque partie (repères de la partition), pour savoir quoi écrire dans [[tempo]].
 let reperes =
     f.Pistes |> List.collect (fun p -> p.Evenements |> List.choose (fun h ->
@@ -243,7 +258,7 @@ if not reperes.IsEmpty then
         let _, num, den = sigA t
         let battue = battueDe num den
         let n = tempoA t
-        let v = match battue with "dotted-quarter" -> n / 1.5 | "bar" -> n / (4.0 * float num / float den) | _ -> n
+        let v = match battue with "eighth" -> n * 2.0 | "dotted-quarter" -> n / 1.5 | "bar" -> n / (4.0 * float num / float den) | _ -> n
         sprintf "%s = %.0f" battue v
     printfn "  parts (in the beat of the bar, as bpm in [[tempo]]):"
     for (t, nom) in reperes do printfn "    %-3s bar %-12s %s" nom (mesureDe t) (enBattue t)
