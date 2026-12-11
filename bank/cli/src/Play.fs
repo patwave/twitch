@@ -97,18 +97,19 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 v.Canal v.Nom v.Son v.Rendu.Programme (nomGM v.Rendu) v.Volume (if coupes.Contains v.Canal then "  muted" else "")
         let envoyerSon (v: Voix) = pd.Send("/lecteur/voix", [ I v.Canal; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom ])  // Pd : programme compté à partir de 0
         let envoyerVolume (v: Voix) = pd.Send("/lecteur/volume", [ I v.Canal; I v.Volume ])
+        let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker : Pd joue un extrait temporaire, du repère demandé au suivant
         let fichier =
             match opts.TryFind "--marker" with
             | None ->
-                printfn "\n▶ %s" (Path.GetFileName midi)
+                printfn "\n▶ %s%s" (Path.GetFileName midi) echelleAffichee
                 midi
             | Some spec ->
                 let f = Midi.lire midi
                 let start, finish, first, last = Excerpt.span midi f spec
                 let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-excerpt-%s.mid" (Guid.NewGuid().ToString "N"))
                 Midi.ecrire extrait (Excerpt.cut f start finish)
-                printfn "\n▶ %s, %s" (Path.GetFileName midi) (if first = last then "mark " + first else sprintf "marks %s to %s" first last)
+                printfn "\n▶ %s, %s%s" (Path.GetFileName midi) (if first = last then "mark " + first else sprintf "marks %s to %s" first last) echelleAffichee
                 extrait
         pd.Send("/lecteur/charger", [ S fichier ])
         for i in 0 .. voix.Length - 1 do
@@ -205,6 +206,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     if interactif then
         printfn "space pause · n next · q quit · + / - speed · v / V main volume · c / C threshold · r / R ratio"
         printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · s save in the description"
+    printfn "main volume %d · compression: threshold %d dB, ratio %d · speed %s %%" volume seuil ratio (opt "--speed" "100")
     let rec suite = function
         | m :: reste -> if jouer m then suite reste
         | [] -> ()
