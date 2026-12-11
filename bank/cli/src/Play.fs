@@ -135,6 +135,13 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             |> List.distinctBy snd
             |> List.map (fun (t, m) -> Midi.secondes f.Division carte t, m)
             |> Array.ofList
+        // signature de chaque mesure, pour afficher la mesure en cours et le prochain changement
+        let signatures =
+            let f = Midi.lire midi
+            let sigs = Midi.signatures f
+            sigs |> List.map (fun (t, n, d) -> (let (m, _, _, _) = Midi.position f.Division sigs t in m), sprintf "%d/%d" n d)
+        let signatureEn m = signatures |> List.filter (fun (m0, _) -> m0 <= m) |> List.tryLast |> Option.map snd |> Option.defaultValue "4/4"
+        let prochaine m = signatures |> List.tryFind (fun (m0, _) -> m0 > m)
         let departSecondes = let f = Midi.lire midi in Midi.secondes f.Division (Midi.carteTempo f) departTick
         let mutable joue = 0.0
         let mutable dernierInstant = DateTime.Now
@@ -157,7 +164,8 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             match mesures |> Array.filter (fun (d, _) -> d <= departSecondes + joue + 0.001) |> Array.tryLast with
             | Some(_, m) when m <> mesureAffichee && interactif ->
                 mesureAffichee <- m
-                Console.Write(sprintf "\r   bar %d   " m)
+                let suite = match prochaine m with Some(m1, s) -> sprintf " · next: %s at bar %d" s m1 | None -> ""
+                Console.Write(sprintf "\r   bar %d · %s%s      " m (signatureEn m) suite)
             | _ -> ()
             if finRecue.WaitOne 100 then resultat <- Some true
             elif duree |> Option.exists (fun d -> (DateTime.Now - debut).TotalSeconds >= d) then
