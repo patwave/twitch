@@ -140,6 +140,9 @@ let carteBase =
     |> List.rev
 
 // 3. Corrections du descriptif : [[tempo]] bar, beat, bpm.
+// breath = true : la respiration de la double barre précédente est déplacée là (Été I, mesure 52 : le sol
+// qui finit le coucou est écrit après la barre).
+let mutable souffles: int list = []
 let corrections =
     match descriptif with
     | None -> []
@@ -155,6 +158,16 @@ let corrections =
                             let (ms, _, _, _) = Midi.position div sigs t in ms >= mesure)
                 let (_, _, (num, den), tickTemps) = Midi.position div sigs t0
                 let t = t0 + int (temps * float tickTemps)
+                match c.TryGetValue "breath" with
+                | true, (:? bool as b) when b -> souffles <- t :: souffles
+                | _ -> ()
+                match c.TryGetValue "marking" with
+                | true, (:? string as s) ->
+                    // une indication que la partition a oubliée (Été I, mesure 52 : le « Tempo primo » du rappel de A)
+                    let k = match reconnaitre s with Some k -> k | None -> failwithf "[[tempo]] bar = %d: unknown marking \"%s\"" mesure s
+                    let v, noire, unite, origine = tempoDe k num den
+                    yield t, noire * echelle, sprintf "%s: %s = %.0f, middle of %s ; [[tempo]] bar = %d marking in the description" k unite v origine mesure
+                | _ ->
                 let battue = nombre c "bpm"
                 let noire = enNoires (battueDe num den) num den battue
                 yield t, noire, sprintf "%s = %.0f, [[tempo]] bar = %d in the description" (battueDe num den) battue mesure ]
@@ -216,8 +229,13 @@ let respirations =
     |> List.map (fun e -> tick div e.Rondes)
     |> List.distinct
     |> List.filter (fun t -> t > 0 && changements.Contains t)
-    |> List.map (fun t ->
-        t - div / 16, t - 2)
+    |> fun barres ->
+        // une respiration déplacée (breath = true) remplace celle de la dernière double barre avant elle
+        let deplacees = souffles |> List.choose (fun s -> barres |> List.filter (fun b -> b <= s) |> List.tryLast) |> Set.ofList
+        (barres |> List.filter (fun b -> not (deplacees.Contains b))) @ souffles |> List.sort
+    // fenêtre la plus courte possible (les notes y sont déjà relâchées), mais assez longue pour que son
+    // tempo reste au-dessus de 4 à la noire : le format MIDI ne peut pas écrire plus lent (24 bits)
+    |> List.map (fun t -> t - 2 - max (div / 32) (int (ceil (4.0 * float div * respiration / 60.0))), t - 2)
 let metas =
     [ for (t, n, _) in carte -> { Midi.Tick = t; Midi.Ev = Midi.tempoMeta n }
       for (t0, t1) in orgues do
@@ -245,8 +263,8 @@ if not orgues.IsEmpty then
     let ms = orgues |> List.map (fun (t, _) -> let (m, _, _, _) = Midi.position div sigs t in string m)
     printfn "  fermatas: bars %s, held ×%g ([fermata] stretch in interpretation.toml)" (String.Join(", ", ms)) allongement
 if not respirations.IsEmpty then
-    let ms = respirations |> List.map (fun (t, _) -> let (m, _, _, _) = Midi.position div sigs t in string m)
-    printfn "  breaths at double bars: end of bars %s, silence of %g s ([double_bar] pause_s in interpretation.toml)" (String.Join(", ", ms)) respiration
+    let ms = respirations |> List.map (fun (_, t) -> mesureDe (t + 2))
+    printfn "  breaths (double bars, or breath = true in the description): before bar %s, silence of %g s ([double_bar] pause_s in interpretation.toml)" (String.Join(", ", ms)) respiration
 // Tempo au début de chaque partie (repères de la partition), pour savoir quoi écrire dans [[tempo]].
 let reperes =
     f.Pistes |> List.collect (fun p -> p.Evenements |> List.choose (fun h ->
