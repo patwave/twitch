@@ -68,6 +68,16 @@ let courbe (graineTexte: string) =
 
 // ── Traitement d'une piste ──────────────────────────────────────────────────────────────────────
 
+// Respirations (repères « breath » posés par tempo.fsx au début de chaque silence) : toute note encore
+// tenue y est relâchée, sinon elle sonne pendant le silence et la suite semble enchaîner aussitôt.
+let respirations =
+    f.Pistes |> List.collect (fun p -> p.Evenements |> List.choose (fun h ->
+        match h.Ev with Midi.Meta(0x01, d) when Text.Encoding.ASCII.GetString d = "breath" -> Some h.Tick | _ -> None))
+let relacher (n: Midi.Note) =
+    match respirations |> List.tryFind (fun w -> n.Debut < w && n.Fin > w - div / 64) with
+    | Some w -> { n with Fin = max (n.Debut + 1) (w - div / 64) }
+    | None -> n
+
 let traiter (p: Midi.Piste) =
     let ns, autres = Midi.notes p
     if ns.IsEmpty then p
@@ -176,6 +186,7 @@ let traiter (p: Midi.Piste) =
             let g = g |> Array.sortBy (fun n -> n.Debut)
             g |> Array.mapi (fun i n ->
                 if i + 1 < g.Length && n.Fin >= g[i + 1].Debut then { n with Fin = max (n.Debut + 1) (g[i + 1].Debut - 1) } else n))
+        |> Array.map relacher
         |> Array.sortBy (fun n -> n.Debut)
     printfn "  %-10s %4d notes, %3d appoggiaturas, %3d slur starts" portee arr.Length appui.Count debutsLiaison.Count
     Midi.piste p.Nom (List.ofArray ns3) autres

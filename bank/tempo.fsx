@@ -244,6 +244,8 @@ let metas =
           if not (carte |> List.exists (fun (t, _, _) -> t = t1)) then
               yield { Midi.Tick = t1; Midi.Ev = Midi.tempoMeta (tempoA t1) }
       for (t0, t1) in respirations do
+          // repère pour phrase.fsx, qui relâche avant lui toute note encore tenue
+          yield { Midi.Tick = t0; Midi.Ev = Midi.Meta(0x01, Text.Encoding.ASCII.GetBytes "breath") }
           yield { Midi.Tick = t0; Midi.Ev = Midi.tempoMeta (60.0 * float (t1 - t0) / float div / respiration) }
           yield { Midi.Tick = t1; Midi.Ev = Midi.tempoMeta (tempoA t1) } ]
 
