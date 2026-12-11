@@ -194,7 +194,10 @@ let carte =
                 match sigs |> List.filter (fun (t0, n0, d0) -> t0 < t && n0 = num && d0 = den) |> List.tryLast with
                 | Some(t0, _, _) ->
                     let (m0, _, _, _) = Midi.position div sigs t0
-                    yield t, tempoDans t0, sprintf "back to %d/%d without marking: tempo of bar %d" num den m0
+                    let n = tempoDans t0
+                    let b = battueDe num den
+                    let v = match b with "eighth" -> n * 2.0 | "dotted-quarter" -> n / 1.5 | "bar" -> n / (4.0 * float num / float den) | _ -> n
+                    yield t, n, sprintf "%s = %.0f, tempo of bar %d, back to %d/%d without marking" b v m0 num den
                 | None -> () ]
     let ticks = reprises |> List.map (fun (t, _, _) -> t) |> Set.ofList
     (carteCorrigee |> List.filter (fun (t, _, _) -> not (ticks.Contains t))) @ reprises |> List.sortBy (fun (t, _, _) -> t)
@@ -237,7 +240,11 @@ let respirations =
     // tempo reste au-dessus de 4 à la noire : le format MIDI ne peut pas écrire plus lent (24 bits)
     |> List.map (fun t -> t - 2 - max (div / 32) (int (ceil (4.0 * float div * respiration / 60.0))), t - 2)
 let metas =
-    [ for (t, n, _) in carte -> { Midi.Tick = t; Midi.Ev = Midi.tempoMeta n }
+    [ for (t, n, l) in carte do
+        yield { Midi.Tick = t; Midi.Ev = Midi.tempoMeta n }
+        // repère pour bank play, qui annonce le prochain tempo : le début de l'étiquette (« allegro: eighth = 128 »)
+        let court = match l.IndexOf ", " with -1 -> l | i -> l.Substring(0, i)
+        yield { Midi.Tick = t; Midi.Ev = Midi.Meta(0x01, Text.Encoding.UTF8.GetBytes("tempo " + court)) }
       for (t0, t1) in orgues do
           yield { Midi.Tick = t0; Midi.Ev = Midi.tempoMeta (tempoA t0 / allongement) }
           // reprise, sauf si la carte change déjà de tempo à cet endroit
