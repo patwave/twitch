@@ -189,11 +189,28 @@ let orgues =
             match toutesNotes |> List.filter (fun n -> n.Debut > t) |> List.map (fun n -> n.Debut) with
             | [] -> None
             | reprises -> Some(t, List.min reprises))
+// 4 bis. Respiration à une double barre où la mesure ou le tempo change (Été I, mesure 30 → 31) : la
+//    dernière unité de la mesure (croche en 3/8, noire en 4/4) est jouée `respiration` fois plus lentement.
+let respiration = nombre (section table "double_bar") "stretch"
+let changements = Set.ofList ((carte |> List.map (fun (t, _, _) -> t)) @ (sigs |> List.map (fun (t, _, _) -> t)))
+let respirations =
+    evs
+    |> List.filter (fun e -> e.Type = "bar" && e.Valeurs = [ "||" ] && not e.Grace)
+    |> List.map (fun e -> tick div e.Rondes)
+    |> List.distinct
+    |> List.filter (fun t -> t > 0 && changements.Contains t)
+    |> List.map (fun t ->
+        let _, _, den = sigA (t - 1)
+        t - div * 4 / den, t)
 let metas =
     [ for (t, n, _) in carte -> { Midi.Tick = t; Midi.Ev = Midi.tempoMeta n }
       for (t0, t1) in orgues do
           yield { Midi.Tick = t0; Midi.Ev = Midi.tempoMeta (tempoA t0 / allongement) }
           // reprise, sauf si la carte change déjà de tempo à cet endroit
+          if not (carte |> List.exists (fun (t, _, _) -> t = t1)) then
+              yield { Midi.Tick = t1; Midi.Ev = Midi.tempoMeta (tempoA t1) }
+      for (t0, t1) in respirations do
+          yield { Midi.Tick = t0; Midi.Ev = Midi.tempoMeta (tempoA t0 / respiration) }
           if not (carte |> List.exists (fun (t, _, _) -> t = t1)) then
               yield { Midi.Tick = t1; Midi.Ev = Midi.tempoMeta (tempoA t1) } ]
 
@@ -212,6 +229,9 @@ for (t, n, l) in carte do
 if not orgues.IsEmpty then
     let ms = orgues |> List.map (fun (t, _) -> let (m, _, _, _) = Midi.position div sigs t in string m)
     printfn "  fermatas: bars %s, held ×%g ([fermata] stretch in interpretation.toml)" (String.Join(", ", ms)) allongement
+if not respirations.IsEmpty then
+    let ms = respirations |> List.map (fun (_, t) -> let (m, _, _, _) = Midi.position div sigs (t - 1) in string m)
+    printfn "  breaths at double bars: end of bars %s, last beat ×%g ([double_bar] stretch in interpretation.toml)" (String.Join(", ", ms)) respiration
 // Tempo au début de chaque partie (repères de la partition), pour savoir quoi écrire dans [[tempo]].
 let reperes =
     f.Pistes |> List.collect (fun p -> p.Evenements |> List.choose (fun h ->

@@ -8,7 +8,8 @@
 % de grâce, négative (0.5-0.0625).
 % Types : note <hauteur MIDI> <durée en rondes>, script <articulation> (trill, fermata, mordent,
 % staccato…), text <texte> (Piano, Solo, Adagio…), dynamic <p|f…>, slur <-1 début|1 fin>,
-% tie, cresc/decresc <-1|1>, mark <texte du \mark>, time <num>/<den>, tempo <unité> <battements>.
+% tie, cresc/decresc <-1|1>, mark <texte du \mark>, time <num>/<den>, tempo <unité> <battements>,
+% bar <barre spéciale> (||, |., :|. : les barres simples ne sont pas écrites).
 
 \version "2.24.0"
 
@@ -69,6 +70,13 @@
      ((decrescendo-event p ev)
       (evenements-ecrire ctx "decresc" (ly:event-property ev 'span-direction))))))
 
+#(define (evenements-barres ctx)
+   (make-performer
+    ((process-music tr)
+     (let ((b (ly:context-property ctx 'whichBar)))
+       (if (and (string? b) (not (member b (list "" "|"))))
+           (evenements-ecrire ctx "bar" b))))))
+
 #(define (evenements-partition ctx)
    (make-performer
     (listeners
@@ -85,5 +93,5 @@
 
 \midi {
   \context { \Voice \consists #evenements-voix }
-  \context { \Score \consists #evenements-partition }
+  \context { \Score \consists #evenements-partition \consists #evenements-barres }
 }
