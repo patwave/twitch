@@ -102,6 +102,13 @@ let cut (f: Fichier) (start: int) (finish: int) =
                 | Meta(0x2F, _) | Meta(0x06, _) -> None
                 | Meta _ | Canal _ -> Some { h with Tick = 0 }
                 | _ -> None)
+            // un seul tempo au départ, celui en vigueur au repère (else/midi, devant plusieurs tempos au
+            // même instant, garde le premier : la partie B de l'Été I partait à 53 au lieu de 128)
+            |> fun l ->
+                let tempos = l |> List.filter (fun h -> match h.Ev with Meta(0x51, _) -> true | _ -> false)
+                let aRepere = p.Evenements |> List.exists (fun h -> h.Tick = start && (match h.Ev with Meta(0x51, _) -> true | _ -> false))
+                let garde = if aRepere then None else List.tryLast tempos
+                l |> List.filter (fun h -> match h.Ev with Meta(0x51, _) -> Some h = garde | _ -> true)
         let held = Collections.Generic.Dictionary<int * int, int>()
         let count k = match held.TryGetValue k with | true, n -> n | _ -> 0
         let inside =
