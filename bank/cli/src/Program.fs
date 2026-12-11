@@ -25,6 +25,7 @@ let aide = """bank — the stream's music bank
                                   ← / → choose a voice, ↑ / ↓ its volume (0-127), < / > its sound,
                                   m mute it (or 1-9: mute a channel)
                                   s save sounds, volumes and speed (tempo_scale) in the description
+                                  h show the current settings
   bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
   bank run [works] [--force]    rebuild and interpret again what changed, and only that
   bank doctor                   descriptions, sounds, events, played versions, duration vs target

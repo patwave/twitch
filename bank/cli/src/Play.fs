@@ -160,6 +160,9 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                     modifie <- true
                     ligne choisie
                 | 'm' when voix.Length > 0 -> couper voix[choisie].Canal
+                | 'h' ->
+                    printfn "   main volume %d · compression: threshold %d dB, ratio %d · speed %d %%%s" volume seuil ratio vitesse echelleAffichee
+                    for i in 0 .. voix.Length - 1 do ligne i
                 | 's' ->
                     let d = enregistrerReglages midi (List.ofArray voix)
                     printfn "   sounds and volumes saved in %s" (Path.GetFileName d)
@@ -205,7 +208,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
 
     if interactif then
         printfn "space pause · n next · q quit · + / - speed · v / V main volume · c / C threshold · r / R ratio"
-        printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · s save in the description"
+        printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · s save in the description · h show settings"
     printfn "main volume %d · compression: threshold %d dB, ratio %d · speed %s %%" volume seuil ratio (opt "--speed" "100")
     let rec suite = function
         | m :: reste -> if jouer m then suite reste
