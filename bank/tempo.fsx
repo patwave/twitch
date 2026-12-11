@@ -148,10 +148,28 @@ let corrections =
                 yield t, noire, sprintf "%s = %.0f, [[tempo]] bar = %d in the description" (battueDe num den) battue mesure ]
         | _ -> []
 
-let carte =
+let carteCorrigee =
     let corrigees = corrections |> List.map (fun (t, _, _) -> t) |> Set.ofList
     (carteBase |> List.filter (fun (t, _, _) -> not (corrigees.Contains t))) @ corrections
     |> List.sortBy (fun (t, _, _) -> t)
+
+// 3 bis. Retour sans indication à une mesure déjà jouée (Été I, mesure 52 : 4/4 → 3/8) : on reprend le tempo
+// qu'avait cette mesure, au lieu de relire la dernière indication dans l'unité de la nouvelle mesure
+// (« Allegro » du 4/4 devenu un Allegro à un temps). Un [[tempo]] au même endroit l'emporte.
+let carte =
+    let tempoDans t = carteCorrigee |> List.filter (fun (t2, _, _) -> t2 <= t) |> List.last |> fun (_, n, _) -> n
+    let reprises =
+        [ for (t, num, den) in sigs do
+            let marquee = indications0 |> List.exists (fun (ti, _, _) -> ti = t)
+            let corrigee = corrections |> List.exists (fun (tc, _, _) -> tc = t)
+            if t > 0 && not marquee && not corrigee then
+                match sigs |> List.filter (fun (t0, n0, d0) -> t0 < t && n0 = num && d0 = den) |> List.tryLast with
+                | Some(t0, _, _) ->
+                    let (m0, _, _, _) = Midi.position div sigs t0
+                    yield t, tempoDans t0, sprintf "back to %d/%d without marking: tempo of bar %d" num den m0
+                | None -> () ]
+    let ticks = reprises |> List.map (fun (t, _, _) -> t) |> Set.ofList
+    (carteCorrigee |> List.filter (fun (t, _, _) -> not (ticks.Contains t))) @ reprises |> List.sortBy (fun (t, _, _) -> t)
 
 // 4. Points d'orgue : la note la plus longue qui commence là est tenue `allongement` fois.
 let allongement = nombre (section table "fermata") "stretch"
