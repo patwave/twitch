@@ -29,11 +29,13 @@ stream.pd                    racine
  ├ [osc.entree 9000]         netreceive → oscparse → list trim
  ├ [route lecteur] → [lecteur]
  │   ├ route charger … panique, un sous-patch par commande
- │   ├ [pd sequence]         else/midi → [pd decodage] (octets → type canal d1 d2) → voix
+ │   ├ [pd sequence]         else/midi → [pd decodage] (octets → type canal d1 d2) → voix :
+ │   │                       notes, contrôleurs (sauf 91) et pitch bend ; le reste est ignoré
  │   ├ [pd vers.voix]        envoie chaque message à la voix de son canal
  │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; future tranche de console.
 │   │                       À chaque chargement : étiquette = numéro de canal, voix rétablie
- │   ├ [pd synthese]         else/sfont~ FluidR3_GM.sf2 (une seule instance)
+ │   ├ [pd synthese]         deux else/sfont~ (0 et 1), chargées par /lecteur/soundfont ; chaque message
+ │   │                       part vers celle de son canal (table $0.soundfont.par.canal, remplie par /lecteur/voix)
  │   └ [pd silence]          ctl 123 / 120 sur les 16 canaux
  ├ [pd volume]               /sortie/volume, /sortie/dsp et /sortie/compression ; au chargement DSP allumé, volume 0,85
  ├ [sortie $0]               compresseur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
@@ -49,7 +51,8 @@ Entrée, UDP 9000 :
 | Adresse | Arguments | Effet |
 |---|---|---|
 | `/lecteur/charger` | `s` chemin absolu du `.mid` | arrête, remet le synthé à zéro, ouvre |
-| `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom | instrument d'une voix (après `charger`) |
+| `/lecteur/soundfont` | `i` 0 / 1, `s` fichier | charge une soundfont dans l'une des deux `[sfont~]` (cherchée dans `stream-midi/soundfonts` par le `declare`) ; `bank play` les envoie au démarrage |
+| `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom, `i` soundfont 0 / 1 | instrument d'une voix (après `charger`) |
 | `/lecteur/lecture` | `i` 1 / 0 | lance / arrête (notes relâchées) |
 | `/lecteur/pause` | `i` 1 / 0 | pause / reprise |
 | `/lecteur/vitesse` | `i` pourcentage | vitesse de lecture |

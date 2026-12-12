@@ -9,7 +9,7 @@
 /// Pour chaque MIDI : /lecteur/charger, une /lecteur/voix par voix, /lecteur/lecture 1, puis attente
 /// de /lecteur/fin (renvoyé par Pd sur --reply) avant le suivant. --duration arrête chaque morceau au
 /// bout de <s> secondes (essais). Clavier : espace pause, n suivant, q arrêt, 1-9 coupe/rétablit un
-/// canal, + / - vitesse, v / V volume général ; flèches gauche / droite choisissent une voix, haut / bas
+/// canal, + / - vitesse (2 %), * / / (10 %), v / V volume général ; flèches gauche / droite choisissent une voix, haut / bas
 /// règlent son volume (/lecteur/volume, contrôleur 7), < / > changent son son, m la coupe, s enregistre
 /// son et volume de chaque voix dans le descriptif.
 ///
@@ -24,6 +24,94 @@ open System.Net.Sockets
 open System.Text
 open Instrumentation
 open TwitchOsc.Osc
+
+/// Trilles des voix dont le son les rend au pitch bend (trill = "bend" dans le catalogue) : les notes d'un
+/// vrai trille (4 notes ou plus) (entre la méta « trill <note> » et le contrôleur 68 relâché, sur le canal de la voix) deviennent
+/// une note tenue, et les autres hauteurs passent au pitch bend (±2 demi-tons, la plage par défaut).
+/// Rend le chemin d'un fichier temporaire, ou le fichier tel quel s'il n'y a rien à rendre.
+let private rendreTrilles (voix: Voix[]) (chemin: string) =
+    let canaux = voix |> Array.filter (fun v -> v.Rendu.Trille = "bend") |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1) |> Array.ofList) |> Set.ofArray
+    let correction = voix |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1, v.Rendu.TrilleVelocite) |> Array.ofList) |> Map.ofArray
+    if canaux.IsEmpty then chemin
+    else
+    let f = Midi.lire chemin
+    let mutable rendus = 0
+    let bend canal (v: int) = Midi.Canal(0xE0 ||| canal, [| byte (v &&& 0x7F); byte (v >>> 7) |])
+    let pistes =
+        f.Pistes |> List.map (fun p ->
+            let ns, autres = Midi.notes p
+            let debuts =
+                autres |> List.choose (fun h ->
+                    match h.Ev with
+                    | Midi.Meta(0x01, d) when Encoding.ASCII.GetString(d).StartsWith "trill " -> Some(h.Tick, int (Encoding.ASCII.GetString(d).Substring 6))
+                    | _ -> None)
+            let legato =
+                autres |> List.choose (fun h ->
+                    match h.Ev with
+                    | Midi.Canal(s, d) when s &&& 0xF0 = 0xB0 && d.Length = 2 && d[0] = 68uy -> Some(h.Tick, s &&& 0x0F, d[1] >= 64uy)
+                    | _ -> None)
+            let mutable restantes = ns
+            let tenues = ResizeArray<Midi.Note>()
+            let bends = ResizeArray<Midi.Horodate>()
+            for (t0, h) in debuts do
+                match legato |> List.tryFind (fun (t, c, on) -> t = t0 && on && canaux.Contains c) with
+                | Some (_, c, _) ->
+                    // fin : le premier contrôleur 68 qui suit sur ce canal, et ce doit être un relâchement
+                    match legato |> List.tryFind (fun (t, c2, _) -> t > t0 && c2 = c) with
+                    | Some (t1, _, false) ->
+                        let dans = restantes |> List.filter (fun m -> m.Canal = c && m.Debut >= t0 && m.Debut < t1) |> List.sortBy (fun m -> m.Debut)
+                        // le trille commence à sa méta : un extrait (--marker) ramène au tick 0 les métas et
+                        // contrôleurs d'avant son début, qui ne correspondent à aucune note
+                        // un vrai trille (4 notes ou plus) ; un trille court (note supérieure, note écrite, ex. une
+                        // croche piquée trillée) reste en notes : il n'a pas l'écart d'enveloppe à compenser
+                        if dans.Length >= 4 && dans.Head.Debut = t0 then
+                            rendus <- rendus + 1
+                            restantes <- restantes |> List.except dans
+                            let fin = (List.last dans).Fin
+                            // une seule attaque pour tout le trille : la moyenne de ses vélocités, pas celle de l'appui
+                            let vel = dans |> List.averageBy (fun m -> float m.Velocite) |> round |> int
+                            let vel = max 1 (min 127 (vel + (correction.TryFind c |> Option.defaultValue 0)))
+                            tenues.Add { dans.Head with Hauteur = h; Fin = fin; Velocite = vel }
+                            for m in dans do bends.Add { Tick = m.Debut; Ev = bend c (max 0 (min 16383 (8192 + (m.Hauteur - h) * 4096))) }
+                            bends.Add { Tick = fin; Ev = bend c 8192 }
+                    | _ -> ()
+                | None -> ()
+            if tenues.Count = 0 then p
+            else Midi.piste p.Nom (restantes @ List.ofSeq tenues) (autres @ List.ofSeq bends |> List.sortBy (fun h -> h.Tick)))
+    if rendus = 0 then chemin
+    else
+        let tmp = Path.Combine(Path.GetTempPath(), sprintf "bank-render-%s.mid" (Guid.NewGuid().ToString "N"))
+        Midi.ecrire tmp { f with Pistes = pistes }
+        printfn "   %d trill(s) as pitch bend" rendus
+        tmp
+
+/// Résonance des sons pincés ou frappés (ring dans le catalogue) : chaque note de ces voix sonne jusqu'à `ring`
+/// noires après son attaque, ou jusqu'à la même hauteur rejouée sur son canal, au lieu d'être coupée à sa
+/// longueur jouée. Rend le chemin d'un fichier temporaire, ou le fichier tel quel s'il n'y a rien à rendre.
+let private rendreResonance (voix: Voix[]) (chemin: string) =
+    let duree = voix |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1, v.Rendu.Resonance) |> Array.ofList) |> Array.filter (fun (_, r) -> r > 0.0) |> Map.ofArray
+    if duree.IsEmpty then chemin else
+    let f = Midi.lire chemin
+    let mutable rendues = 0
+    let pistes =
+        f.Pistes |> List.map (fun p ->
+            let ns, autres = Midi.notes p
+            if not (ns |> List.exists (fun n -> duree.ContainsKey n.Canal)) then p else
+            let ns2 =
+                ns |> List.map (fun n ->
+                    match duree.TryFind n.Canal with
+                    | None -> n
+                    | Some r ->
+                        let rejouee = ns |> List.filter (fun m -> m.Canal = n.Canal && m.Hauteur = n.Hauteur && m.Debut > n.Debut) |> List.tryHead
+                        let fin = min (n.Debut + int (r * float f.Division)) (match rejouee with Some m -> m.Debut - 1 | None -> Int32.MaxValue)
+                        if fin > n.Fin then rendues <- rendues + 1; { n with Fin = fin } else n)
+            Midi.piste p.Nom ns2 autres)
+    if rendues = 0 then chemin
+    else
+        let tmp = Path.Combine(Path.GetTempPath(), sprintf "bank-render-%s.mid" (Guid.NewGuid().ToString "N"))
+        Midi.ecrire tmp { f with Pistes = pistes }
+        printfn "   %d note(s) left ringing" rendues
+        tmp
 
 /// Joue les mouvements `partitions` (leurs <mouvement>.mid) de la banque `racine`. Options : --host,
 /// --port, --reply, --duration, --speed, --volume, --threshold, --ratio, --marker, --view-port (avec valeur),
@@ -86,10 +174,18 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     let vue = not (opts.ContainsKey "--no-view") && View.demarrer true (int (opt "--view-port" "9180"))
     let interactif = not Console.IsInputRedirected
     let aideTouches () =
-        printfn "space pause · n next · q quit · + / - speed · v / V main volume · c / C threshold · r / R ratio"
+        printfn "space pause · n next · q quit · + / - speed 2 %% · * / / speed 10 %% · v / V main volume · c / C threshold · r / R ratio"
         printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · s save in the description · h these keys"
 
     let catalogue = lireCatalogue racine
+    // soundfonts du catalogue, chargées une fois dans Pd : [lecteur] a deux else/sfont~, numérotées 0 et 1
+    let soundfonts = catalogue |> Map.toList |> List.map (fun (_, r) -> r.Soundfont) |> List.distinct
+    if soundfonts.Length > 2 then
+        eprintfn "instrumentation.toml uses %d soundfonts (%s): stream.pd plays at most 2" soundfonts.Length (String.concat ", " soundfonts)
+        exit 1
+    soundfonts |> List.iteri (fun i f -> pd.Send("/lecteur/soundfont", [ I i; S f ]))
+    printfn "soundfonts: %s" (soundfonts |> List.mapi (sprintf "%d %s") |> String.concat " · ")
+    let indiceSoundfont (r: RenduSfont) = List.findIndex ((=) r.Soundfont) soundfonts
     let sons = catalogue |> Map.toList |> List.map fst   // ordre alphabétique, pour < / >
 
     /// Joue un MIDI ; rend false si l'utilisateur a demandé l'arrêt.
@@ -101,10 +197,10 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         let coupes = Collections.Generic.HashSet<int>()
         let ligne i =
             let v = voix[i]
-            printfn " %s channel %2d  %-38s %-18s GM %3d %-22s volume %3d%s" (if i = choisie then "›" else " ")
-                v.Canal v.Nom v.Son v.Rendu.Programme (nomGM v.Rendu) v.Volume (if coupes.Contains v.Canal then "  muted" else "")
+            printfn " %s channel %2d  %-38s %-18s %d GM %3d %-22s volume %3d%s" (if i = choisie then "›" else " ")
+                v.Canal v.Nom v.Son (indiceSoundfont v.Rendu) v.Rendu.Programme (nomGM v.Rendu) v.Volume (if coupes.Contains v.Canal then "  muted" else "")
         // une voix et son jumeau (notes répétées alternées, phrase.fsx) reçoivent les mêmes réglages
-        let envoyerSon (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom ])  // Pd : programme compté à partir de 0
+        let envoyerSon (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])  // Pd : programme compté à partir de 0
         let envoyerVolume (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/volume", [ I c; I v.Volume ])
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker : Pd joue un extrait temporaire, du repère demandé au suivant
@@ -126,6 +222,8 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 View.preparer (Banque.Lieux.script "score.fsx")
                     [ Banque.Lieux.script "events.ly"; Banque.Lieux.script "lyscan.fsx"; Banque.Lieux.script "lilypond.sb" ] partition
             View.afficher (Path.GetFileName dossier) (Path.GetFileNameWithoutExtension partition) dossier pages
+        // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
+        let fichier = rendreTrilles voix fichier |> rendreResonance voix
         pd.Send("/lecteur/charger", [ S fichier ])
         for i in 0 .. voix.Length - 1 do
             ligne i
@@ -270,8 +368,9 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 | 'q' ->
                     pd.Send("/lecteur/lecture", [ I 0 ])
                     resultat <- Some false
-                | '+' | '-' as t ->
-                    vitesse <- max 10 (vitesse + (if t = '+' then 10 else -10))
+                | '+' | '-' | '*' | '/' as t ->
+                    // + / - : pas fin (chercher le tempo), * / / : pas de 10
+                    vitesse <- max 10 (vitesse + (match t with '+' -> 2 | '-' -> -2 | '*' -> 10 | _ -> -10))
                     pd.Send("/lecteur/vitesse", [ I vitesse ])
                     modifie <- true
                     printfn "   speed %d %%" vitesse

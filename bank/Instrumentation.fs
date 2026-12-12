@@ -10,7 +10,15 @@ open Tomlyn.Model
 
 /// Rendu soundfont d'un son : banque (à partir de 0, comme dans la soundfont) et programme General MIDI
 /// numéroté de 1 à 128, comme dans les tables GM (41 = Violin). Pd reçoit le programme moins 1.
-type RenduSfont = { Banque: int; Programme: int }
+/// Trille : comment ce son rend un trille marqué legato par ornaments.fsx — "notes" (tel quel), "bend"
+/// (une note tenue, les autres hauteurs au pitch bend : un seul coup d'archet), "legato" (instrument qui
+/// enchaîne lui-même, contrôleur 68). TrilleVelocite : ajoutée à la note tenue d'un trille au pitch bend — un
+/// échantillon tenu s'épanouit, les notes rapides qui l'entourent n'en jouent que l'attaque : sans elle, le trille
+/// sonne plus près et plus fort que la phrase (valeur propre à chaque soundfont). Soundfont : le fichier qui
+/// rend ce son (`font` du son, sinon `soundfont` en tête du catalogue), cherché par Pd dans stream-midi/soundfonts.
+/// Resonance : en noires, durée pendant laquelle une note d'un son pincé ou frappé continue de sonner après
+/// son relâchement écrit (`ring` ; 0 = relâchée telle quelle) — jusqu'à la même hauteur rejouée au plus.
+type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float }
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -59,12 +67,25 @@ let private table (t: TomlTable) (cle: string) =
 
 /// Catalogue instrumentation.toml : nom du son → rendu soundfont.
 let lireCatalogue (racineBanque: string) =
-    let sons = table (Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml")))) "sounds"
+    let modele = Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml")))
+    let parDefaut =
+        match modele.TryGetValue "soundfont" with
+        | true, (:? string as s) -> s
+        | _ -> failwith "instrumentation.toml: soundfont missing (the default soundfont file)"
+    let sons = table modele "sounds"
     [ for KeyValue(nom, v) in sons do
         let sfont = table (v :?> TomlTable) "sfont"
         let programme = int (sfont["program"] :?> int64)
         if programme < 1 || programme > 128 then failwithf "instrumentation.toml: %s: program %d, expected 1-128 (General MIDI numbering)" nom programme
-        nom, { Banque = int (sfont["bank"] :?> int64); Programme = programme } ]
+        let trille =
+            match sfont.TryGetValue "trill" with
+            | true, (:? string as s) when List.contains s [ "notes"; "bend"; "legato" ] -> s
+            | true, x -> failwithf "instrumentation.toml: %s: trill %O, expected notes, bend or legato" nom x
+            | _ -> "notes"
+        let trilleVel = match sfont.TryGetValue "trill_velocity" with | true, (:? int64 as n) -> int n | _ -> 0
+        let fichier = match sfont.TryGetValue "font" with | true, (:? string as s) -> s | _ -> parDefaut
+        let resonance = match sfont.TryGetValue "ring" with | true, (:? int64 as n) -> float n | true, (:? float as x) -> x | _ -> 0.0
+        nom, { Soundfont = fichier; Banque = int (sfont["bank"] :?> int64); Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance } ]
     |> Map.ofList
 
 let private be32 (b: byte[]) i = (int b[i] <<< 24) ||| (int b[i + 1] <<< 16) ||| (int b[i + 2] <<< 8) ||| int b[i + 3]

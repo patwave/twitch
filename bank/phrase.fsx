@@ -97,6 +97,7 @@ let traiter (p: Midi.Piste) =
     else
     let portee = Midi.portee p
     let staccatos = ticksDe portee "script" "staccato"
+    let trilles = ticksDe portee "script" "trill"
     let lz = liaisons portee
     let debutsLiaison = lz |> List.map fst |> Set.ofList
     let finsLiaison = lz |> List.map snd |> Set.ofList
@@ -110,6 +111,8 @@ let traiter (p: Midi.Piste) =
     let precedente t = attaques |> Array.tryFindBack (fun a -> a < t)
     let noteA t = arr |> Array.filter (fun n -> n.Debut = t) |> Array.maxBy (fun n -> n.Hauteur)   // voix haute
     let duree t = (noteA t).Fin - t
+    // liaison de deux notes (aucune attaque entre elles) : la seconde, « en l'air », est nettement plus légère
+    let finsDePaire = lz |> List.filter (fun (a, b) -> suivante a = Some b) |> List.map snd |> Set.ofList
 
     // 1. hiérarchie de la mesure
     let metrique t =
@@ -149,6 +152,28 @@ let traiter (p: Midi.Piste) =
             | Some t0 when (noteA t0).Hauteur = n.Hauteur && rapide t0 && not (surTemps t) -> remonter (k + 1) t0
             | _ -> k
         if rapide t then remonter 0 t else 0
+    // série entière de notes répétées rapides (même hauteur, par-delà les temps) : rang et longueur, pour
+    // `repeated_swell` (la forme court sur toute la série au lieu de recommencer à chaque temps)
+    let serie =
+        let d = Collections.Generic.Dictionary<int, int * int>()
+        let mutable courant = ResizeArray<int>()
+        let clore () =
+            if courant.Count >= 3 then courant |> Seq.iteri (fun i t -> d[t] <- (i, courant.Count))
+            courant <- ResizeArray<int>()
+        for t in attaques do
+            if courant.Count > 0 && (noteA t).Hauteur = (noteA courant[courant.Count - 1]).Hauteur && rapide t && rapide courant[courant.Count - 1] then courant.Add t
+            else
+                clore ()
+                if rapide t then courant.Add t
+        clore ()
+        d
+    // 4b. figuration (notes plus courtes qu'un temps) : la nuance suit la ligne (« high loud » du KTH) —
+    //     écart de hauteur à la moyenne des notes du même temps, en vélocité par demi-ton, borné
+    let figuration t = duree t < tickTemps t
+    let cleTemps t = let (m, temps, _, _) = Midi.position div sigs t in m, floor temps
+    let moyenneTemps =
+        attaques |> Array.filter figuration |> Array.groupBy cleTemps
+        |> Array.map (fun (k, ts) -> k, ts |> Array.averageBy (fun t -> float (noteA t).Hauteur)) |> Map.ofArray
 
     // 4. ponctuation et sauts (règles du KTH, simplifiées), sur la voix haute
     //    – saut : une note suivie d'un grand intervalle est détachée (pas une note rapide : en passage
@@ -193,12 +218,26 @@ let traiter (p: Midi.Piste) =
             // vélocité : nuance + mesure + appui + répétition + variation lente bornée
             let mutable v = float n.Velocite + metrique t
             if appui.Contains t then v <- v + nombre ap "velocity"
-            elif longue t then v <- v + nombre ap "long_note_velocity"
+            // une note trillée est un ornement : pas d'appui de note longue en plus (le trille porte le sien)
+            elif longue t && not (trilles.Contains t) then v <- v + nombre ap "long_note_velocity"
             if resolution.Contains t then v <- v + nombre ap "resolution_velocity"
             if debutsLiaison.Contains t then v <- v + r "slur_start"
-            let k = rangRepetee t
-            if k > 0 then
-                v <- v - r "repeated_decay" * float (min k 3) + (if k % 2 = 1 then -1.0 else 1.0) * r "repeated_bowing"
+            if finsDePaire.Contains t then v <- v + r "slur_pair_end"
+            let gonfle = r "repeated_swell"
+            match serie.TryGetValue t with
+            | true, (i, l) when gonfle > 0.0 ->
+                // tiré / poussé tout au long de la série, et une montée vers sa fin (la note qui change) ;
+                // les accents de mesure à moitié : sinon chaque temps répète la même forme
+                v <- v - 0.5 * metrique t + gonfle * (float i / float (l - 1) - 0.5) + (if i % 2 = 1 then -1.0 else 1.0) * r "repeated_bowing"
+            | _ ->
+                let k = rangRepetee t
+                if k > 0 then
+                    v <- v - r "repeated_decay" * float (min k 3) + (if k % 2 = 1 then -1.0 else 1.0) * r "repeated_bowing"
+            let contour = r "fast_contour"
+            if contour > 0.0 && figuration t && not (serie.ContainsKey t) then
+                match moyenneTemps.TryFind (cleTemps t) with
+                | Some moy -> v <- v + max -6.0 (min 6.0 (contour * (float n.Hauteur - moy)))
+                | None -> ()
             // la variation ne dépasse pas la moitié du plus petit écart voulu : elle n'inverse rien
             let borne = min amplVel (abs (r "offbeat") / 2.0)
             v <- v + borne * varVel (enTemps / periode)
@@ -232,22 +271,26 @@ let traiter (p: Midi.Piste) =
             let decalage = int (round (ms * ticksParMs))
             let debut = max 0 (t + decalage)
             { n with Debut = debut; Fin = max (debut + 1) (fin + decalage); Velocite = int (round (max 1.0 (min 127.0 v))) })
-    // alternance : une note répétée sur deux (même hauteur, attaquée moins d'une croche après la fin de la
-    // précédente) part sur le canal jumeau, comme tiré / poussé. Le synthé ne relance plus le même échantillon
+    // alternance : une note répétée sur deux (même hauteur que la note qui la précède immédiatement dans la
+    // voix haute, attaquée moins d'une croche après sa fin) part sur le canal jumeau, comme tiré / poussé. Le synthé ne relance plus le même échantillon
     // sur le même canal : la fin de l'une chevauche le début de l'autre.
     let ecartMax = div / 2
     let mutable alternees = 0
     let ns2 =
-        match jumeauDe.TryFind arr[0].Canal |> Option.flatten with
+        match (if r "repeated_twin" > 0.0 then jumeauDe.TryFind arr[0].Canal |> Option.flatten else None) with
         | None -> ns2
         | Some jumeau ->
-            ns2 |> Array.groupBy (fun n -> n.Hauteur)
-            |> Array.collect (fun (_, g) ->
-                let g = g |> Array.sortBy (fun n -> n.Debut)
-                let mutable rang = 0
-                g |> Array.mapi (fun i n ->
-                    rang <- (if i > 0 && n.Debut - g[i - 1].Fin <= ecartMax then rang + 1 else 0)
-                    if rang % 2 = 1 then alternees <- alternees + 1; { n with Canal = jumeau } else n))
+            // une suite de notes répétées : chaque attaque de la voix haute (instants d'origine, arr) dont la
+            // note est celle de l'attaque précédente ; un arpège (do sol do mib) n'en est pas une
+            let haute = attaques |> Array.map noteA
+            let rang = Array.zeroCreate haute.Length
+            for i in 1 .. haute.Length - 1 do
+                if haute[i].Hauteur = haute[i - 1].Hauteur && haute[i].Debut - haute[i - 1].Fin <= ecartMax then
+                    rang[i] <- rang[i - 1] + 1
+            let rangDe = Array.zip attaques rang |> Map.ofArray
+            Array.zip arr ns2 |> Array.map (fun (o, n) ->
+                let k = rangDe.TryFind o.Debut |> Option.defaultValue 0
+                if k % 2 = 1 && n.Hauteur = (noteA o.Debut).Hauteur then alternees <- alternees + 1; { n with Canal = jumeau } else n)
     // les contrôleurs et programmes de la piste valent aussi pour son jumeau
     let autres =
         if alternees = 0 then autres

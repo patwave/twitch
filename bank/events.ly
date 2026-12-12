@@ -7,7 +7,7 @@
 % moment en rondes depuis le début (0.25 = une noire) ; une note d'ornement porte en plus la durée
 % de grâce, négative (0.5-0.0625).
 % Types : note <hauteur MIDI> <durée en rondes>, script <articulation> (trill, fermata, mordent,
-% staccato…), text <texte> (Piano, Solo, Adagio…), dynamic <p|f…>, slur <-1 début|1 fin>,
+% staccato…), text <texte> (Piano, Solo, Adagio…), dynamic <p|f…>, slur <-1 début|1 fin> (liaison ou liaison de phrasé),
 % tie, breathe (signe de respiration \breathe), cresc/decresc <-1|1>, mark <texte du \mark>, time <num>/<den>, tempo <unité> <battements>,
 % bar <barre spéciale> (||, |., :|. : les barres simples ne sont pas écrites), partial <durée de la levée
 % en rondes> (au moment 0, s'il y a une levée : la mesure 1 commence après elle, comme la gravure la numérote).
@@ -63,6 +63,9 @@
      ((absolute-dynamic-event p ev)
       (evenements-ecrire ctx "dynamic" (ly:event-property ev 'text)))
      ((slur-event p ev)
+      (evenements-ecrire ctx "slur" (ly:event-property ev 'span-direction)))
+     ;; liaison de phrasé \( \) : écrite comme une liaison (l'Hiver I en note ses paires de croches)
+     ((phrasing-slur-event p ev)
       (evenements-ecrire ctx "slur" (ly:event-property ev 'span-direction)))
      ((tie-event p ev)
       (evenements-ecrire ctx "tie"))

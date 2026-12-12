@@ -74,11 +74,11 @@ dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour éc
 |---|---|---|
 | `tempo.fsx` | indications (Adagio, Presto…, Tempo primo) → carte de tempo, selon la battue de la mesure ; levée (`\partial`, exportée par `events.ly`) : mesure 0, posée dans la version jouée (méta `pickup`) pour que tous les outils numérotent comme la partition ; points d'orgue (sur une note ou un silence) ; silence aux doubles barres où la mesure change et aux `\breathe` (qui remplacent celui d'une double barre dans la même mesure) ; retour sans indication à une mesure déjà jouée : son tempo | `[terms]`, `[beat]`, `[fermata]`, `[double_bar]` ; `[[tempo]]` du descriptif pour corriger (`bpm`, ou `marking` pour une indication que la partition a oubliée, `breath = true` pour y déplacer la respiration de la double barre), `[beat]` du descriptif pour changer la battue d'une mesure |
 | `dynamics.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; Solo / Tutti | `[nuances]`, `[solo-tutti]` |
-| `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées, ponctuation et sauts (règles du KTH : micro-respiration en fin de groupe, note détachée avant un grand intervalle), longueurs, notes répétées alternées sur un canal jumeau (11 à 16, comme tiré / poussé ; `bank play` lui donne le son, le volume et la coupure de sa voix), variation lente bornée | `[phrase]`, `[appui]` |
-| `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour) et mordants, en temps réel | `[ornements.*]` |
+| `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées (forme sur toute la série : tiré / poussé, montée vers la note qui change), liaison de deux notes (la seconde plus légère), figuration qui suit la ligne (« high loud » du KTH), ponctuation et sauts (règles du KTH : micro-respiration en fin de groupe, note détachée avant un grand intervalle), longueurs, notes répétées alternées sur un canal jumeau (11 à 16, comme tiré / poussé ; `bank play` lui donne le son, le volume et la coupure de sa voix), variation lente bornée | `[phrase]`, `[appui]` |
+| `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour, sauf devant un silence : le trille finit sur la note écrite) et mordants, en temps réel ; chaque trille est marqué legato (contrôleur 68 et méta `trill <note>`) pour que `bank play` le rende selon le son | `[ornements.*]` |
 
 Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendant `build.fsx`
-(`events.ly`, qui ne change pas le MIDI). Bibliothèques : `Midi.fs` (lecture/écriture, aussi compilée dans `bank`),
+(`events.ly`, qui ne change pas le MIDI ; une liaison de phrasé `\( \)` y compte comme une liaison). Bibliothèques : `Midi.fs` (lecture/écriture, aussi compilée dans `bank`),
 `Interpretation.fsx` (table, événements). Les sources Mutopia (fac-similés baroques) portent peu
 d'articulation : quelques liaisons, des trilles, presque aucun staccato. Le reste du phrasé repose sur
 l'harmonie et la mesure.
@@ -101,7 +101,7 @@ bpm = 50
 ```
 
 Pour tout le mouvement, en proportion : `tempo_scale = 0.92` (en tête du descriptif) multiplie les tempos tirés
-des indications ; les `[[tempo]]` restent tels qu'écrits. Pendant `bank play`, `+` / `-` règlent la vitesse et
+des indications ; les `[[tempo]]` restent tels qu'écrits. Pendant `bank play`, `+` / `-` règlent la vitesse (2 %, `*` / `/` : 10 %) et
 `s` la reporte dans `tempo_scale`, puis `bank run` régénère la version jouée.
 
 ## Écouter
@@ -119,7 +119,19 @@ La lecture est compilée dans la commande `bank` (`cli/src/Play.fs`, avec `Midi.
 réinstaller : `dotnet fsi bank/cli/installer.fsx`.
 
 Chaque voix d'un descriptif choisit un `sound` ; `instrumentation.toml`, à la racine de la banque, dit
-comment le rendre (pour l'instant : banque et programme de la soundfont). Voir `pd/README.md`.
+comment le rendre. Voir `pd/README.md`.
+
+- `soundfont` (en tête) : la soundfont par défaut ; `font` dans un son pour en prendre une autre. Pd en joue deux
+  à la fois, chargées par `bank play` au démarrage (GeneralUser GS par défaut, FluidR3 pour le violon solo).
+- `bank`, `program` : banque et programme General MIDI (1 à 128).
+- `trill` : `notes` (défaut), `bend` (une note tenue, les autres hauteurs au pitch bend : un seul coup d'archet,
+  pour les cordes frottées ; les trilles courts restent en notes) ou `legato` (instrument qui enchaîne lui-même).
+- `trill_velocity` : ajoutée à la note tenue d'un trille au pitch bend, qui sonnerait sinon plus près que les
+  notes rapides voisines (valeur propre à la soundfont : −40 GeneralUser, −25 FluidR3, mesurées).
+- `ring` : en noires, une note pincée ou frappée sonne jusque-là au lieu d'être coupée (pizzicato : 2).
+
+Ces rendus se font au moment de jouer, dans un fichier temporaire : le MIDI de la banque ne change pas, et
+changer le catalogue ne demande pas de `bank run`.
 
 Régler à l'oreille pendant `bank play` : flèches gauche / droite pour choisir une voix, haut / bas pour son
 volume (0 à 127, contrôleur 7 ; 100 par défaut, le niveau de la soundfont), `<` / `>` pour passer d'un son du

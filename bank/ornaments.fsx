@@ -5,7 +5,9 @@
 // À passer en dernier (après tempo, nuances, phrasé) : la vitesse d'un trille se compte en temps réel
 // (notes par seconde, carte de tempo du fichier), et ses notes partent de la vélocité de la note
 // ornée. Trille baroque : départ appuyé sur la note supérieure de la gamme, accélération, puis
-// terminaison par la note inférieure et la note écrite. Pas de grille fixe : pas de mitraillette.
+// terminaison par la note inférieure et la note écrite (sauf avant un silence : fin sur la note écrite).
+// Pas de grille fixe : pas de mitraillette. Un trille est marqué legato (contrôleur 68 et méta « trill
+// <note> ») : bank play le rend selon le son de la voix (pitch bend, legato ou notes).
 // Réglages : [ornements.trille] et [ornements.mordant] dans interpretation.toml.
 #load "Interpretation.fsx"
 open System
@@ -58,8 +60,10 @@ let decroissance = nombre tr "velocity_decay"
 let appuiMs = nombre tr "lean_ms"
 let tour = (tr["ending"] :?> string) = "turn"
 
-/// Notes d'un trille sur la note n : (début, fin, hauteur, vélocité).
-let trille (n: Midi.Note) =
+/// Notes d'un trille sur la note n : (début, fin, hauteur, vélocité). Suivi d'un silence, le trille finit
+/// sur la note écrite sans terminaison (le tour sert à enchaîner sur la note suivante).
+let trille (n: Midi.Note) (avantSilence: bool) =
+    let tour = tour && not avantSilence
     let haut = voisin n.Hauteur n.Debut 1
     let bas = voisin n.Hauteur n.Debut -1
     let s0, s1 = sec n.Debut, sec n.Fin
@@ -81,6 +85,7 @@ let trille (n: Midi.Note) =
             let x = min 1.0 ((s - s0) / (duree * acceleration))
             s <- s + 1.0 / (vDebut + (vFin - vDebut) * x)
         // terminaison : finir sur la note écrite, par la note inférieure si tour
+        if not tour && notes.Count > 2 && snd notes[notes.Count - 1] <> n.Hauteur then notes.RemoveAt(notes.Count - 1)
         if tour then
             // le tour part de la note supérieure, au rythme du trille : si la dernière note est la
             // note écrite, le tour prend sa place ; sinon il suit la dernière supérieure. La note
@@ -126,11 +131,28 @@ let pistes =
                     ns |> List.filter (fun n -> abs (n.Debut - t) <= tolerance)
                     |> function [] -> None | l -> Some(List.maxBy (fun (n: Midi.Note) -> n.Hauteur) l, typ))
             let remplacees = cibles |> List.map fst |> Set.ofList
-            let nouvelles =
-                cibles |> List.collect (fun (n, typ) ->
-                    (if typ = "trill" then trille n else mordant n)
+            // silence après la note : la note suivante de la piste attaque plus d'une croche après sa fin
+            let avantSilence (n: Midi.Note) =
+                match ns |> List.filter (fun m -> m.Debut > n.Debut) |> List.sortBy (fun m -> m.Debut) with
+                | m :: _ -> m.Debut - n.Fin > div / 2
+                | [] -> true
+            let ornees =
+                cibles |> List.map (fun (n, typ) ->
+                    n, typ,
+                    (if typ = "trill" then trille n (avantSilence n) else mordant n)
                     |> List.map (fun (d, fi, h, v) -> { n with Debut = d; Fin = fi; Hauteur = h; Velocite = max 1 (min 127 v) }))
+            let nouvelles = ornees |> List.collect (fun (_, _, l) -> l)
+            // un trille est un legato : contrôleur 68 (legato footswitch, GM2) pendant ses notes, et une méta
+            // « trill <note écrite> » pour que bank play le rende selon le son (pitch bend, legato, notes)
+            let marques =
+                ornees |> List.collect (fun (n, typ, l) ->
+                    if typ <> "trill" || l.IsEmpty then []
+                    else
+                        let d, fi = (List.head l).Debut, (List.last l).Fin
+                        [ { Midi.Tick = d; Midi.Ev = Midi.Meta(0x01, Text.Encoding.ASCII.GetBytes(sprintf "trill %d" n.Hauteur)) }
+                          { Midi.Tick = d; Midi.Ev = Midi.Canal(0xB0 ||| n.Canal, [| 68uy; 127uy |]) }
+                          { Midi.Tick = fi; Midi.Ev = Midi.Canal(0xB0 ||| n.Canal, [| 68uy; 0uy |]) } ])
             let nbT = cibles |> List.filter (fun (_, t) -> t = "trill") |> List.length
             printfn "  %-10s %3d trills, %3d mordents" portee nbT (cibles.Length - nbT)
-            Midi.piste p.Nom ((ns |> List.filter (fun n -> not (remplacees.Contains n))) @ nouvelles) autres)
+            Midi.piste p.Nom ((ns |> List.filter (fun n -> not (remplacees.Contains n))) @ nouvelles) (autres @ marques |> List.sortBy (fun h -> h.Tick)))
 Midi.ecrire sortie { f with Pistes = pistes }

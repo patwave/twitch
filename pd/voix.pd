@@ -1,5 +1,5 @@
 #N canvas 0 50 600 270 12;
-#X text 10 5 voix <lecteur> <canal> : une voix MIDI — Pd 0.55-1 — v2;
+#X text 10 5 voix <lecteur> <canal> : une voix MIDI — Pd 0.55-1 — v3;
 #X obj 10 30 r \$1.voix.\$2;
 #X obj 10 55 route note;
 #N canvas 0 33 260 220 note 0;
@@ -91,6 +91,20 @@
 #X connect 1 0 6 0;
 #X connect 6 0 7 0;
 #X restore 10 180 pd raz;
+#X obj 380 155 route bend;
+#N canvas 0 33 260 190 bend 0;
+#X obj 10 10 inlet;
+#X obj 10 35 expr $f1 + $f2 * 128;
+#X obj 10 60 list append \$2;
+#X obj 10 85 list prepend bend;
+#X obj 10 110 list trim;
+#X obj 10 135 s \$1.vers.synthe;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;
+#X restore 380 180 pd bend;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;
 #X connect 2 1 4 0;
@@ -99,4 +113,6 @@
 #X connect 6 0 7 0;
 #X connect 6 1 8 0;
 #X connect 8 0 9 0;
+#X connect 8 1 12 0;
+#X connect 12 0 13 0;
 #X coords 0 -1 1 1 140 22 2 430 10;
