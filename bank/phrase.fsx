@@ -31,6 +31,10 @@ let f = Midi.lire entree
 let div = f.Division
 let sigs = Midi.signatures f
 let carte = Midi.carteTempo f
+/// Durée en millisecondes de `ticks` à partir de l'instant t, au tempo qui y règne.
+let ms t ticks =
+    let us = carte |> List.filter (fun (t0, _) -> t0 <= t) |> List.last |> snd
+    float ticks * float us / float div / 1000.0
 let evs = lireEvenements evenementsChemin |> List.filter (fun e -> not e.Grace)
 
 // ── Données de la partition par portée ──────────────────────────────────────────────────────────
@@ -136,7 +140,8 @@ let traiter (p: Midi.Piste) =
     let longue t = match suivante t with Some t2 -> duree t >= 2 * duree t2 && surTemps t | None -> false
 
     // 3. notes répétées rapides : rang dans le groupe de même hauteur, au sein du temps
-    let rapide t = duree t <= tickTemps t / 2
+    // rapide : d'après la durée réelle, pas la valeur écrite (en Adagio, une double croche n'est pas rapide)
+    let rapide t = ms t (duree t) <= r "fast_note_ms"
     let rangRepetee t =
         let n = noteA t
         let rec remonter k t =
@@ -218,9 +223,10 @@ let traiter (p: Midi.Piste) =
             let us = carte |> List.filter (fun (t0, _) -> t0 <= t) |> List.last |> snd
             let ticksParMs = float div / (float us / 1000.0)
             let mutable fin = t + max (div / 32) (int (float valeur * facteur))
-            // fin de groupe : micro-respiration en millisecondes, jamais plus de la moitié de la note
+            // fin de groupe : micro-respiration, une part du temps (au moins punctuation_ms), jamais plus de la moitié de la note
             if ponctuation.Contains t then
-                fin <- min fin (t + max (valeur / 2) (valeur - int (r "punctuation_ms" * ticksParMs)))
+                let pauseMs = max (r "punctuation_ms") (r "punctuation_beat" * ms t (tickTemps t))
+                fin <- min fin (t + max (valeur / 2) (valeur - int (pauseMs * ticksParMs)))
             // attaque : décalage lent en millisecondes, converti au tempo local ; moitié sur un temps
             let ms = amplMs * varAtt (enTemps / periode) * (if surTemps t then 0.5 else 1.0)
             let decalage = int (round (ms * ticksParMs))
