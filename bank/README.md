@@ -74,7 +74,7 @@ dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour éc
 |---|---|---|
 | `tempo.fsx` | indications (Adagio, Presto…, Tempo primo) → carte de tempo, selon la battue de la mesure ; levée (`\partial`, exportée par `events.ly`) : mesure 0, posée dans la version jouée (méta `pickup`) pour que tous les outils numérotent comme la partition ; points d'orgue (sur une note ou un silence) ; silence aux doubles barres où la mesure change et aux `\breathe` (qui remplacent celui d'une double barre dans la même mesure) ; retour sans indication à une mesure déjà jouée : son tempo | `[terms]`, `[beat]`, `[fermata]`, `[double_bar]` ; `[[tempo]]` du descriptif pour corriger (`bpm`, ou `marking` pour une indication que la partition a oubliée, `breath = true` pour y déplacer la respiration de la double barre), `[beat]` du descriptif pour changer la battue d'une mesure |
 | `dynamics.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; Solo / Tutti | `[nuances]`, `[solo-tutti]` |
-| `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées, longueurs, variation lente bornée | `[phrase]`, `[appui]` |
+| `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées, ponctuation et sauts (règles du KTH : micro-respiration en fin de groupe, note détachée avant un grand intervalle), longueurs, notes répétées alternées sur un canal jumeau (11 à 16, comme tiré / poussé ; `bank play` lui donne le son, le volume et la coupure de sa voix), variation lente bornée | `[phrase]`, `[appui]` |
 | `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour) et mordants, en temps réel | `[ornements.*]` |
 
 Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendant `build.fsx`
@@ -83,6 +83,9 @@ Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendan
 d'articulation : quelques liaisons, des trilles, presque aucun staccato. Le reste du phrasé repose sur
 l'harmonie et la mesure.
 
+`simile.fsx <mouvement.mid>` cherche les liaisons que l'édition marque une fois et oublie ensuite : même
+figure (rythme, place dans la mesure, contour des intervalles) dans la même section, sur la même portée ou
+doublée au même instant. Rapport seul : les liaisons retenues s'écrivent à la main dans `score.patch`.
 
 Le tempo n'est écrit nulle part à la main : `tempo.fsx` le calcule (indication de la partition → plage de
 `[terms]` dans `interpretation.toml`, milieu de la plage) et l'écrit dans la version jouée. `bank tempo <mouvement>`

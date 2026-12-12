@@ -103,8 +103,9 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             let v = voix[i]
             printfn " %s channel %2d  %-38s %-18s GM %3d %-22s volume %3d%s" (if i = choisie then "›" else " ")
                 v.Canal v.Nom v.Son v.Rendu.Programme (nomGM v.Rendu) v.Volume (if coupes.Contains v.Canal then "  muted" else "")
-        let envoyerSon (v: Voix) = pd.Send("/lecteur/voix", [ I v.Canal; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom ])  // Pd : programme compté à partir de 0
-        let envoyerVolume (v: Voix) = pd.Send("/lecteur/volume", [ I v.Canal; I v.Volume ])
+        // une voix et son jumeau (notes répétées alternées, phrase.fsx) reçoivent les mêmes réglages
+        let envoyerSon (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom ])  // Pd : programme compté à partir de 0
+        let envoyerVolume (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/volume", [ I c; I v.Volume ])
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker : Pd joue un extrait temporaire, du repère demandé au suivant
         let fichier, departTick =
@@ -130,7 +131,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             ligne i
             envoyerSon voix[i]
             envoyerVolume voix[i]
-            pd.Send("/lecteur/coupe", [ I voix[i].Canal; I 0 ])
+            for c in canauxDe voix[i] do pd.Send("/lecteur/coupe", [ I c; I 0 ])
         pd.Send("/lecteur/vitesse", [ I (int (opt "--speed" "100")) ])
         finRecue.Reset() |> ignore
         pd.Send("/lecteur/lecture", [ I 1 ])
@@ -178,7 +179,8 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         let mutable resultat = None
         let couper canal =
             let coupe = coupes.Add canal || (coupes.Remove canal |> ignore; false)
-            pd.Send("/lecteur/coupe", [ I canal; I (if coupe then 1 else 0) ])
+            let jumeaux = voix |> Array.tryFind (fun v -> v.Canal = canal) |> Option.bind (fun v -> v.Jumeau) |> Option.toList
+            for c in canal :: jumeaux do pd.Send("/lecteur/coupe", [ I c; I (if coupe then 1 else 0) ])
             match voix |> Array.tryFindIndex (fun v -> v.Canal = canal) with
             | Some i -> ligne i
             | None -> printfn "   channel %d %s" canal (if coupe then "muted" else "unmuted")

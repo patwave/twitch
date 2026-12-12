@@ -7,8 +7,11 @@
 //   2. notes d'appui (dissonance sur un temps résolue par degré conjoint, note longue, début de
 //      liaison) appuyées et tenues, résolutions plus douces ;
 //   3. notes répétées rapides groupées par temps, avec l'alternance des coups d'archet ;
-//   4. longueurs : détaché, notes rapides, legato sous liaison, fin de liaison, staccato ;
-//   5. une variation lente et continue (vélocité, attaque), reproductible, bornée.
+//   4. ponctuation et sauts (règles du KTH) : micro-respiration en fin de groupe, note détachée avant un
+//      grand intervalle ;
+//   5. longueurs : détaché, notes rapides, legato sous liaison, fin de liaison, staccato ;
+//   6. notes répétées alternées entre le canal de la piste et un canal jumeau (tiré / poussé) ;
+//   7. une variation lente et continue (vélocité, attaque), reproductible, bornée.
 // Réglages : [phrase] et [appui] dans interpretation.toml.
 #load "Interpretation.fsx"
 open System
@@ -78,6 +81,12 @@ let relacher (n: Midi.Note) =
     | Some w -> { n with Fin = max (n.Debut + 1) (w - div / 64) }
     | None -> n
 
+// Canal jumeau de chaque canal : un canal libre (11 à 16 d'abord, jamais 10, les percussions en GM).
+let canauxUtilises = f.Pistes |> List.collect (fun p -> fst (Midi.notes p) |> List.map (fun n -> n.Canal)) |> List.distinct |> List.sort
+let jumeauDe =
+    let libres = [ 10 .. 15 ] @ [ 0 .. 8 ] |> List.filter (fun c -> not (List.contains c canauxUtilises))
+    canauxUtilises |> List.mapi (fun i c -> c, List.tryItem i libres) |> Map.ofList
+
 let traiter (p: Midi.Piste) =
     let ns, autres = Midi.notes p
     if ns.IsEmpty then p
@@ -136,6 +145,39 @@ let traiter (p: Midi.Piste) =
             | _ -> k
         if rapide t then remonter 0 t else 0
 
+    // 4. ponctuation et sauts (règles du KTH, simplifiées), sur la voix haute
+    //    – saut : une note suivie d'un grand intervalle est détachée (pas une note rapide : en passage
+    //      de corde, le saut ne se détache pas) ;
+    //    – ponctuation : la mélodie se découpe en groupes, la dernière note d'un groupe se relâche
+    //      un peu plus tôt (micro-respiration). Fin de groupe : note longue après des notes plus courtes et
+    //      avant une plus courte (pas une note répétée), ou
+    //      saut plus grand que les intervalles voisins ; un groupe a au moins `punctuation_min_notes`
+    //      notes ; un silence commence un nouveau groupe.
+    let ecart t = suivante t |> Option.map (fun t2 -> t2 - t)
+    let intervalle t = suivante t |> Option.map (fun t2 -> abs ((noteA t2).Hauteur - (noteA t).Hauteur))
+    let saut t = not (rapide t) && (match intervalle t with Some i -> i >= int (r "leap_min") | None -> false)
+    let ponctuation = Collections.Generic.HashSet<int>()
+    let mutable depuis = 0
+    for t in attaques do
+        depuis <- depuis + 1
+        let t0, t2 = precedente t, suivante t
+        // note longue : deux fois les trois écarts précédents et le suivant (un rythme pointé n'en est pas une)
+        let avant = attaques |> Array.filter (fun a -> a < t) |> Array.rev |> Array.truncate 4 |> Array.pairwise |> Array.map (fun (b, a) -> b - a)
+        let repetee = match t2 with Some t2 -> (noteA t2).Hauteur = (noteA t).Hauteur | None -> false
+        let longueEntre =
+            match ecart t, t2 |> Option.bind ecart with
+            | Some e, Some e2 when avant.Length > 0 && not repetee -> e >= 2 * Array.max avant && e >= 2 * e2
+            | _ -> false
+        let grandSaut =
+            match intervalle t, t0 |> Option.bind intervalle, t2 |> Option.bind intervalle with
+            | Some i, Some i0, Some i2 -> i >= int (r "punctuation_leap") && i > i0 && i > i2
+            | _ -> false
+        let silence = match t2 with Some t2 -> (noteA t).Fin < t2 - div / 16 | None -> true
+        if silence then depuis <- 0
+        elif (longueEntre || grandSaut) && depuis >= int (r "punctuation_min_notes") && not (sousLiaison t) then
+            ponctuation.Add t |> ignore
+            depuis <- 0
+
     let amplVel = r "velocity_variation"
     let amplMs = r "onset_variation_ms"
     let periode = r "variation_period"
@@ -171,15 +213,48 @@ let traiter (p: Midi.Piste) =
                 elif resolution.Contains t then nombre ap "resolution_length"
                 elif rapide t then r "fast_notes_length"
                 else r "length"
-            let fin = t + max (div / 32) (int (float valeur * facteur))
-            // attaque : décalage lent en millisecondes, converti au tempo local ; moitié sur un temps
+            let libre = not (staccatos.Contains t || appui.Contains t || sousLiaison t || finsLiaison.Contains t)
+            let facteur = if libre && saut t then facteur * r "leap_length" else facteur
             let us = carte |> List.filter (fun (t0, _) -> t0 <= t) |> List.last |> snd
             let ticksParMs = float div / (float us / 1000.0)
+            let mutable fin = t + max (div / 32) (int (float valeur * facteur))
+            // fin de groupe : micro-respiration en millisecondes, jamais plus de la moitié de la note
+            if ponctuation.Contains t then
+                fin <- min fin (t + max (valeur / 2) (valeur - int (r "punctuation_ms" * ticksParMs)))
+            // attaque : décalage lent en millisecondes, converti au tempo local ; moitié sur un temps
             let ms = amplMs * varAtt (enTemps / periode) * (if surTemps t then 0.5 else 1.0)
             let decalage = int (round (ms * ticksParMs))
             let debut = max 0 (t + decalage)
             { n with Debut = debut; Fin = max (debut + 1) (fin + decalage); Velocite = int (round (max 1.0 (min 127.0 v))) })
-    // garde : une note finit avant la suivante de même hauteur (sinon le synthé coupe la répétée)
+    // alternance : une note répétée sur deux (même hauteur, attaquée moins d'une croche après la fin de la
+    // précédente) part sur le canal jumeau, comme tiré / poussé. Le synthé ne relance plus le même échantillon
+    // sur le même canal : la fin de l'une chevauche le début de l'autre.
+    let ecartMax = div / 2
+    let mutable alternees = 0
+    let ns2 =
+        match jumeauDe.TryFind arr[0].Canal |> Option.flatten with
+        | None -> ns2
+        | Some jumeau ->
+            ns2 |> Array.groupBy (fun n -> n.Hauteur)
+            |> Array.collect (fun (_, g) ->
+                let g = g |> Array.sortBy (fun n -> n.Debut)
+                let mutable rang = 0
+                g |> Array.mapi (fun i n ->
+                    rang <- (if i > 0 && n.Debut - g[i - 1].Fin <= ecartMax then rang + 1 else 0)
+                    if rang % 2 = 1 then alternees <- alternees + 1; { n with Canal = jumeau } else n))
+    // les contrôleurs et programmes de la piste valent aussi pour son jumeau
+    let autres =
+        if alternees = 0 then autres
+        else
+            match jumeauDe.TryFind arr[0].Canal |> Option.flatten with
+            | None -> autres
+            | Some jumeau ->
+                autres @ (autres |> List.choose (fun h ->
+                    match h.Ev with
+                    | Midi.Canal(s, d) when s &&& 0x0F = arr[0].Canal -> Some { h with Ev = Midi.Canal((s &&& 0xF0) ||| jumeau, d) }
+                    | _ -> None))
+                |> List.sortBy (fun h -> h.Tick)
+    // garde : une note finit avant la suivante de même hauteur sur le même canal (sinon le synthé coupe la répétée)
     let ns3 =
         ns2 |> Array.groupBy (fun n -> n.Canal, n.Hauteur)
         |> Array.collect (fun (_, g) ->
@@ -188,7 +263,7 @@ let traiter (p: Midi.Piste) =
                 if i + 1 < g.Length && n.Fin >= g[i + 1].Debut then { n with Fin = max (n.Debut + 1) (g[i + 1].Debut - 1) } else n))
         |> Array.map relacher
         |> Array.sortBy (fun n -> n.Debut)
-    printfn "  %-10s %4d notes, %3d appoggiaturas, %3d slur starts" portee arr.Length appui.Count debutsLiaison.Count
+    printfn "  %-10s %4d notes, %3d appoggiaturas, %3d slur starts, %3d group ends, %3d leaps, %3d on twin channel" portee arr.Length appui.Count debutsLiaison.Count ponctuation.Count (attaques |> Array.filter saut |> Array.length) alternees
     Midi.piste p.Nom (List.ofArray ns3) autres
 
 printfn "%s: phrasing" (Path.GetFileName entree)

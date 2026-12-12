@@ -43,7 +43,11 @@ let nomGM (r: RenduSfont) =
 
 /// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
 /// volume (contrôleur 7, 0 à 127 ; 100 sans `volume` dans le descriptif, le niveau de la soundfont).
-type Voix = { Piste: string; Canal: int; Nom: string; Son: string; Rendu: RenduSfont; Volume: int }
+/// Jumeau : canal où phrase.fsx envoie une note répétée sur deux (même son, même volume, même coupure).
+type Voix = { Piste: string; Canal: int; Jumeau: int option; Nom: string; Son: string; Rendu: RenduSfont; Volume: int }
+
+/// Canaux d'une voix : le sien et son jumeau.
+let canauxDe (v: Voix) = v.Canal :: Option.toList v.Jumeau
 
 /// Volume d'une voix quand le descriptif n'en donne pas.
 let volumeParDefaut = 100
@@ -68,7 +72,8 @@ let rec private vlq (b: byte[]) i acc =
     let v = (acc <<< 7) ||| (int b[i] &&& 0x7F)
     if b[i] &&& 0x80uy <> 0uy then vlq b (i + 1) v else v, i + 1
 
-/// Pour chaque piste d'un MIDI : son nom (méta FF 03) et le canal de son premier événement canal (0 à 15).
+/// Pour chaque piste d'un MIDI : son nom (méta FF 03), le canal de son premier événement canal (0 à 15) et
+/// le deuxième canal qu'elle utilise, s'il y en a un (jumeau des notes répétées, posé par phrase.fsx).
 let canauxParPiste (midi: string) =
     let b = File.ReadAllBytes midi
     let pistes = ResizeArray()
@@ -79,7 +84,7 @@ let canauxParPiste (midi: string) =
             let mutable j = i + 8
             let mutable courant = 0uy
             let mutable nom = ""
-            let mutable canal = -1
+            let canaux = ResizeArray<int>()
             while j < fin do
                 let _, k = vlq b j 0
                 j <- k
@@ -94,9 +99,10 @@ let canauxParPiste (midi: string) =
                 | octet ->
                     let statut, donnees = if octet &&& 0x80uy <> 0uy then octet, j + 1 else courant, j
                     courant <- statut
-                    if canal < 0 then canal <- int (statut &&& 0x0Fuy)
+                    let c = int (statut &&& 0x0Fuy)
+                    if not (canaux.Contains c) then canaux.Add c
                     j <- donnees + (match statut &&& 0xF0uy with 0xC0uy | 0xD0uy -> 1 | _ -> 2)
-            if canal >= 0 then pistes.Add((nom, canal))
+            if canaux.Count > 0 then pistes.Add((nom, (canaux[0], (if canaux.Count > 1 then Some canaux[1] else None))))
         i <- fin
     List.ofSeq pistes
 
@@ -121,14 +127,15 @@ let voixPour (racineBanque: string) (midi: string) =
                 | None -> failwithf "%s: sound \"%s\" missing from instrumentation.toml" (Path.GetFileName descriptif) son
             let canal =
                 match canaux.TryFind piste with
-                | Some c -> c + 1
+                | Some (c, _) -> c + 1
                 | None -> failwithf "%s: track \"%s\" missing from the MIDI" (Path.GetFileName midi) piste
             let volume =
                 match v.TryGetValue "volume" with
                 | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n
                 | true, x -> failwithf "%s: voice %s: volume %O, expected 0-127" (Path.GetFileName descriptif) piste x
                 | _ -> volumeParDefaut
-            { Piste = piste; Canal = canal; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume } ]
+            let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
+            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume } ]
     | _ -> failwithf "%s: no [[voices]]" (Path.GetFileName descriptif)
 
 /// Écrit le son et le volume de chaque voix dans le descriptif du MIDI, à la place de ses lignes `sound`
