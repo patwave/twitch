@@ -1,12 +1,14 @@
 // Prépare une œuvre acquise (acquire.fsx) : de la source d'origine aux MIDI, avec le patch.
 //
-//   dotnet fsi bank/prepare.fsx <dossier de l'œuvre> <préfixe>
+//   dotnet fsi bank/prepare.fsx <dossier de l'œuvre> <préfixe> [<numéro du premier bloc>]
 //   ex. : dotnet fsi bank/prepare.fsx <banque>/to-validate/Vivaldi/Spring spring
 //
 // Étapes, dans un dossier temporaire :
 //   liste blanche sur la source d'origine → retouches avant conversion (old-relative)
 //   → convert-ly → retouches après conversion (réglages de ligature disparus)
-//   → un fichier <préfixe>-<n>-midi.ly par bloc \score du fichier *-score.ly
+//   → un fichier <préfixe>-<n>-midi.ly par bloc \score du fichier *-score.ly (à défaut, l'unique .ly
+//     qui a un bloc \score : une œuvre dont Mutopia publie chaque mouvement à part, dans un dossier par
+//     mouvement ; le numéro du premier bloc garde alors la numérotation de l'œuvre)
 //   → LilyPond dans le bac à sable → comparaison note par note avec le MIDI publié
 // Écrit dans l'œuvre : corrections.patch (source d'origine → source compilable, wrappers compris),
 // les MIDI <préfixe>-<n>-<morceau>.mid et la liste des cibles de build.json.
@@ -24,6 +26,7 @@ let outils = __SOURCE_DIRECTORY__
 let args = fsi.CommandLineArgs |> Array.skip 1
 let oeuvre = Path.GetFullPath args[0]
 let prefixe = args[1]
+let premier = if args.Length > 2 then int args[2] else 1
 
 let lancer (dossier: string) (programme: string) (arguments: string list) =
     let psi = ProcessStartInfo(programme, WorkingDirectory = dossier, RedirectStandardOutput = true, RedirectStandardError = true)
@@ -100,8 +103,14 @@ if File.Exists cheminRetouches then
 
 // 5. Un wrapper par bloc \score du fichier de partition
 let fichierScore =
+    let avecScore () =
+        Directory.GetFiles(b, "*.ly") |> Array.filter (fun f -> File.ReadAllLines f |> Array.exists (fun l -> l.StartsWith "\\score"))
     match Directory.GetFiles(b, "*-score.ly") with
     | [| f |] -> f
+    | [||] ->
+        match avecScore () with
+        | [| f |] -> f
+        | t -> echouer (sprintf "no *-score.ly, and %d .ly files with a \\score block (one expected)" t.Length)
     | t -> echouer (sprintf "one *-score.ly file expected, %d found" t.Length)
 let lignesScore = File.ReadAllLines fichierScore
 let version =
@@ -119,7 +128,8 @@ let blocs =
 let references = Directory.GetFiles(Path.Combine(oeuvre, "reference"), "*.mid") |> Array.map Path.GetFileName
 let referencePour n =
     let attendu suffixe = references |> Array.tryFind (fun r -> r.EndsWith("-score" + suffixe + ".mid"))
-    match (if n = 1 then attendu "" else attendu (sprintf "-%d" (n - 1))) with
+    let k = n - premier + 1
+    match (if k = 1 then attendu "" else attendu (sprintf "-%d" (k - 1))) with
     | Some r -> Some r
     | None when references.Length = 1 && blocs.Length = 1 -> Some references[0]
     | None -> None
@@ -132,7 +142,7 @@ let acceptes =
     | null -> Map.empty
     | t -> t.AsArray() |> Seq.choose (fun x -> match x["acceptedDifference"] with null -> None | e -> Some(string x["mid"], string e)) |> Map.ofSeq
 let mutable ecarts = 0
-for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + 1, bl) do
+for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + premier, bl) do
     let morceau =
         bloc |> Array.tryPick (fun l -> let m = Regex.Match(l, @"piece\s*=\s*""([^""]+)""") in if m.Success then Some m.Groups[1].Value else None)
     let nom = sprintf "%s-%d%s" prefixe n (match morceau with Some p -> "-" + slug p | None -> "")

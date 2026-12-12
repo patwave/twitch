@@ -15,7 +15,8 @@ open System.Text.RegularExpressions
 let fonctionsAutorisees =
     set [ "set-global-staff-size"; "override-auto-beam-setting"; "revert-auto-beam-setting"
           "ly:make-moment"; "ly:make-pitch"; "ly:make-duration"; "make-moment"
-          "set-octavation"; "set-accidental-style" ]
+          "set-octavation"; "set-accidental-style"
+          "cons" ]   // paire de nombres (décalage d'un \translate de gravure) : rien d'autre
 // Options acceptées pour ly:set-option (les autres changent le comportement global)
 let optionsAutorisees = set [ "old-relative"; "point-and-click" ]
 // Valeurs nommées acceptées hors parenthèses : #UP, #DOWN, #red…

@@ -53,7 +53,7 @@ for mid in mouvements do
             lancer (nom + ".fsx") ([ courant; suivant; "--events"; evenements ] @ extra)
             courant <- suivant
     etape "tempo" (if File.Exists descriptif then [ "--description"; descriptif ] else [])
-    etape "dynamics" []
+    etape "dynamics" (if File.Exists descriptif then [ "--description"; descriptif ] else [])
     etape "phrase" []
     etape "ornaments" []
     File.Copy(courant, sortie, true)

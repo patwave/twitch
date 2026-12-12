@@ -53,7 +53,7 @@ let choisir (racine: string) (noms: string list) =
             let complet = Path.GetFullPath n
             match toutes |> List.filter (fun o ->
                     o.Dossier = complet || o.Nom = n || Path.GetFileName o.Dossier = n
-                    || o.Nom.EndsWith("/" + n)) with
+                    || o.Nom.EndsWith("/" + n) || o.Nom.Contains("/" + n + "/")) with
             | [] -> failwithf "unknown work: %s (bank status lists them)" n
             | l -> l)
         |> List.distinct

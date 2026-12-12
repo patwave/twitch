@@ -175,18 +175,24 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     let interactif = not Console.IsInputRedirected
     let aideTouches () =
         printfn "space pause · n next · q quit · + / - speed 2 %% · * / / speed 10 %% · v / V main volume · c / C threshold · r / R ratio"
-        printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · s save in the description · h these keys"
+        printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · l / L hall · s save in the description · h these keys"
 
     let catalogue = lireCatalogue racine
-    // soundfonts du catalogue, chargées une fois dans Pd : [lecteur] a deux else/sfont~, numérotées 0 et 1
-    let soundfonts = catalogue |> Map.toList |> List.map (fun (_, r) -> r.Soundfont) |> List.distinct
+    // soundfonts du catalogue, chargées une fois dans Pd : [lecteur] a deux else/sfont~, numérotées 0 et 1 ;
+    // un son SFZ a son propre [else/sfz~] dans la voix (numéro 2 pour Pd)
+    let soundfonts = catalogue |> Map.toList |> List.choose (fun (_, r) -> if r.Sfz = "" then Some r.Soundfont else None) |> List.distinct
     if soundfonts.Length > 2 then
         eprintfn "instrumentation.toml uses %d soundfonts (%s): stream.pd plays at most 2" soundfonts.Length (String.concat ", " soundfonts)
         exit 1
     soundfonts |> List.iteri (fun i f -> pd.Send("/lecteur/soundfont", [ I i; S f ]))
     printfn "soundfonts: %s" (soundfonts |> List.mapi (sprintf "%d %s") |> String.concat " · ")
-    let indiceSoundfont (r: RenduSfont) = List.findIndex ((=) r.Soundfont) soundfonts
+    let indiceSoundfont (r: RenduSfont) = if r.Sfz <> "" then 2 else List.findIndex ((=) r.Soundfont) soundfonts
     let sons = catalogue |> Map.toList |> List.map fst   // ordre alphabétique, pour < / >
+    // salles (halls.toml) : la salle commune des voix SFZ, convoluée par la réponse impulsionnelle de la salle choisie
+    let salles, salleParDefaut = lireSalles racine
+    let envoyerSalle (s: Salle) =
+        pd.Send("/lecteur/reponse", [ S s.Reponse ])
+        printfn "   hall: %s (impulse response %s)" s.Nom s.Reponse
 
     /// Joue un MIDI ; rend false si l'utilisateur a demandé l'arrêt.
     let jouer (midi: string, partition: string) =
@@ -194,13 +200,25 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         let voix = voixPour racine midi |> Array.ofList
         let mutable choisie = 0
         let mutable modifie = false
+        // salle du descriptif, sinon celle par défaut ; l / L en changent pendant la lecture
+        let mutable salle =
+            let cle = lireSalle midi |> Option.defaultValue salleParDefaut
+            match salles |> List.tryFind (fun s -> s.Cle = cle) with
+            | Some s -> s
+            | None -> failwithf "%s: hall \"%s\" missing from halls.toml" (Path.GetFileName midi) cle
         let coupes = Collections.Generic.HashSet<int>()
         let ligne i =
             let v = voix[i]
-            printfn " %s channel %2d  %-38s %-18s %d GM %3d %-22s volume %3d%s" (if i = choisie then "›" else " ")
-                v.Canal v.Nom v.Son (indiceSoundfont v.Rendu) v.Rendu.Programme (nomGM v.Rendu) v.Volume (if coupes.Contains v.Canal then "  muted" else "")
+            let rendu = if v.Rendu.Sfz <> "" then sprintf "sfz %-27s" (nomGM v.Rendu) else sprintf "%d GM %3d %-22s" (indiceSoundfont v.Rendu) v.Rendu.Programme (nomGM v.Rendu)
+            printfn " %s channel %2d  %-38s %-18s %s volume %3d hall %3d%s" (if i = choisie then "›" else " ")
+                v.Canal v.Nom v.Son rendu v.Volume v.Rendu.Salle (if coupes.Contains v.Canal then "  muted" else "")
         // une voix et son jumeau (notes répétées alternées, phrase.fsx) reçoivent les mêmes réglages
-        let envoyerSon (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])  // Pd : programme compté à partir de 0
+        let envoyerSon (v: Voix) =
+            for c in canauxDe v do
+                if v.Rendu.Sfz <> "" then pd.Send("/lecteur/sfz", [ I c; S v.Rendu.Sfz ])
+                pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])  // Pd : programme compté à partir de 0
+                pd.Send("/lecteur/salle", [ I c; I v.Rendu.Salle ])
+                pd.Send("/lecteur/compression", [ I c; F (float32 v.Rendu.Seuil); F (float32 v.Rendu.Ratio); F (float32 v.Rendu.Gain) ])
         let envoyerVolume (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/volume", [ I c; I v.Volume ])
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker : Pd joue un extrait temporaire, du repère demandé au suivant
@@ -230,7 +248,15 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             envoyerSon voix[i]
             envoyerVolume voix[i]
             for c in canauxDe voix[i] do pd.Send("/lecteur/coupe", [ I c; I 0 ])
+        envoyerSalle salle
         pd.Send("/lecteur/vitesse", [ I (int (opt "--speed" "100")) ])
+        // Pd traite ses messages dans l'ordre : son « pret » arrive une fois les instruments chargés (les SFZ
+        // prennent du temps). Sans cette attente, l'horloge de la vue partait avant la musique.
+        pretRecu.Reset() |> ignore
+        let chargement = Diagnostics.Stopwatch.StartNew()
+        pd.Send("/lecteur/ping", [])
+        if pretRecu.WaitOne 60000 then printfn "   sounds loaded in %.1f s" chargement.Elapsed.TotalSeconds
+        else eprintfn "   Pd did not answer within 60 s after loading the sounds; starting anyway"
         finRecue.Reset() |> ignore
         pd.Send("/lecteur/lecture", [ I 1 ])
         let debut = DateTime.Now
@@ -335,10 +361,18 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                     modifie <- true
                     ligne choisie
                 | 'm' when voix.Length > 0 -> couper voix[choisie].Canal
+                | 'l' | 'L' as t ->
+                    let i = salles |> List.findIndex (fun s -> s.Cle = salle.Cle)
+                    salle <- salles[(i + (if t = 'l' then 1 else salles.Length - 1)) % salles.Length]
+                    envoyerSalle salle
+                    modifie <- true
                 | 'h' -> aideTouches ()
                 | 's' ->
                     let d = enregistrerReglages midi (List.ofArray voix)
                     printfn "   sounds and volumes saved in %s" (Path.GetFileName d)
+                    if lireSalle midi <> Some salle.Cle then
+                        enregistrerSalle midi salle.Cle |> ignore
+                        printfn "   hall = \"%s\" saved" salle.Cle
                     if vitesse <> vitesseEnregistree then
                         let echelle = Math.Round(lireEchelleTempo midi * float vitesse / float vitesseEnregistree, 3)
                         enregistrerEchelleTempo midi echelle |> ignore

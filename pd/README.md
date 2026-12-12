@@ -32,10 +32,13 @@ stream.pd                    racine
  │   ├ [pd sequence]         else/midi → [pd decodage] (octets → type canal d1 d2) → voix :
  │   │                       notes, contrôleurs (sauf 91) et pitch bend ; le reste est ignoré
  │   ├ [pd vers.voix]        envoie chaque message à la voix de son canal
- │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; future tranche de console.
+ │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; [pd instrument] : un else/sfz~ (son SFZ),
+ │   │                       sortie sèche (throw~ $0.sec.*) et envoi vers la salle (throw~ $0.salle.*).
 │   │                       À chaque chargement : étiquette = numéro de canal, voix rétablie
  │   ├ [pd synthese]         deux else/sfont~ (0 et 1), chargées par /lecteur/soundfont ; chaque message
- │   │                       part vers celle de son canal (table $0.soundfont.par.canal, remplie par /lecteur/voix)
+ │   │                       part vers celle de son canal (table $0.soundfont.par.canal, remplie par /lecteur/voix),
+ │   │                       ou, si la table dit 2, vers le sfz~ de la voix ([pd vers.sfz], canal retiré) ;
+ │   │                       [pd voix.sfz] : voix sèches + salle commune (gain 0,3, puis deux else/conv~ par la réponse impulsionnelle de la salle, [pd reponse] la charge)
  │   └ [pd silence]          ctl 123 / 120 sur les 16 canaux
  ├ [pd volume]               /sortie/volume, /sortie/dsp et /sortie/compression ; au chargement DSP allumé, volume 0,85
  ├ [sortie $0]               compresseur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
@@ -52,7 +55,11 @@ Entrée, UDP 9000 :
 |---|---|---|
 | `/lecteur/charger` | `s` chemin absolu du `.mid` | arrête, remet le synthé à zéro, ouvre |
 | `/lecteur/soundfont` | `i` 0 / 1, `s` fichier | charge une soundfont dans l'une des deux `[sfont~]` (cherchée dans `stream-midi/soundfonts` par le `declare`) ; `bank play` les envoie au démarrage |
-| `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom, `i` soundfont 0 / 1 | instrument d'une voix (après `charger`) |
+| `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom, `i` soundfont 0 / 1, ou 2 pour le `sfz~` de la voix | instrument d'une voix (après `charger`) |
+| `/lecteur/sfz` | `i` canal, `s` fichier `.sfz` | charge un instrument SFZ dans le `sfz~` de la voix (cherché par le `declare`, comme les soundfonts) ; à envoyer avant `/lecteur/voix … 2` |
+| `/lecteur/salle` | `i` canal, `i` 0-127 | envoi de la voix vers la salle commune (voix SFZ seulement) |
+| `/lecteur/reponse` | `s` réponse impulsionnelle (chemin sous soundfonts, sans « -<fréquence>.wav ») | salle commune : charge `<chemin>-<fréquence de Pd>.wav` (stéréo) dans deux tables et la passe aux deux `[else/conv~]` ; `bank play` la tire de `halls.toml` |
+| `/lecteur/compression` | `i` canal, `f` seuil dB, `f` ratio, `f` gain dB | compresseur de la voix (`[else/compress~]` dans `[pd instrument]`, voix SFZ seulement) ; ratio 1 = aucune compression |
 | `/lecteur/lecture` | `i` 1 / 0 | lance / arrête (notes relâchées) |
 | `/lecteur/pause` | `i` 1 / 0 | pause / reprise |
 | `/lecteur/vitesse` | `i` pourcentage | vitesse de lecture |
@@ -84,3 +91,10 @@ Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en répo
 - Un `outlet~` d'abstraction refuse les messages (« expected 'signal' ») : pas de contrôle par ce chemin.
 - Une étiquette de `tgl` doit être un symbole : `label 3` échoue, passer par `[makefilename %d]`.
 - `[else/midi]` ne sait pas sauter à une position : le saut à un repère demandera un autre moteur.
+- `[else/sfz~]` ignore sans rien dire un `note` qui porte un troisième argument (le canal) : `[pd vers.sfz]`
+  retire le canal de chaque message, et ne lui transmet ni `pgm` ni `bank` (un SFZ est un seul instrument).
+- `[else/sfz~]` attend un `bend` centré sur 0 (de −8192 à 8191, mesuré : −8192 = un ton plus bas), quand
+  `[sfont~]` et le MIDI le centrent sur 8192. `[pd vers.sfz]` retire 8192. Sans ça, la remise au centre qui suit
+  chaque trille au pitch bend laissait la voix un ton trop haut jusqu'à la fin.
+- Après `[route sfz]`, un chemin seul devient un message générique : `open $1` ne s'y lie pas, d'où le
+  `[symbol]` dans `[voix]`.

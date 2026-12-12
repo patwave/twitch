@@ -18,7 +18,17 @@ open Tomlyn.Model
 /// rend ce son (`font` du son, sinon `soundfont` en tête du catalogue), cherché par Pd dans stream-midi/soundfonts.
 /// Resonance : en noires, durée pendant laquelle une note d'un son pincé ou frappé continue de sonner après
 /// son relâchement écrit (`ring` ; 0 = relâchée telle quelle) — jusqu'à la même hauteur rejouée au plus.
-type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float }
+/// Volume : volume par défaut des voix de ce son (contrôleur 7 ; `volume` du son, sinon 100) — l'équilibre
+/// entre sons d'une soundfont (un hautbois y sonne aussi fort qu'un pupitre de cordes). Le `volume` d'une
+/// voix du descriptif l'emporte.
+/// Sfz : instrument SFZ qui rend ce son (`sfz = { file = ... }` au lieu de `sfont`), joué par un [else/sfz~] propre à
+/// la voix, à sec ; "" pour un son de soundfont (Soundfont, Banque et Programme ne servent alors qu'à lui).
+/// Salle : envoi de la voix vers la salle commune du lecteur (`hall`, 0-127) ; par défaut 0 pour une soundfont,
+/// qui porte déjà sa salle dans ses échantillons, et 64 pour un SFZ, enregistré sec.
+/// Compression : seuil (dB plein échelle), ratio et gain de rattrapage (dB) du compresseur de la voix
+/// (`compress = { threshold, ratio, gain? }`), qui règle avec le volume et la salle la distance de la voix
+/// (un soliste devant : dynamique resserrée, puis remonté) ; ratio 1 = aucune.
+type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Salle: int; Seuil: float; Ratio: float; Gain: float }
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -47,7 +57,8 @@ let nomsGM =
 
 /// Nom GM d'un rendu (banque 0 seulement ; les autres banques dépendent de la soundfont).
 let nomGM (r: RenduSfont) =
-    if r.Banque = 0 && r.Programme >= 1 && r.Programme <= 128 then nomsGM[r.Programme - 1] else sprintf "bank %d" r.Banque
+    if r.Sfz <> "" then Path.GetFileNameWithoutExtension r.Sfz
+    elif r.Banque = 0 && r.Programme >= 1 && r.Programme <= 128 then nomsGM[r.Programme - 1] else sprintf "bank %d" r.Banque
 
 /// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
 /// volume (contrôleur 7, 0 à 127 ; 100 sans `volume` dans le descriptif, le niveau de la soundfont).
@@ -58,14 +69,14 @@ type Voix = { Piste: string; Canal: int; Jumeau: int option; Nom: string; Son: s
 let canauxDe (v: Voix) = v.Canal :: Option.toList v.Jumeau
 
 /// Volume d'une voix quand le descriptif n'en donne pas.
-let volumeParDefaut = 100
+let volumeParDefaut = 100   // sans `volume`, ni dans la voix ni dans son son
 
 let private table (t: TomlTable) (cle: string) =
     match t.TryGetValue cle with
     | true, (:? TomlTable as v) -> v
     | _ -> failwithf "table \"%s\" missing" cle
 
-/// Catalogue instrumentation.toml : nom du son → rendu soundfont.
+/// Catalogue instrumentation.toml : nom du son → rendu (soundfont `sfont`, ou instrument SFZ `sfz`).
 let lireCatalogue (racineBanque: string) =
     let modele = Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml")))
     let parDefaut =
@@ -74,8 +85,13 @@ let lireCatalogue (racineBanque: string) =
         | _ -> failwith "instrumentation.toml: soundfont missing (the default soundfont file)"
     let sons = table modele "sounds"
     [ for KeyValue(nom, v) in sons do
-        let sfont = table (v :?> TomlTable) "sfont"
-        let programme = int (sfont["program"] :?> int64)
+        let t = v :?> TomlTable
+        let estSfz = t.ContainsKey "sfz"
+        let sfont = table t (if estSfz then "sfz" else "sfont")
+        let sfz =
+            if not estSfz then ""
+            else match sfont.TryGetValue "file" with | true, (:? string as s) -> s | _ -> failwithf "instrumentation.toml: %s: sfz without file" nom
+        let programme = if estSfz then 1 else int (sfont["program"] :?> int64)
         if programme < 1 || programme > 128 then failwithf "instrumentation.toml: %s: program %d, expected 1-128 (General MIDI numbering)" nom programme
         let trille =
             match sfont.TryGetValue "trill" with
@@ -83,9 +99,20 @@ let lireCatalogue (racineBanque: string) =
             | true, x -> failwithf "instrumentation.toml: %s: trill %O, expected notes, bend or legato" nom x
             | _ -> "notes"
         let trilleVel = match sfont.TryGetValue "trill_velocity" with | true, (:? int64 as n) -> int n | _ -> 0
-        let fichier = match sfont.TryGetValue "font" with | true, (:? string as s) -> s | _ -> parDefaut
+        let fichier = if estSfz then "" else match sfont.TryGetValue "font" with | true, (:? string as s) -> s | _ -> parDefaut
         let resonance = match sfont.TryGetValue "ring" with | true, (:? int64 as n) -> float n | true, (:? float as x) -> x | _ -> 0.0
-        nom, { Soundfont = fichier; Banque = int (sfont["bank"] :?> int64); Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance } ]
+        let volume = match sfont.TryGetValue "volume" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n | true, x -> failwithf "instrumentation.toml: %s: volume %O, expected 0-127" nom x | _ -> 100
+        let salle = match sfont.TryGetValue "hall" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n | true, x -> failwithf "instrumentation.toml: %s: hall %O, expected 0-127" nom x | _ -> (if estSfz then 64 else 0)
+        let banque = if estSfz then 0 else int (sfont["bank"] :?> int64)
+        let nombre (x: obj) = match x with :? float as f -> f | :? int64 as n -> float n | _ -> failwithf "instrumentation.toml: %s: compress: number expected, got %O" nom x
+        let seuil, ratio, gain =
+            match sfont.TryGetValue "compress" with
+            | true, (:? TomlTable as c) ->
+                nombre c["threshold"], nombre c["ratio"], (match c.TryGetValue "gain" with | true, g -> nombre g | _ -> 0.0)
+            | true, x -> failwithf "instrumentation.toml: %s: compress %O, expected { threshold, ratio, gain? }" nom x
+            | _ -> 0.0, 1.0, 0.0
+        if ratio < 1.0 then failwithf "instrumentation.toml: %s: compress ratio %g, expected >= 1" nom ratio
+        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain } ]
     |> Map.ofList
 
 let private be32 (b: byte[]) i = (int b[i] <<< 24) ||| (int b[i + 1] <<< 16) ||| (int b[i + 2] <<< 8) ||| int b[i + 3]
@@ -154,7 +181,7 @@ let voixPour (racineBanque: string) (midi: string) =
                 match v.TryGetValue "volume" with
                 | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n
                 | true, x -> failwithf "%s: voice %s: volume %O, expected 0-127" (Path.GetFileName descriptif) piste x
-                | _ -> volumeParDefaut
+                | _ -> rendu.Volume
             let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
             { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume } ]
     | _ -> failwithf "%s: no [[voices]]" (Path.GetFileName descriptif)
@@ -180,7 +207,7 @@ let enregistrerReglages (midi: string) (voix: Voix list) =
                 | "volume" -> ()
                 | "sound" ->
                     res.Add(sprintf "sound = \"%s\"" v.Son)
-                    if v.Volume <> volumeParDefaut then res.Add(sprintf "volume = %d" v.Volume)
+                    if v.Volume <> v.Rendu.Volume then res.Add(sprintf "volume = %d" v.Volume)
                 | _ -> res.Add l
         | _ -> res.AddRange bloc
     File.WriteAllLines(descriptif, res)
@@ -194,21 +221,61 @@ let lireEchelleTempo (midi: string) =
     | true, (:? int64 as n) -> float n
     | _ -> 1.0
 
-/// Écrit tempo_scale dans le descriptif (retiré s'il vaut 1) : à la place de la ligne existante, sinon
-/// sous tempo_marking, sinon avant la première table. Le reste du fichier est gardé à l'octet.
-let enregistrerEchelleTempo (midi: string) (echelle: float) =
+/// Écrit une clé d'en-tête du descriptif d'un MIDI (`ligne` = None la retire) : à la place de la ligne existante,
+/// sinon sous la clé `apres`, sinon avant la première table. Le reste du fichier est gardé à l'octet.
+let private ecrireCleEnTete (midi: string) (cleVoulue: string) (apres: string) (ligne: string option) =
     let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
     let lignes = File.ReadAllLines descriptif |> List.ofArray
     let cle (l: string) = let t = l.TrimStart() in if t.Contains "=" then t.Substring(0, t.IndexOf '=').Trim() else ""
-    let nouvelle = if echelle = 1.0 then [] else [ sprintf "tempo_scale = %s" (echelle.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)) ]
+    let nouvelle = Option.toList ligne
     let premiereTable = lignes |> List.tryFindIndex (fun l -> l.TrimStart().StartsWith "[") |> Option.defaultValue lignes.Length
     let tete, reste = List.splitAt premiereTable lignes
     let tete =
-        match tete |> List.tryFindIndex (fun l -> cle l = "tempo_scale") with
+        match tete |> List.tryFindIndex (fun l -> cle l = cleVoulue) with
         | Some i -> List.take i tete @ nouvelle @ List.skip (i + 1) tete
         | None ->
-            match tete |> List.tryFindIndex (fun l -> cle l = "tempo_marking") with
+            match tete |> List.tryFindIndex (fun l -> cle l = apres) with
             | Some i -> List.take (i + 1) tete @ nouvelle @ List.skip (i + 1) tete
             | None -> tete @ nouvelle
     File.WriteAllLines(descriptif, tete @ reste)
     descriptif
+
+/// Écrit tempo_scale dans le descriptif (retiré s'il vaut 1), sous tempo_marking.
+let enregistrerEchelleTempo (midi: string) (echelle: float) =
+    let ligne = if echelle = 1.0 then None else Some(sprintf "tempo_scale = %s" (echelle.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))
+    ecrireCleEnTete midi "tempo_scale" "tempo_marking" ligne
+
+/// Une salle de halls.toml (racine de la banque) : nom court (clé, pour les touches et le chat), nom affiché,
+/// et sa réponse impulsionnelle mesurée (`ir`, chemin sous soundfonts sans « -<fréquence>.wav », préparée par
+/// bank/hall-ir.fsx), que le lecteur convolue avec les voix SFZ.
+type Salle = { Cle: string; Nom: string; Reponse: string }
+
+/// Salles du catalogue, dans l'ordre du fichier, et le nom de la salle par défaut.
+let lireSalles (racineBanque: string) =
+    let fichier = Path.Combine(racineBanque, "halls.toml")
+    let modele = Toml.ToModel(File.ReadAllText fichier)
+    let salles =
+        [ for KeyValue(cle, v) in table modele "halls" do
+            let t = v :?> TomlTable
+            let texte k = match t.TryGetValue k with | true, (:? string as s) -> Some s | _ -> None
+            match texte "ir" with
+            | Some ir -> yield { Cle = cle; Nom = defaultArg (texte "name") cle; Reponse = ir }
+            | None -> failwithf "halls.toml: %s: ir missing (impulse response, see bank/hall-ir.fsx)" cle ]
+    let parDefaut =
+        match modele.TryGetValue "default" with
+        | true, (:? string as s) when salles |> List.exists (fun s' -> s'.Cle = s) -> s
+        | true, x -> failwithf "halls.toml: default %O is not a hall" x
+        | _ -> failwith "halls.toml: default missing"
+    salles, parDefaut
+
+/// Salle choisie par le descriptif d'un MIDI (`hall`), s'il en choisit une.
+let lireSalle (midi: string) =
+    let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
+    match (Toml.ToModel(File.ReadAllText descriptif)).TryGetValue "hall" with
+    | true, (:? string as s) -> Some s
+    | _ -> None
+
+/// Écrit la salle dans le descriptif (`hall`, sous tempo_marking).
+let enregistrerSalle (midi: string) (cle: string) =
+    ecrireCleEnTete midi "hall" "tempo_marking" (Some(sprintf "hall = \"%s\"" cle))
+

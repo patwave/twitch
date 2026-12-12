@@ -129,6 +129,25 @@ comment le rendre. Voir `pd/README.md`.
 - `trill_velocity` : ajoutée à la note tenue d'un trille au pitch bend, qui sonnerait sinon plus près que les
   notes rapides voisines (valeur propre à la soundfont : −40 GeneralUser, −25 FluidR3, mesurées).
 - `ring` : en noires, une note pincée ou frappée sonne jusque-là au lieu d'être coupée (pizzicato : 2).
+- `volume` : volume par défaut des voix de ce son (contrôleur 7, 100 sans lui) ; le `volume` d'une voix l'emporte.
+
+Un son se rend soit par soundfont (`sfont = { … }`), soit par un instrument SFZ (`sfz = { file = "…" }`,
+chemin cherché dans `stream-midi/soundfonts`, par exemple `VSCO-2-CE/ViolinEns-KS.sfz`). Un son SFZ est joué
+par un `[else/sfz~]` propre à la voix, à sec ; `hall` (0-127, 64 par défaut) règle son envoi vers la salle
+commune du lecteur. Une soundfont porte sa salle dans ses échantillons : `hall` y vaut 0 par défaut et ne
+sert pas encore (ses voix sortent mélangées par `[sfont~]`). Les autres clés (`trill`, `trill_velocity`,
+`ring`, `volume`) valent pour les deux.
+
+Un son SFZ peut aussi porter `compress = { threshold, ratio, gain }` : seuil en dB plein échelle, ratio, gain de
+rattrapage en dB (0 par défaut), appliqués par un `[else/compress~]` sur la voix, avant l'envoi vers la salle.
+Avec le volume et `hall`, c'est ce qui place une voix plus près ou plus loin : le violon solo du concerto a
+`threshold = -50, ratio = 3, gain = 8`, qui resserre sa dynamique (mesuré : de 20 dB à 9 dB entre les
+vélocités 40 et 127) et le remonte. Sans la clé, pas de compression.
+
+La salle où joue l'orchestre vient de `halls.toml`, à la racine de la banque : chaque salle y donne sa
+réponse impulsionnelle mesurée (`ir`) et ses sources. Chaque œuvre choisit la salle de son contexte dans son descriptif (`hall`, sous
+`tempo_marking`), sinon `default`. `bank play` envoie sa réponse au lecteur (`/lecteur/reponse`), qui la convolue avec les voix SFZ ;
+`l` / `L` en changent pendant l'écoute, `s` enregistre le choix.
 
 Ces rendus se font au moment de jouer, dans un fichier temporaire : le MIDI de la banque ne change pas, et
 changer le catalogue ne demande pas de `bank run`.
@@ -163,3 +182,9 @@ dotnet fsi bank/lyscan.fsx dossier/     # liste blanche du Scheme d'une source L
 → liste blanche → LilyPond dans le bac à sable macOS (`lilypond.sb` : pas de réseau, écriture limitée
 à la sortie ; le mode `-dsafe` n'existe plus depuis LilyPond 2.23.12) → comparaison avec la référence
 → comparaison avec le MIDI commité.
+
+Une réponse impulsionnelle se prépare une fois, à partir d'une mesure (WAV stéréo, par exemple une tête
+artificielle) : `dotnet fsi bank/hall-ir.fsx <banque>/soundfonts/halls/<nom> <mesure.wav> [<mesure.wav> …]`
+mélange les mesures, retire le son direct, ramène l'énergie à 1 et écrit `<nom>-44100.wav` et `<nom>-48000.wav`.
+`dotnet fsi bank/sfztune.fsx <instrument.sfz> [--write]` mesure la justesse de chaque échantillon d'un instrument
+SFZ et, avec `--write`, en écrit une copie accordée (`<instrument>-tuned.sfz`).
