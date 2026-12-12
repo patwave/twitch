@@ -3,7 +3,8 @@
 //   dotnet fsi bank/phrase.fsx <entrée.mid> <sortie.mid>
 //
 // À passer après tempo.fsx et dynamics.fsx : la vélocité de chaque note part de sa nuance, puis :
-//   1. hiérarchie de la mesure : premier temps, temps mi-fort, autres temps, notes entre les temps ;
+//   1. hiérarchie de la mesure : premier temps, temps mi-fort, autres temps, puis sous le temps de plus en
+//      plus léger (demi-temps, quart, huitième) ;
 //   2. notes d'appui (dissonance sur un temps résolue par degré conjoint, note longue, début de
 //      liaison) appuyées et tenues, résolutions plus douces ;
 //   3. notes répétées rapides groupées par temps, avec l'alternance des coups d'archet ;
@@ -118,7 +119,13 @@ let traiter (p: Midi.Piste) =
     let metrique t =
         let (_, temps, (num, _), _) = Midi.position div sigs t
         let surTemps = abs (temps - round temps) < 1e-6
-        if not surTemps then r "offbeat"
+        if not surTemps then
+            // sous le temps, la hiérarchie continue : demi-temps (ou tiers), quart, huitième… — chaque niveau plus
+            // fin perd subbeat_step (log2 de la division : croche 1, double 2, triple 3 en 4/4 ; en 3/8 battu à la
+            // mesure, la croche est au tiers, 1,58)
+            let frac = temps - floor temps
+            let division = [ 2; 3; 4; 6; 8; 12; 16; 24; 32; 48; 64 ] |> List.tryFind (fun d -> abs (frac * float d - round (frac * float d)) < 1e-3) |> Option.defaultValue 64
+            r "offbeat" - r "subbeat_step" * (log (float division) / log 2.0 - 1.0)
         elif round temps = 0.0 then r "downbeat_accent"
         elif num = 4 && round temps = 2.0 then r "midbar_accent"
         else r "beat_accent"
