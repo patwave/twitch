@@ -12,6 +12,9 @@
 /// canal, + / - vitesse, v / V volume général ; flèches gauche / droite choisissent une voix, haut / bas
 /// règlent son volume (/lecteur/volume, contrôleur 7), < / > changent son son, m la coupe, s enregistre
 /// son et volume de chaque voix dans le descriptif.
+///
+/// La partition s'affiche dans le navigateur pendant la lecture (View.fs), mesure en cours surlignée ;
+/// --no-view s'en passe.
 module Play
 
 open System
@@ -23,7 +26,8 @@ open Instrumentation
 open TwitchOsc.Osc
 
 /// Joue les mouvements `partitions` (leurs <mouvement>.mid) de la banque `racine`. Options : --host,
-/// --port, --reply, --duration, --speed, --volume, --threshold, --ratio, --marker (avec valeur), --score (sans).
+/// --port, --reply, --duration, --speed, --volume, --threshold, --ratio, --marker, --view-port (avec valeur),
+/// --score, --no-view (sans).
 let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     let opt cle defaut = opts.TryFind cle |> Option.defaultValue defaut
     let brut = opts.ContainsKey "--score"
@@ -79,6 +83,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     envoyerCompression ()
 
     Console.CancelKeyPress.Add(fun _ -> pd.Send("/lecteur/lecture", [ I 0 ]))
+    let vue = not (opts.ContainsKey "--no-view") && View.demarrer true (int (opt "--view-port" "9180"))
     let interactif = not Console.IsInputRedirected
     let aideTouches () =
         printfn "space pause · n next · q quit · + / - speed · v / V main volume · c / C threshold · r / R ratio"
@@ -88,7 +93,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     let sons = catalogue |> Map.toList |> List.map fst   // ordre alphabétique, pour < / >
 
     /// Joue un MIDI ; rend false si l'utilisateur a demandé l'arrêt.
-    let jouer (midi: string) =
+    let jouer (midi: string, partition: string) =
         // réglages en cours : son et volume de chaque voix, modifiables pendant la lecture
         let voix = voixPour racine midi |> Array.ofList
         let mutable choisie = 0
@@ -114,6 +119,12 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 Midi.ecrire extrait (Excerpt.cut f start finish)
                 printfn "\n▶ %s, %s%s" (Path.GetFileName midi) (if first = last then "mark " + first else sprintf "marks %s to %s" first last) echelleAffichee
                 extrait, start
+        // partition gravée pour la vue (en cache ; la première fois, gravure avant la lecture)
+        if vue then
+            let dossier, pages =
+                View.preparer (Banque.Lieux.script "score.fsx")
+                    [ Banque.Lieux.script "events.ly"; Banque.Lieux.script "lyscan.fsx"; Banque.Lieux.script "lilypond.sb" ] partition
+            View.afficher (Path.GetFileName dossier) (Path.GetFileNameWithoutExtension partition) dossier pages
         pd.Send("/lecteur/charger", [ S fichier ])
         for i in 0 .. voix.Length - 1 do
             ligne i
@@ -175,6 +186,15 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             let maintenant = DateTime.Now
             if not enPause then joue <- joue + (maintenant - dernierInstant).TotalSeconds * float vitesse / 100.0
             dernierInstant <- maintenant
+            // vue : mesure jouée et position dans la mesure (entre son début et celui de la suivante)
+            if vue then
+                let maintenantS = departSecondes + joue
+                match mesures |> Array.tryFindIndexBack (fun (d, _) -> d <= maintenantS + 0.001) with
+                | Some i ->
+                    let d0, m = mesures[i]
+                    let fraction = if i + 1 < mesures.Length then (maintenantS - d0) / (fst mesures[i + 1] - d0) else 0.0
+                    View.position m (max 0.0 (min 1.0 fraction)) enPause
+                | None -> ()
             match mesures |> Array.filter (fun (d, _) -> d <= departSecondes + joue + 0.001) |> Array.tryLast with
             | Some(_, m) when m <> mesureAffichee && interactif ->
                 mesureAffichee <- m
@@ -265,4 +285,4 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     let rec suite = function
         | m :: reste -> if jouer m then suite reste
         | [] -> ()
-    suite midis
+    suite (List.zip midis partitions)

@@ -25,6 +25,7 @@
     <Compile Include="src/Empreintes.fs" />
     <Compile Include="src/Etapes.fs" />
     <Compile Include="src/Doctor.fs" />
+    <Compile Include="src/View.fs" />
     <Compile Include="src/Play.fs" />
     <Compile Include="src/Program.fs" />
   </ItemGroup>

@@ -19,6 +19,8 @@ bank list                       # mouvements numérotés : titre, durée, versio
 bank list orage                 # recherche : tous les mots, dans titre, tags, description, sonnet…
 bank play 7-9                   # par numéros (pd/stream.pd ouvert) ; ou : bank play Winter, bank play pluie
 bank play 1 --marker A          # seulement la partie A (jusqu'au repère suivant) ; aussi --marker 2, --marker A-C
+                                # la partition s'affiche dans le navigateur (http://127.0.0.1:9180), mesure en cours surlignée ;
+                                # gravée une fois par version de la partition (en cache) ; --no-view pour s'en passer
 bank status                     # à jour, périmé, retouché à la main
 bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
 bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
@@ -26,6 +28,7 @@ bank validate 1-3               # valide des mouvements ; l'œuvre passe dans va
 bank unvalidate 2               # retour à valider (l'œuvre revient dans to-validate/)
 bank markers 11                 # repères en mesures (version jouée ; --score : la partition) ; aussi dump, cmp 11 <fichier>
 bank tempo 1                    # tempo calculé, d'où vient chaque valeur, tempo de chaque partie, comment le changer
+bank score 4 --marker C         # partition gravée (source corrigée), mesures numérotées, PDF ouvert ; ce que change score.patch
 bank markers help               # aide de chaque commande
 ```
 
@@ -50,6 +53,12 @@ un CC 93 (chorus) ou d'autres effets sont à noter dans `[to_listen]` du descrip
 Un écart avec la référence se traite à la main : octave décalée (ancien mode relatif) → retouche dans
 `edits.json` ; durées seules (articulations rendues par LilyPond récent) → `acceptedDifference` + `differenceType`.
 
+Un défaut d'écriture de l'édition (mesure mal écrite, indication de tempo oubliée, respiration ou « Solo » manquants)
+se corrige dans la source, jamais dans les scripts : `score.patch` dans l'œuvre, appliqué après `corrections.patch`
+(fichiers `a/` = source convertie, `b/` = source corrigée, `diff -ruN a b`). `build.fsx` compare la conversion seule à la
+référence Mutopia, puis compile la source corrigée pour la banque. Exemple : Été I (3/8 réécrit en 3/4, Tempo primo,
+`\breathe`).
+
 ## Interpréter
 
 Le MIDI de la partition (LilyPond) joue tout à la même force, au même tempo, sans ornements. Quatre
@@ -63,15 +72,17 @@ dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour éc
 
 | outil | rôle | réglages |
 |---|---|---|
-| `tempo.fsx` | indications (Adagio, Presto…) → carte de tempo, selon la battue de la mesure ; points d'orgue (sur une note ou un silence) ; silence aux doubles barres où la mesure change ; retour sans indication à une mesure déjà jouée : son tempo | `[terms]`, `[beat]`, `[fermata]`, `[double_bar]` ; `[[tempo]]` du descriptif pour corriger (`bpm`, ou `marking` pour une indication que la partition a oubliée, `breath = true` pour y déplacer la respiration de la double barre), `[beat]` du descriptif pour changer la battue d'une mesure (Été I : `"3/8" = "eighth"`) |
+| `tempo.fsx` | indications (Adagio, Presto…, Tempo primo) → carte de tempo, selon la battue de la mesure ; levée (`\partial`, exportée par `events.ly`) : mesure 0, posée dans la version jouée (méta `pickup`) pour que tous les outils numérotent comme la partition ; points d'orgue (sur une note ou un silence) ; silence aux doubles barres où la mesure change et aux `\breathe` (qui remplacent celui d'une double barre dans la même mesure) ; retour sans indication à une mesure déjà jouée : son tempo | `[terms]`, `[beat]`, `[fermata]`, `[double_bar]` ; `[[tempo]]` du descriptif pour corriger (`bpm`, ou `marking` pour une indication que la partition a oubliée, `breath = true` pour y déplacer la respiration de la double barre), `[beat]` du descriptif pour changer la battue d'une mesure |
 | `dynamics.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; Solo / Tutti | `[nuances]`, `[solo-tutti]` |
 | `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées, longueurs, variation lente bornée | `[phrase]`, `[appui]` |
 | `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour) et mordants, en temps réel | `[ornements.*]` |
 
 Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendant `build.fsx`
 (`events.ly`, qui ne change pas le MIDI). Bibliothèques : `Midi.fs` (lecture/écriture, aussi compilée dans `bank`),
-`Interpretation.fsx` (table, événements). Les sources Mutopia n'ont aucune liaison : le phrasé
-repose sur l'harmonie et la mesure.
+`Interpretation.fsx` (table, événements). Les sources Mutopia (fac-similés baroques) portent peu
+d'articulation : quelques liaisons, des trilles, presque aucun staccato. Le reste du phrasé repose sur
+l'harmonie et la mesure.
+
 
 Le tempo n'est écrit nulle part à la main : `tempo.fsx` le calcule (indication de la partition → plage de
 `[terms]` dans `interpretation.toml`, milieu de la plage) et l'écrit dans la version jouée. `bank tempo <mouvement>`

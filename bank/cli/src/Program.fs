@@ -16,6 +16,9 @@ let aide = """bank — the stream's music bank
                                 --marker <m>     only part m: a mark (A) or its rank (1), up to the
                                                  next mark; or a range of parts (A-C, 2-3)
                                 --duration <s>   stop each movement after s seconds
+                                --no-view        no score in the browser (otherwise shown at
+                                                 http://127.0.0.1:9180, current bar highlighted;
+                                                 --view-port <n> to change the port)
                                 --volume <0-100> --speed <%>   --port 9000 --reply 9001 --host
                                 --threshold <dB> --ratio <n>   compression of the mix (default -3 dB, 20)
                                 keys while playing:
@@ -39,6 +42,12 @@ let aide = """bank — the stream's music bank
   bank tempo <what>             the computed tempo map and where each value comes from (marking and
                                 its range in interpretation.toml, tempo_scale, [[tempo]]), the tempo
                                 of each part, and how to change it
+  bank score <what> [options]   engrave the score as it makes the bank MIDI (Mutopia source, its
+                                corrections and score.patch), with every bar numbered, open the PDF,
+                                and list what score.patch changes (markings, breaths, time, dynamics)
+                                --marker <m>     only part m, as for play (A, 3, A-C)
+                                --bars <a-b>     only these bars
+                                --no-open        do not open the PDF
   bank cmp <a> <b> [--score]    compare two MIDI files note by note (a movement or a file each)
                                 --ignore-durations   compare onsets only
   bank acquire <mutopia path> <work folder>
@@ -125,12 +134,12 @@ let midisDe racine (args: string list) =
 
 // ── jouer ───────────────────────────────────────────────────────────────────────────────────────
 
-let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker" ]
+let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker"; "--view-port" ]
 
 let jouer racine (args: string list) =
     let rec separer quoi (opts: Map<string, string>) = function
         | o :: v :: r when optionsJouer.Contains o -> separer quoi (opts.Add(o, v)) r
-        | "--score" :: r -> separer quoi (opts.Add("--score", "")) r
+        | ("--score" | "--no-view" as o) :: r -> separer quoi (opts.Add(o, "")) r
         | a :: r -> separer (quoi @ [ a ]) opts r
         | [] -> quoi, opts
     let quoi, opts = separer [] Map.empty args
@@ -312,6 +321,20 @@ let main argv =
             match choisir (racine banqueOpt) [ oeuvre ] with
             | [ o ] -> Etapes.lancer (script scripts["prepare"] :: o.Dossier :: reste)
             | os -> failwithf "%s matches %d works: prepare needs exactly one" oeuvre os.Length
+        | [ "score" ] -> aideDe "score" |> ignore; 2
+        | "score" :: reste ->
+            // gravure par score.fsx, mouvement par mouvement ; les options passent telles quelles
+            let rec separer quoi opts = function
+                | ("--marker" | "--bars" as o) :: v :: r -> separer quoi (opts @ [ o; v ]) r
+                | "--no-open" :: r -> separer quoi (opts @ [ "--no-open" ]) r
+                | a :: r -> separer (quoi @ [ a ]) opts r
+                | [] -> quoi, opts
+            let quoi, opts = separer [] [] reste
+            designer (racine banqueOpt) quoi
+            |> List.map (fun m ->
+                printfn "  %3d  %s" m.Numero m.Titre
+                Etapes.lancer ([ script "score.fsx"; m.Oeuvre.Dossier; Path.GetFileName m.Mid ] @ opts))
+            |> List.fold max 0
         | [ "tempo" ] -> aideDe "tempo" |> ignore; 2
         | "tempo" :: reste ->
             // carte calculée par tempo.fsx sur la partition, sans rien écrire

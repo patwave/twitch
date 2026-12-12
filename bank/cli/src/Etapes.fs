@@ -1,5 +1,5 @@
 /// Les étapes de la chaîne, leurs entrées et leurs sorties, et leur exécution par les scripts F#.
-///   construire (par œuvre)    : source + corrections → MIDI de partition + événements
+///   construire (par œuvre)    : source + corrections (+ score.patch) → MIDI de partition + événements
 ///   interpreter (par mouvement) : MIDI + événements + interpretation.toml + descriptif → .played.mid
 module Banque.Etapes
 
@@ -23,6 +23,8 @@ let entreesConstruire (racine: string) (o: Oeuvre) =
       yield Path.Combine(o.Dossier, "build.json")
       let r = Path.Combine(o.Dossier, "edits.json")
       if File.Exists r then yield r
+      let p = Path.Combine(o.Dossier, "score.patch")
+      if File.Exists p then yield p
       yield Path.Combine(racine, "bank.json")
       for s in [ "build.fsx"; "events.ly"; "lyscan.fsx"; "midicmp.fsx"; "lilypond.sb" ] -> script s ]
 

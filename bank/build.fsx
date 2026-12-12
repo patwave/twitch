@@ -5,7 +5,8 @@
 // Étapes : version de LilyPond conforme à bank.json → copie de source/ dans un dossier
 // temporaire → corrections.patch → liste blanche du Scheme (lyscan) → LilyPond dans le bac à
 // sable (pas de réseau, écriture limitée à la sortie) → comparaison note par note avec le MIDI
-// de référence Mutopia → comparaison octet par octet avec le MIDI commité. LilyPond exporte en même
+// de référence Mutopia → score.patch s'il existe (défauts d'écriture de la partition corrigés dans la
+// source), LilyPond à nouveau → comparaison octet par octet avec le MIDI commité. LilyPond exporte en même
 // temps les événements de la partition (events.ly → <mouvement>.events.tsv), lus par les
 // outils d'interprétation (interpret.fsx) ; le MIDI n'en est pas changé.
 // Sans --write, rien n'est modifié dans la banque : on vérifie seulement.
@@ -72,34 +73,28 @@ let code2, journal2 = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "lyscan.
 printf "%s" journal2
 if code2 <> 0 then echouer "allow list: source refused, check it by hand"
 
-// 4. à 6. Chaque cible
-let mutable problemes = 0
-for cible in construction.GetProperty("targets").EnumerateArray() do
+// 4. Chaque cible, source convertie seule : comparaison avec la référence Mutopia. Elle vérifie la
+//    conversion ; les corrections de la partition (score.patch) n'y entrent pas.
+let cibles = construction.GetProperty("targets").EnumerateArray() |> List.ofSeq
+let compiler (dossierSortie: string) (cible: JsonElement) =
     let ly = cible.GetProperty("ly").GetString()
-    let mid = cible.GetProperty("mid").GetString()
-    let nom = Path.GetFileNameWithoutExtension mid
+    let nom = Path.GetFileNameWithoutExtension(cible.GetProperty("mid").GetString())
+    Directory.CreateDirectory dossierSortie |> ignore
     let code, journal =
         lancer tmp "sandbox-exec"
             [ "-f"; Path.Combine(outils, "lilypond.sb"); "-D"; "SORTIE=" + sortie
               "lilypond"; "-dno-print-pages"; "-dmidi-extension=mid"
               "-dinclude-settings=" + Path.Combine(outils, "events.ly")
-              "-o"; Path.Combine(sortie, nom); ly ]
-    let produit = Path.Combine(sortie, nom + ".mid")
+              "-o"; Path.Combine(dossierSortie, nom); ly ]
+    let produit = Path.Combine(dossierSortie, nom + ".mid")
     if code <> 0 || not (File.Exists produit) then
         echouer (sprintf "%s: LilyPond failed\n%s" ly journal)
-    // Événements de la partition (events.ly) : à côté du MIDI, pour les outils d'interprétation
-    let evenements = Path.Combine(sortie, nom + ".events.tsv")
-    if not (File.Exists evenements) then echouer (sprintf "%s: events not produced" ly)
-    let evenementsBanque = Path.Combine(oeuvre, nom + ".events.tsv")
-    if File.Exists evenementsBanque && File.ReadAllBytes evenementsBanque = File.ReadAllBytes evenements then
-        printfn "%s: events unchanged" (Path.GetFileName evenementsBanque)
-    elif ecrire then
-        File.Copy(evenements, evenementsBanque, true)
-        printfn "%s: events WRITTEN to the bank" (Path.GetFileName evenementsBanque)
-    else
-        printfn "%s: events DIFFERENT or missing (run again with --write)" (Path.GetFileName evenementsBanque)
-        problemes <- problemes + 1
-    // Comparaison avec la référence Mutopia
+    produit
+let mutable problemes = 0
+let conversion = Path.Combine(sortie, "conversion")
+for cible in cibles do
+    let mid = cible.GetProperty("mid").GetString()
+    let produit = compiler conversion cible
     let reference = Path.Combine(oeuvre, cible.GetProperty("reference").GetString())
     let codeCmp, rapport = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit ]
     let accepte =
@@ -120,6 +115,39 @@ for cible in construction.GetProperty("targets").EnumerateArray() do
         else printfn "%s: accepted difference from the reference (%s%s)" mid (if typeEcart = "durations" then "same onsets; " else "") raison
     | _, None ->
         printfn "%s: DIFFERENCE NOT ACCEPTED from the reference\n%s" mid rapport
+        problemes <- problemes + 1
+
+// 5. Corrections de la partition (score.patch, facultatif) : les défauts d'écriture de l'édition
+//    (mesure mal écrite, indication oubliée…), corrigés dans la source, après la conversion.
+let cheminPartition = Path.Combine(oeuvre, "score.patch")
+let produits =
+    if File.Exists cheminPartition then
+        let code, journal = lancer tmp "patch" [ "-s"; "-p1"; "-i"; cheminPartition ]
+        if code <> 0 then echouer ("score.patch does not apply:\n" + journal)
+        printfn "score corrections applied"
+        let code2, journal2 = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "lyscan.fsx"); tmp ]
+        printf "%s" journal2
+        if code2 <> 0 then echouer "allow list: corrected source refused, check it by hand"
+        let corrige = Path.Combine(sortie, "score")
+        cibles |> List.map (compiler corrige)
+    else
+        cibles |> List.map (fun c -> Path.Combine(conversion, Path.GetFileNameWithoutExtension(c.GetProperty("mid").GetString()) + ".mid"))
+
+// 6. MIDI et événements de la banque
+for cible, produit in List.zip cibles produits do
+    let mid = cible.GetProperty("mid").GetString()
+    let nom = Path.GetFileNameWithoutExtension mid
+    // Événements de la partition (events.ly) : à côté du MIDI, pour les outils d'interprétation
+    let evenements = Path.ChangeExtension(produit, ".events.tsv")
+    if not (File.Exists evenements) then echouer (sprintf "%s: events not produced" mid)
+    let evenementsBanque = Path.Combine(oeuvre, nom + ".events.tsv")
+    if File.Exists evenementsBanque && File.ReadAllBytes evenementsBanque = File.ReadAllBytes evenements then
+        printfn "%s: events unchanged" (Path.GetFileName evenementsBanque)
+    elif ecrire then
+        File.Copy(evenements, evenementsBanque, true)
+        printfn "%s: events WRITTEN to the bank" (Path.GetFileName evenementsBanque)
+    else
+        printfn "%s: events DIFFERENT or missing (run again with --write)" (Path.GetFileName evenementsBanque)
         problemes <- problemes + 1
     // Comparaison avec le MIDI commité
     let commite = Path.Combine(oeuvre, mid)

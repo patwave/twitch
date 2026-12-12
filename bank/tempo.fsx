@@ -4,7 +4,8 @@
 //
 // Lit les indications de tempo de la partition (<mouvement>.events.tsv, à côté du MIDI de la
 // banque), les traduit par la table interpretation.toml (milieu de la plage du terme, pour la battue
-// de la mesure), allonge les points d'orgue, et remplace tous les tempos du MIDI par cette carte.
+// de la mesure), « Tempo primo » (le tempo du début), allonge les points d'orgue, pose un silence aux
+// respirations (\breathe, doubles barres où la mesure change), et remplace tous les tempos du MIDI par cette carte.
 // Le descriptif peut corriger : [[tempo]] bar = N, bpm = X (beat = T facultatif, à partir de 1), et
 // tempo_scale = x, qui multiplie les tempos des indications (0.92 = 8 % plus lent ; bank play, touche s).
 #load "Interpretation.fsx"
@@ -27,8 +28,12 @@ let racine = racineBanque (Path.GetDirectoryName(Path.GetFullPath evenementsChem
 let table = lireTable racine
 let f = Midi.lire entree
 let div = f.Division
-let sigs = Midi.signatures f
 let evs = lireEvenements evenementsChemin
+// levée (\partial, exportée par events.ly) : la mesure 1 commence après elle ; posée dans la version jouée
+// (méta « pickup »), pour que les outils suivants et bank play comptent les mesures comme la partition
+let levee =
+    evs |> List.tryFind (fun e -> e.Type = "partial") |> Option.map (fun e -> tick div (float e.Valeurs[0])) |> Option.defaultValue 0
+let sigs = Midi.avecLevee div levee (Midi.signatures f)
 
 // Termes de la table, du plus long au plus court : « allegro non molto » avant « allegro ».
 let termes =
@@ -106,7 +111,7 @@ let indications0 =
 // 2. Points de changement : indications et changements de mesure (la battue change avec la mesure).
 let points =
     (indications0 |> List.map (fun (t, k, src) -> t, Some(k, src)))
-    @ (sigs |> List.map (fun (t, _, _) -> t, None))
+    @ (sigs |> List.map (fun (t, _, _) -> max 0 t, None))
     |> List.groupBy fst
     |> List.map (fun (t, l) -> t, l |> List.tryPick snd)
     |> List.sortBy fst
@@ -136,8 +141,6 @@ let carteBase =
             sprintf "%s%s: %s = %.0f, middle of %s in interpretation.toml" terme
                 (if echelle = 1.0 then "" else sprintf " × %g (tempo_scale)" echelle) unite battue origine
         yield t, noire * echelle, etiquette ]
-    |> List.fold (fun acc (t, n, l) -> match acc with (_, n0, _) :: _ when n0 = n -> acc | _ -> (t, n, l) :: acc) []
-    |> List.rev
 
 // 3. Corrections du descriptif : [[tempo]] bar, beat, bpm.
 // breath = true : la respiration de la double barre précédente est déplacée là (Été I, mesure 52 : le sol
@@ -176,10 +179,31 @@ let corrections =
                 yield t, noire, sprintf "%s = %.0f, [[tempo]] bar = %d in the description" (battueDe num den) battue mesure ]
         | _ -> []
 
-let carteCorrigee =
+let carteCorrigee0 =
     let corrigees = corrections |> List.map (fun (t, _, _) -> t) |> Set.ofList
     (carteBase |> List.filter (fun (t, _, _) -> not (corrigees.Contains t))) @ corrections
     |> List.sortBy (fun (t, _, _) -> t)
+
+// 3 ter. « Tempo primo » (ou « Tempo I ») : le tempo du début du mouvement, correction du descriptif comprise.
+let primos =
+    evs
+    |> List.filter (fun e -> e.Type = "text" && not e.Grace)
+    |> List.filter (fun e -> let n = normaliser (String.Join(" ", e.Valeurs)) in n.Contains " tempo primo " || n.Trim() = "tempo i")
+    |> List.map (fun e -> tick div e.Rondes)
+    |> List.distinct
+    |> List.filter (fun t -> t > 0 && not (corrections |> List.exists (fun (tc, _, _) -> tc = t)))
+let carteCorrigee =
+    match carteCorrigee0 with
+    | [] -> []
+    | (_, n0, _) :: _ ->
+        let ps = Set.ofList primos
+        (carteCorrigee0 |> List.filter (fun (t, _, _) -> not (ps.Contains t)))
+        @ [ for t in primos ->
+              let _, num, den = sigA t
+              let b = battueDe num den
+              let v = match b with "eighth" -> n0 * 2.0 | "dotted-quarter" -> n0 / 1.5 | "bar" -> n0 / (4.0 * float num / float den) | _ -> n0
+              t, n0, sprintf "tempo primo: %s = %.0f, tempo of bar 1" b v ]
+        |> List.sortBy (fun (t, _, _) -> t)
 
 // 3 bis. Retour sans indication à une mesure déjà jouée (Été I, mesure 52 : 4/4 → 3/8) : on reprend le tempo
 // qu'avait cette mesure, au lieu de relire la dernière indication dans l'unité de la nouvelle mesure
@@ -188,7 +212,7 @@ let carte =
     let tempoDans t = carteCorrigee |> List.filter (fun (t2, _, _) -> t2 <= t) |> List.last |> fun (_, n, _) -> n
     let reprises =
         [ for (t, num, den) in sigs do
-            let marquee = indications0 |> List.exists (fun (ti, _, _) -> ti = t)
+            let marquee = indications0 |> List.exists (fun (ti, _, _) -> ti = t) || List.contains t primos
             let corrigee = corrections |> List.exists (fun (tc, _, _) -> tc = t)
             if t > 0 && not marquee && not corrigee then
                 match sigs |> List.filter (fun (t0, n0, d0) -> t0 < t && n0 = num && d0 = den) |> List.tryLast with
@@ -201,6 +225,10 @@ let carte =
                 | None -> () ]
     let ticks = reprises |> List.map (fun (t, _, _) -> t) |> Set.ofList
     (carteCorrigee |> List.filter (fun (t, _, _) -> not (ticks.Contains t))) @ reprises |> List.sortBy (fun (t, _, _) -> t)
+    // deux tempos égaux qui se suivent : le second ne change rien. Fusionnés à la fin seulement : plus tôt,
+    // une indication pouvait disparaître derrière un tempo provisoire que la suite remplace (Été I, mesure 78)
+    |> List.fold (fun acc (t, n, l) -> match acc with (_, n0, _) :: _ when n0 = n -> acc | _ -> (t, n, l) :: acc) []
+    |> List.rev
 
 // 4. Points d'orgue : la note la plus longue qui commence là est tenue `allongement` fois ; sur un
 //    silence, c'est le silence qui l'est, jusqu'à la note suivante.
@@ -233,6 +261,14 @@ let respirations =
     |> List.distinct
     |> List.filter (fun t -> t > 0 && changements.Contains t)
     |> fun barres ->
+        // respiration écrite (\breathe) : un silence là où elle tombe ; dans la mesure qui suit une double
+        // barre, elle remplace la respiration tacite de cette barre (Été I, mesure 52 : le sol qui finit le
+        // coucou est écrit après la barre, la respiration après lui)
+        let ecrites = evs |> List.filter (fun e -> e.Type = "breathe" && not e.Grace) |> List.map (fun e -> tick div e.Rondes) |> List.distinct
+        let mesureDe t = let (m, _, _, _) = Midi.position div sigs t in m
+        let remplacees = barres |> List.filter (fun b -> ecrites |> List.exists (fun s -> s > b && mesureDe s = mesureDe b)) |> Set.ofList
+        (barres |> List.filter (fun b -> not (remplacees.Contains b))) @ ecrites |> List.distinct |> List.sort
+    |> fun barres ->
         // une respiration déplacée (breath = true) remplace celle de la dernière double barre avant elle
         let deplacees = souffles |> List.choose (fun s -> barres |> List.filter (fun b -> b <= s) |> List.tryLast) |> Set.ofList
         (barres |> List.filter (fun b -> not (deplacees.Contains b))) @ souffles |> List.sort
@@ -240,7 +276,8 @@ let respirations =
     // tempo reste au-dessus de 4 à la noire : le format MIDI ne peut pas écrire plus lent (24 bits)
     |> List.map (fun t -> t - 2 - max (div / 32) (int (ceil (4.0 * float div * respiration / 60.0))), t - 2)
 let metas =
-    [ for (t, n, l) in carte do
+    [ if levee > 0 then yield { Midi.Tick = 0; Midi.Ev = Midi.metaLevee levee }
+      for (t, n, l) in carte do
         yield { Midi.Tick = t; Midi.Ev = Midi.tempoMeta n }
         // repère pour bank play, qui annonce le prochain tempo : le début de l'étiquette (« allegro: eighth = 128 »)
         let court = match l.IndexOf ", " with -1 -> l | i -> l.Substring(0, i)
@@ -273,7 +310,7 @@ if not orgues.IsEmpty then
     printfn "  fermatas: bars %s, held ×%g ([fermata] stretch in interpretation.toml)" (String.Join(", ", ms)) allongement
 if not respirations.IsEmpty then
     let ms = respirations |> List.map (fun (_, t) -> mesureDe (t + 2))
-    printfn "  breaths (double bars, or breath = true in the description): before bar %s, silence of %g s ([double_bar] pause_s in interpretation.toml)" (String.Join(", ", ms)) respiration
+    printfn "  breaths (double bars, \\breathe in the score, or breath = true in the description): before bar %s, silence of %g s ([double_bar] pause_s in interpretation.toml)" (String.Join(", ", ms)) respiration
 // Tempo au début de chaque partie (repères de la partition), pour savoir quoi écrire dans [[tempo]].
 let reperes =
     f.Pistes |> List.collect (fun p -> p.Evenements |> List.choose (fun h ->

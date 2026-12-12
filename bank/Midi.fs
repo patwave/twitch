@@ -179,7 +179,27 @@ let secondes (division: int) (carte: (int * int) list) (tick: int) =
     | premier :: suite -> go 0.0 premier suite
     | [] -> float tick * 0.5 / float division
 
-/// Mesures (tick de début, numérateur, dénominateur), d'après les signatures du fichier.
+/// Méta texte de la levée (\partial), posé au tick 0 par tempo.fsx dans la version jouée : « pickup <ticks> ».
+let metaLevee (ticks: int) = Meta(0x01, Text.Encoding.ASCII.GetBytes(sprintf "pickup %d" ticks))
+
+/// Durée de la levée en ticks (0 sans levée), d'après le méta « pickup ».
+let levee (f: Fichier) =
+    f.Pistes |> List.tryPick (fun p -> p.Evenements |> List.tryPick (fun h ->
+        match h.Ev with
+        | Meta(0x01, d) when h.Tick = 0 ->
+            let s = Text.Encoding.ASCII.GetString d
+            if s.StartsWith "pickup " then Some(int (s.Substring 7)) else None
+        | _ -> None))
+    |> Option.defaultValue 0
+
+/// Mesures avec une levée : la première mesure commence `ticks` avant sa fin réelle, à un tick négatif
+/// (la levée est la mesure 0, la mesure 1 commence après elle, comme LilyPond la numérote).
+let avecLevee (division: int) (ticks: int) (sigs: (int * int * int) list) =
+    match sigs with
+    | (0, num, den) :: reste when ticks > 0 -> (ticks - division * 4 * num / den, num, den) :: reste
+    | _ -> sigs
+
+/// Mesures (tick de début, numérateur, dénominateur), d'après les signatures du fichier et sa levée.
 let signatures (f: Fichier) =
     f.Pistes
     |> List.collect (fun p -> p.Evenements |> List.choose (fun h ->
@@ -187,8 +207,9 @@ let signatures (f: Fichier) =
     |> List.distinctBy (fun (t, _, _) -> t)
     |> List.sortBy (fun (t, _, _) -> t)
     |> function [] -> [ (0, 4, 4) ] | l -> l
+    |> avecLevee f.Division (levee f)
 
-/// Position métrique d'un tick : (numéro de mesure à partir de 1, temps dans la mesure à partir de 0
+/// Position métrique d'un tick : (numéro de mesure à partir de 1, 0 pour une levée, temps dans la mesure à partir de 0
 /// en fraction de temps, signature). Le temps est la noire, ou la noire pointée en x/8 composé.
 let position (division: int) (sigs: (int * int * int) list) (tick: int) =
     let rec go mesure (t0, num, den) reste =
@@ -202,4 +223,6 @@ let position (division: int) (sigs: (int * int * int) list) (tick: int) =
         else
             let nb = (finSegment - t0 + tickMesure - 1) / tickMesure
             go (mesure + nb) (List.head reste) (List.tail reste)
-    go 1 (List.head sigs) (List.tail sigs)
+    // avec une levée, le premier segment commence avant 0 : la levée est la mesure 0
+    let premiere = match sigs with (t0, _, _) :: _ when t0 < 0 -> 0 | _ -> 1
+    go premiere (List.head sigs) (List.tail sigs)

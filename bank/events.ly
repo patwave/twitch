@@ -8,8 +8,9 @@
 % de grâce, négative (0.5-0.0625).
 % Types : note <hauteur MIDI> <durée en rondes>, script <articulation> (trill, fermata, mordent,
 % staccato…), text <texte> (Piano, Solo, Adagio…), dynamic <p|f…>, slur <-1 début|1 fin>,
-% tie, cresc/decresc <-1|1>, mark <texte du \mark>, time <num>/<den>, tempo <unité> <battements>,
-% bar <barre spéciale> (||, |., :|. : les barres simples ne sont pas écrites).
+% tie, breathe (signe de respiration \breathe), cresc/decresc <-1|1>, mark <texte du \mark>, time <num>/<den>, tempo <unité> <battements>,
+% bar <barre spéciale> (||, |., :|. : les barres simples ne sont pas écrites), partial <durée de la levée
+% en rondes> (au moment 0, s'il y a une levée : la mesure 1 commence après elle, comme la gravure la numérote).
 
 \version "2.24.0"
 
@@ -65,6 +66,8 @@
       (evenements-ecrire ctx "slur" (ly:event-property ev 'span-direction)))
      ((tie-event p ev)
       (evenements-ecrire ctx "tie"))
+     ((breathing-event p ev)
+      (evenements-ecrire ctx "breathe"))
      ((crescendo-event p ev)
       (evenements-ecrire ctx "cresc" (ly:event-property ev 'span-direction)))
      ((decrescendo-event p ev)
@@ -73,6 +76,11 @@
 #(define (evenements-barres ctx)
    (make-performer
     ((process-music tr)
+     ;; levée (\partial) : measurePosition est négatif au début (-1/8 pour \partial 8, mesuré en 2.24)
+     (let ((m (ly:context-current-moment ctx))
+           (p (ly:context-property ctx 'measurePosition)))
+       (if (and (zero? (ly:moment-main m)) (ly:moment? p) (negative? (ly:moment-main p)))
+           (evenements-ecrire ctx "partial" (exact->inexact (- (ly:moment-main p))))))
      (let ((b (ly:context-property ctx 'whichBar)))
        (if (and (string? b) (not (member b (list "" "|"))))
            (evenements-ecrire ctx "bar" b))))))
