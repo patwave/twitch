@@ -1,11 +1,13 @@
-name: OBS plugin — Pull Request
+name: OBS plugin — Face Props — Pull Request
 run-name: ${{ github.event.pull_request.title }} pull request run 🚀
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - 'obs/face-props-plugin/**'
-      - '.github/workflows/obs-plugin-*.yaml'
+      - 'obs/face-props-plugin/.github/actions/**'
+      - '.github/workflows/obs-plugin-build-project.yaml'
+      - '.github/workflows/obs-plugin-face-props-pr.yaml'
       - '!**.md'
     branches: [master, main]
     types: [ opened, synchronize, reopened ]
@@ -15,10 +17,11 @@ concurrency:
   group: '${{ github.workflow }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.ref }}'
   cancel-in-progress: true
 jobs:
-
   build-project:
     name: Build Project 🧱
     uses: ./.github/workflows/obs-plugin-build-project.yaml
+    with:
+      plugin: face-props-plugin
     secrets: inherit
     permissions:
       contents: read

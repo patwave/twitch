@@ -1,18 +1,20 @@
 name: OBS plugin — Dispatch
-run-name: Dispatched Repository Actions - ${{ inputs.job }} ⌛️
+run-name: Dispatched build - ${{ inputs.plugin }} ⌛️
 on:
   workflow_dispatch:
     inputs:
-      job:
-        description: Dispatch job to run
+      plugin:
+        description: Plugin to build
         required: true
         type: choice
         options:
-          - build
+          - face-props-plugin
+          - flash-guard-plugin
 permissions:
   contents: write
 jobs:
   check-and-build:
-    if: inputs.job == 'build'
     uses: ./.github/workflows/obs-plugin-build-project.yaml
+    with:
+      plugin: ${{ inputs.plugin }}
     secrets: inherit

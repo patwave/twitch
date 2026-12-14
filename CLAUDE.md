@@ -5,6 +5,7 @@ Monorepo des outils Twitch de Patrice. Chaque sous-projet a son propre CLAUDE.md
 - `osc/` — pont Twitch → OSC vers Pure Data, en F# (.NET 10). Voir `osc/CLAUDE.md`.
 - `obs/face-props/` — source Navigateur OBS (JS, MediaPipe). Importé avec son historique (git subtree) depuis patwave/obs-face-props.
 - `obs/face-props-plugin/` — filtre OBS C++. Importé avec son historique depuis patwave/obs-face-props-plugin. Voir `obs/face-props-plugin/CLAUDE.md`.
+- `obs/flash-guard-plugin/` — filtre OBS C++ qui ralentit les clignotements (photosensibilité) et publie son état en OSC. Voir `obs/flash-guard-plugin/CLAUDE.md`.
 - `emotes/` — emotes du chat ; sources lourdes en Git LFS (`.gitattributes` à la racine), exports PNG via `emotes/export.sh`.
 - `bank/` — outils F# de la banque musicale (acquisition Mutopia, LilyPond en bac à sable, écoute, analyse MIDI). Voir `bank/README.md`.
 - `pd/` — moteur audio Pure Data (`stream.pd`), commandé en OSC par le F#. Voir `pd/README.md`.
@@ -22,9 +23,11 @@ Monorepo des outils Twitch de Patrice. Chaque sous-projet a son propre CLAUDE.md
 - Tout dépôt se clone sous `~/repo`.
 - **Aucun chemin en dur**, ni absolu ni propre au poste : un outil reçoit ses chemins en argument (la banque se retrouve en remontant jusqu'à `bank.json`) ; un patch reçoit ses fichiers par message et trouve ses ressources par un `declare -path` relatif au patch (les dépôts voisins sous `~/repo`). Un outil peut trouver ses fichiers voisins par `__SOURCE_DIRECTORY__`.
 
-## CI du plugin OBS
+## CI des plugins OBS
 
-Les workflows sont à la racine (`.github/workflows/obs-plugin-*.yaml`) mais les actions composites et scripts
-restent dans `obs/face-props-plugin/.github/` : les scripts trouvent la racine du plugin depuis leur propre
-emplacement, et les actions reçoivent `workingDirectory: obs/face-props-plugin`. Les pushes de branche ne
-déclenchent la CI que si `obs/face-props-plugin/**` change. Release : tag `face-props-plugin/X.Y.Z`.
+Workflows à la racine (`.github/workflows/obs-plugin-*.yaml`) : `obs-plugin-build-project.yaml` et
+`obs-plugin-release.yaml` sont réutilisables et prennent `plugin` (dossier sous `obs/`) ; chaque plugin a son
+`obs-plugin-<nom>-push.yaml` et son `-pr.yaml`, avec son filtre de chemins. Les actions composites sont partagées
+dans `obs/face-props-plugin/.github/actions/` (un `uses:` local n'accepte pas d'expression) ; chaque plugin garde
+ses propres `.github/scripts/`, que l'action lance depuis `workingDirectory`. Release : tag `<plugin>/X.Y.Z`
+(ex. `flash-guard-plugin/0.1.0`), qui crée une release brouillon avec les binaires.

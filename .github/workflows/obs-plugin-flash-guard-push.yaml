@@ -1,0 +1,38 @@
+name: OBS plugin — Flash Guard — Push
+run-name: ${{ github.ref_name }} push run 🚀
+on:
+  push:
+    branches:
+      - master
+      - main
+      - 'release/**'
+    paths:
+      - 'obs/flash-guard-plugin/**'
+      - 'obs/face-props-plugin/.github/actions/**'
+      - '.github/workflows/obs-plugin-build-project.yaml'
+      - '.github/workflows/obs-plugin-release.yaml'
+      - '.github/workflows/obs-plugin-flash-guard-push.yaml'
+    tags:
+      - 'flash-guard-plugin/*'
+permissions:
+  contents: write
+jobs:
+  build-project:
+    name: Build Project 🧱
+    uses: ./.github/workflows/obs-plugin-build-project.yaml
+    with:
+      plugin: flash-guard-plugin
+    secrets: inherit
+    permissions:
+      contents: read
+
+  create-release:
+    name: Release 🛫
+    if: github.ref_type == 'tag'
+    needs: build-project
+    uses: ./.github/workflows/obs-plugin-release.yaml
+    with:
+      plugin: flash-guard-plugin
+      pluginName: ${{ needs.build-project.outputs.pluginName }}
+    permissions:
+      contents: write

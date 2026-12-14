@@ -1,32 +1,21 @@
-name: OBS plugin — Push
-run-name: ${{ github.ref_name }} push run 🚀
+name: OBS plugin — Release
 on:
-  push:
-    branches:
-      - master
-      - main
-      - 'release/**'
-    paths:
-      - 'obs/face-props-plugin/**'
-      - '.github/workflows/obs-plugin-*.yaml'
-    tags:
-      - 'face-props-plugin/*'
+  workflow_call:
+    inputs:
+      plugin:
+        description: Dossier du plugin sous obs/, aussi préfixe du tag (plugin/X.Y.Z)
+        required: true
+        type: string
+      pluginName:
+        description: Nom affiché dans le titre de la release
+        required: true
+        type: string
 permissions:
   contents: write
 jobs:
-
-  build-project:
-    name: Build Project 🧱
-    uses: ./.github/workflows/obs-plugin-build-project.yaml
-    secrets: inherit
-    permissions:
-      contents: read
-
   create-release:
     name: Create Release 🛫
-    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
-    needs: build-project
     defaults:
       run:
         shell: bash
@@ -38,8 +27,8 @@ jobs:
           if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
           shopt -s extglob
 
-          # Tag de la forme face-props-plugin/X.Y.Z : on retire le préfixe
-          version="${GITHUB_REF_NAME#face-props-plugin/}"
+          # Tag de la forme <plugin>/X.Y.Z : on retire le préfixe
+          version="${GITHUB_REF_NAME#${{ inputs.plugin }}/}"
           case "${version}" in
             +([0-9]).+([0-9]).+([0-9]) )
               echo 'validTag=true' >> $GITHUB_OUTPUT
@@ -107,7 +96,7 @@ jobs:
           draft: true
           prerelease: ${{ fromJSON(steps.check.outputs.prerelease) }}
           tag_name: ${{ github.ref_name }}
-          name: ${{ needs.build-project.outputs.pluginName }} ${{ steps.check.outputs.version }}
+          name: ${{ inputs.pluginName }} ${{ steps.check.outputs.version }}
           body_path: ${{ github.workspace }}/CHECKSUMS.txt
           files: |
             ${{ github.workspace }}/*.exe

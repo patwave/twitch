@@ -1,6 +1,11 @@
 name: OBS plugin — Build Project
 on:
   workflow_call:
+    inputs:
+      plugin:
+        description: Dossier du plugin sous obs/ (ex. face-props-plugin)
+        required: true
+        type: string
     outputs:
       pluginName:
         description: Project name detected by parsing build spec file
@@ -62,8 +67,8 @@ jobs:
           done
           echo "commitHash=${GITHUB_SHA:0:9}" >> $GITHUB_OUTPUT
 
-          plugin_name="$(grep 'name' obs/face-props-plugin/buildspec.json | sed -E -e 's/^.+"name":[^"]+"(.+)",?$/\1/g')"
-          plugin_display_name="$(grep 'displayName' obs/face-props-plugin/buildspec.json | sed -E -e 's/^.+"displayName":[^"]+"(.+)",?$/\1/g' || echo "")"
+          plugin_name="$(grep 'name' obs/${{ inputs.plugin }}/buildspec.json | sed -E -e 's/^.+"name":[^"]+"(.+)",?$/\1/g')"
+          plugin_display_name="$(grep 'displayName' obs/${{ inputs.plugin }}/buildspec.json | sed -E -e 's/^.+"displayName":[^"]+"(.+)",?$/\1/g' || echo "")"
 
           if [[ "${plugin_display_name}" ]]; then
             echo "pluginName=${plugin_display_name}" >> $GITHUB_OUTPUT
@@ -107,7 +112,7 @@ jobs:
           local product_name
           local product_version
           read -r product_name product_version <<< \
-            "$(jq -r '. | {name, version} | join(" ")' obs/face-props-plugin/buildspec.json)"
+            "$(jq -r '. | {name, version} | join(" ")' obs/${{ inputs.plugin }}/buildspec.json)"
 
           print "pluginName=${product_name}" >> $GITHUB_OUTPUT
           print "pluginVersion=${product_version}" >> $GITHUB_OUTPUT
@@ -115,10 +120,10 @@ jobs:
       - uses: actions/cache/restore@v6
         id: ccache-cache
         with:
-          path: ${{ github.workspace }}/obs/face-props-plugin/.ccache
-          key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}
+          path: ${{ github.workspace }}/obs/${{ inputs.plugin }}/.ccache
+          key: ${{ runner.os }}-${{ inputs.plugin }}-ccache-${{ needs.check-event.outputs.config }}
           restore-keys: |
-            ${{ runner.os }}-ccache-
+            ${{ runner.os }}-${{ inputs.plugin }}-ccache-
 
       - name: Set Up Codesigning 🔑
         uses: ./obs/face-props-plugin/.github/actions/setup-macos-codesigning
@@ -137,7 +142,7 @@ jobs:
       - name: Build Plugin 🧱
         uses: ./obs/face-props-plugin/.github/actions/build-plugin
         with:
-          workingDirectory: ${{ github.workspace }}/obs/face-props-plugin
+          workingDirectory: ${{ github.workspace }}/obs/${{ inputs.plugin }}
           target: macos-universal
           config: ${{ needs.check-event.outputs.config }}
           codesign: ${{ fromJSON(needs.check-event.outputs.codesign) }}
@@ -146,7 +151,7 @@ jobs:
       - name: Package Plugin 📀
         uses: ./obs/face-props-plugin/.github/actions/package-plugin
         with:
-          workingDirectory: ${{ github.workspace }}/obs/face-props-plugin
+          workingDirectory: ${{ github.workspace }}/obs/${{ inputs.plugin }}
           target: macos-universal
           config: ${{ needs.check-event.outputs.config }}
           package: ${{ fromJSON(needs.check-event.outputs.package) }}
@@ -162,20 +167,20 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-${{ needs.check-event.outputs.commitHash }}
-          path: ${{ github.workspace }}/obs/face-props-plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal.*
+          path: ${{ github.workspace }}/obs/${{ inputs.plugin }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal.*
 
       - name: Upload Debug Symbol Artifacts 🪲
         uses: actions/upload-artifact@v7
         if: ${{ needs.check-event.outputs.config == 'Release' }}
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-${{ needs.check-event.outputs.commitHash }}-dSYMs
-          path: ${{ github.workspace }}/obs/face-props-plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-dSYMs.*
+          path: ${{ github.workspace }}/obs/${{ inputs.plugin }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-dSYMs.*
 
       - uses: actions/cache/save@v6
         if: github.event_name != 'pull_request' && steps.ccache-cache.outputs.cache-hit != 'true'
         with:
-          path: ${{ github.workspace }}/obs/face-props-plugin/.ccache
-          key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}
+          path: ${{ github.workspace }}/obs/${{ inputs.plugin }}/.ccache
+          key: ${{ runner.os }}-${{ inputs.plugin }}-ccache-${{ needs.check-event.outputs.config }}
 
   windows-build:
     name: Build for Windows 🪟
@@ -198,7 +203,7 @@ jobs:
             Set-PSDebug -Trace 1
           }
 
-          $BuildSpec = Get-Content -Path obs/face-props-plugin/buildspec.json -Raw | ConvertFrom-Json
+          $BuildSpec = Get-Content -Path obs/${{ inputs.plugin }}/buildspec.json -Raw | ConvertFrom-Json
           $ProductName = $BuildSpec.name
           $ProductVersion = $BuildSpec.version
 
@@ -208,14 +213,14 @@ jobs:
       - name: Build Plugin 🧱
         uses: ./obs/face-props-plugin/.github/actions/build-plugin
         with:
-          workingDirectory: ${{ github.workspace }}/obs/face-props-plugin
+          workingDirectory: ${{ github.workspace }}/obs/${{ inputs.plugin }}
           target: x64
           config: ${{ needs.check-event.outputs.config }}
 
       - name: Package Plugin 📀
         uses: ./obs/face-props-plugin/.github/actions/package-plugin
         with:
-          workingDirectory: ${{ github.workspace }}/obs/face-props-plugin
+          workingDirectory: ${{ github.workspace }}/obs/${{ inputs.plugin }}
           target: x64
           config: ${{ needs.check-event.outputs.config }}
           package: ${{ fromJSON(needs.check-event.outputs.package) }}
@@ -224,4 +229,4 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-windows-x64-${{ needs.check-event.outputs.commitHash }}
-          path: ${{ github.workspace }}/obs/face-props-plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-windows-x64*.*
+          path: ${{ github.workspace }}/obs/${{ inputs.plugin }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-windows-x64*.*

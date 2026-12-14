@@ -1,0 +1,139 @@
+// Flash Guard : analyse par cellule, limitation de la vitesse de variation, sortie.
+// Les textures d'entrée sont en sRGB non linéaire ; l'historique (16 bits flottants) est linéaire.
+
+uniform float4x4 ViewProj;
+uniform texture2d image;      // Analyze, Mitigate : image source ; Output : historique
+uniform texture2d prev_image; // Mitigate : image affichée à la trame précédente (linéaire)
+uniform texture2d mask_image; // niveau d'atténuation par cellule (R8)
+uniform float2 cell_size;     // Analyze : taille d'une cellule en coordonnées de texture
+uniform float luma_step;      // Mitigate : variation de luminance permise pour cette trame
+uniform float red_step;       // Mitigate : variation de (R − G − B) permise pour cette trame
+uniform float mask_amount;    // Mitigate : 1 = suivre le masque, 0 = l'ignorer
+uniform float global_amount;  // Mitigate : 1 = limiter partout
+uniform float debug_overlay;  // Output : teinte les zones atténuées
+
+sampler_state linear_sampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+sampler_state point_sampler {
+	Filter   = Point;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData v_out;
+	v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	v_out.uv  = v_in.uv;
+	return v_out;
+}
+
+float to_linear_channel(float u)
+{
+	return (u <= 0.04045) ? (u / 12.92) : pow((u + 0.055) / 1.055, 2.4);
+}
+
+float3 to_linear(float3 c)
+{
+	return float3(to_linear_channel(c.r), to_linear_channel(c.g), to_linear_channel(c.b));
+}
+
+float to_srgb_channel(float u)
+{
+	return (u <= 0.0031308) ? (u * 12.92) : (1.055 * pow(u, 1.0 / 2.4) - 0.055);
+}
+
+float3 to_srgb(float3 c)
+{
+	c = saturate(c);
+	return float3(to_srgb_channel(c.r), to_srgb_channel(c.g), to_srgb_channel(c.b));
+}
+
+float luminance(float3 c)
+{
+	return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+// rouge saturé au sens WCAG : R / (R + G + B) ≥ 0,8, mesuré par max(0, R − G − B)
+float saturated_red(float3 c)
+{
+	float s = c.r + c.g + c.b;
+	return (s > 0.0 && c.r >= 0.8 * s) ? max(0.0, c.r - c.g - c.b) : 0.0;
+}
+
+// moyenne de 8 × 8 échantillons répartis dans la cellule
+float4 PSAnalyze(VertData v_in) : TARGET
+{
+	float lum = 0.0;
+	float red = 0.0;
+	for (float j = 0.0; j < 8.0; j += 1.0) {
+		for (float i = 0.0; i < 8.0; i += 1.0) {
+			float2 offset = (float2(i, j) + 0.5) / 8.0 - 0.5;
+			float3 c = to_linear(image.Sample(linear_sampler, v_in.uv + offset * cell_size).rgb);
+			lum += luminance(c);
+			red += saturated_red(c);
+		}
+	}
+	return float4(lum / 64.0, red / 64.0, 0.0, 1.0);
+}
+
+// Rapproche l'image affichée de l'image source, sans dépasser la variation permise là où le masque est actif.
+float4 PSMitigate(VertData v_in) : TARGET
+{
+	float4 src = image.Sample(point_sampler, v_in.uv);
+	float3 cur = to_linear(src.rgb);
+	float3 prv = prev_image.Sample(point_sampler, v_in.uv).rgb;
+	float m = max(mask_image.Sample(linear_sampler, v_in.uv).r * mask_amount, global_amount);
+
+	float3 d = cur - prv;
+	float dy = abs(luminance(d));
+	float dr = abs(max(0.0, cur.r - cur.g - cur.b) - max(0.0, prv.r - prv.g - prv.b));
+	float s = min(1.0, min(luma_step / max(dy, 1e-6), red_step / max(dr, 1e-6)));
+	float k = lerp(1.0, s, m);
+	return float4(prv + d * k, src.a);
+}
+
+float4 PSOutput(VertData v_in) : TARGET
+{
+	float4 c = image.Sample(point_sampler, v_in.uv);
+	float3 rgb = to_srgb(c.rgb);
+	float m = mask_image.Sample(linear_sampler, v_in.uv).r * debug_overlay;
+	rgb = lerp(rgb, float3(0.2, 0.6, 1.0), 0.35 * m); // bleu : le rouge compte lui-même comme risque
+	return float4(rgb, c.a);
+}
+
+technique Analyze
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSAnalyze(v_in);
+	}
+}
+
+technique Mitigate
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSMitigate(v_in);
+	}
+}
+
+technique Output
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSOutput(v_in);
+	}
+}
