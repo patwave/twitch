@@ -95,27 +95,32 @@ let conversion = Path.Combine(sortie, "conversion")
 for cible in cibles do
     let mid = cible.GetProperty("mid").GetString()
     let produit = compiler conversion cible
-    let reference = Path.Combine(oeuvre, cible.GetProperty("reference").GetString())
-    let codeCmp, rapport = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit ]
-    let accepte =
-        match cible.TryGetProperty "acceptedDifference" with
-        | true, v -> Some(v.GetString())
-        | _ -> None
-    match codeCmp, accepte with
-    | 0, _ -> printfn "%s: identical to the Mutopia reference" mid
-    | _, Some raison ->
-        // ecartType = "durations" : l'écart n'est accepté que si les attaques (début, hauteur) restent identiques
-        let typeEcart = match cible.TryGetProperty "differenceType" with | true, v -> v.GetString() | _ -> ""
-        let codeAttaques, _ =
-            if typeEcart = "durations" then lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit; "--ignore-durations" ]
-            else 0, ""
-        if codeAttaques <> 0 then
-            printfn "%s: difference declared as \"durations\" but the onsets differ\n%s" mid rapport
+    match cible.TryGetProperty "reference" with
+    | false, _ ->
+        // pas de MIDI publié pour ce bloc (Carmen : la référence Mutopia ne couvre que le premier) : rien à comparer
+        printfn "%s: no Mutopia reference for this block, not compared (check by ear and with bank score)" mid
+    | true, ref ->
+        let reference = Path.Combine(oeuvre, ref.GetString())
+        let codeCmp, rapport = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit ]
+        let accepte =
+            match cible.TryGetProperty "acceptedDifference" with
+            | true, v -> Some(v.GetString())
+            | _ -> None
+        match codeCmp, accepte with
+        | 0, _ -> printfn "%s: identical to the Mutopia reference" mid
+        | _, Some raison ->
+            // ecartType = "durations" : l'écart n'est accepté que si les attaques (début, hauteur) restent identiques
+            let typeEcart = match cible.TryGetProperty "differenceType" with | true, v -> v.GetString() | _ -> ""
+            let codeAttaques, _ =
+                if typeEcart = "durations" then lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); reference; produit; "--ignore-durations" ]
+                else 0, ""
+            if codeAttaques <> 0 then
+                printfn "%s: difference declared as \"durations\" but the onsets differ\n%s" mid rapport
+                problemes <- problemes + 1
+            else printfn "%s: accepted difference from the reference (%s%s)" mid (if typeEcart = "durations" then "same onsets; " else "") raison
+        | _, None ->
+            printfn "%s: DIFFERENCE NOT ACCEPTED from the reference\n%s" mid rapport
             problemes <- problemes + 1
-        else printfn "%s: accepted difference from the reference (%s%s)" mid (if typeEcart = "durations" then "same onsets; " else "") raison
-    | _, None ->
-        printfn "%s: DIFFERENCE NOT ACCEPTED from the reference\n%s" mid rapport
-        problemes <- problemes + 1
 
 // 5. Corrections de la partition (score.patch, facultatif) : les défauts d'écriture de l'édition
 //    (mesure mal écrite, indication oubliée…), corrigés dans la source, après la conversion.

@@ -9,26 +9,58 @@ open System.IO
 open System.Security.Cryptography
 open System.Text.Json
 
+/// Ce qui décrit le morceau sans régler son rendu : description, tags, humeur (clés de premier niveau,
+/// description sur plusieurs lignes comprise), tables [program], [to_listen] et [[passages]].
+let private tablesDescriptives = set [ "[[passages]]"; "[program]"; "[to_listen]" ]
+let private clesDescriptives = Text.RegularExpressions.Regex(@"^(description|tags|mood)\s*=")
+let private guillemets3 = String('"', 3)
+let private sansDescription (lignes: string[]) =
+    let mutable table = false        // dans une table descriptive
+    let mutable premierNiveau = true // avant tout en-tête de table
+    let mutable chaine = false       // dans une chaîne sur plusieurs lignes d'une clé descriptive
+    lignes |> Array.filter (fun l ->
+        let t = l.Trim()
+        if chaine then
+            if t.Contains guillemets3 then chaine <- false
+            false
+        elif t.StartsWith "[" then
+            premierNiveau <- false
+            table <- tablesDescriptives.Contains t
+            not table
+        elif table then false
+        elif premierNiveau && clesDescriptives.IsMatch t then
+            let i = t.IndexOf guillemets3
+            if i >= 0 && t.IndexOf(guillemets3, i + 3) < 0 then chaine <- true
+            false
+        else true)
+
 /// Empreinte d'un fichier. Dans un .toml, les lignes `sound` et `volume` (rendu des voix, réglé à l'écoute
-/// par bank play) sont ignorées : aucune étape ne les lit, les changer ne doit rien rendre périmé.
-let fichier (chemin: string) =
+/// par bank play) et ce qui décrit le morceau (sansDescription : sens, passages, programme, pour la
+/// recherche et le choix des extraits) sont ignorés : aucune étape ne les lit, les changer ne doit rien
+/// rendre périmé. ancienne : l'empreinte d'avant, qui comptait tout cela (traces déjà écrites).
+let private empreinte ancienne (chemin: string) =
     if not (File.Exists chemin) then "absent"
     else
         let octets =
             if chemin.EndsWith ".toml" then
                 File.ReadAllLines chemin
+                |> (if ancienne then id else sansDescription)
                 |> Array.filter (fun l -> not (Text.RegularExpressions.Regex.IsMatch(l, @"^\s*(sound|volume)\s*=")))
                 |> String.concat "\n" |> Text.Encoding.UTF8.GetBytes
             else File.ReadAllBytes chemin
         Convert.ToHexString(SHA256.HashData octets).ToLowerInvariant().Substring(0, 16)
 
-/// Empreinte d'un ensemble de fichiers (nom + contenu), indépendante de l'ordre donné et de
-/// l'emplacement des dossiers : les lignes « nom=empreinte » sont triées, pas les chemins.
-let ensemble (chemins: string seq) =
+let fichier chemin = empreinte false chemin
+
+let private ensembleAvec ancienne (chemins: string seq) =
     let texte =
         chemins |> Seq.distinct
-        |> Seq.map (fun c -> Path.GetFileName c + "=" + fichier c) |> Seq.sort |> String.concat "\n"
+        |> Seq.map (fun c -> Path.GetFileName c + "=" + empreinte ancienne c) |> Seq.sort |> String.concat "\n"
     Convert.ToHexString(SHA256.HashData(Text.Encoding.UTF8.GetBytes texte)).ToLowerInvariant().Substring(0, 16)
+
+/// Empreinte d'un ensemble de fichiers (nom + contenu), indépendante de l'ordre donné et de
+/// l'emplacement des dossiers : les lignes « nom=empreinte » sont triées, pas les chemins.
+let ensemble chemins = ensembleAvec false chemins
 
 type Trace = { Entrees: string; Sorties: Map<string, string> }
 
@@ -66,7 +98,7 @@ let etat (traces: Map<string, Trace>) (cle: string) (entrees: string seq) (sorti
         let retouchees =
             sorties |> List.filter (fun s -> File.Exists s && t.Sorties.TryFind(Path.GetFileName s) <> Some(fichier s))
         if not absentes.IsEmpty then Perime(sprintf "%s absent" (Path.GetFileName absentes.Head))
-        elif ensemble entrees <> t.Entrees then Perime "an input changed"
+        elif ensemble entrees <> t.Entrees && ensembleAvec true entrees <> t.Entrees then Perime "an input changed"
         elif not retouchees.IsEmpty then Retouche(retouchees |> List.map Path.GetFileName)
         else AJour
 

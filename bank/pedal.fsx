@@ -12,6 +12,10 @@
 // doigts. L'harmonie change quand :
 //   - une nouvelle basse arrive : la note la plus grave d'une attaque est au plus aussi grave que la basse du
 //     segment en cours, et d'une autre classe de hauteur ;
+//   - ou, au premier temps d'une mesure, la note la plus grave de l'attaque est une vraie basse (sous le do
+//     central), d'une autre classe de hauteur que la basse du segment et dans son octave (au plus 12
+//     demi-tons au-dessus) : une basse qui remonte au temps fort change l'harmonie (Gymnopédies : ré → la).
+//     Hors du premier temps (arpèges), ou à l'aigu (une mélodie sans basse), elle reste dans l'harmonie ;
 //   - ou une note nouvelle frotte d'un demi-ton contre une note tenue par la pédale (le flou que l'oreille
 //     refuse) ;
 // mais jamais moins de `min_change_ms` après le changement précédent (traits rapides : la pédale ne bat pas).
@@ -66,6 +70,14 @@ else
         let mutable k = t
         while secondes k < cible do k <- k + max 1 (div / 96)
         k
+    // premier temps d'une mesure, à une tolérance près (le phrasé, passé avant, décale les attaques de
+    // quelques millisecondes) : 1/8 de noire avant ou après la barre
+    let signatures = Midi.signatures f
+    let premierTemps t =
+        let _, temps, (num, den), tickTemps = Midi.position div signatures t
+        let dans = int (Math.Round(temps * float tickTemps))
+        let longueur = div * 4 * num / den
+        dans <= div / 8 || longueur - dans <= div / 8
     let notes = cibles |> List.collect (fun p -> fst (Midi.notes p)) |> List.sortBy (fun n -> n.Debut)
     let attaques = notes |> List.groupBy (fun n -> n.Debut) |> List.sortBy fst
     // (tick, appuyée) : la suite des mouvements de pédale
@@ -83,7 +95,9 @@ else
         if baissee && t > finTouches && secondes t - secondes finTouches >= silence then
             mouvements.Add((finTouches, false))
             baissee <- false
-        let nouvelleBasse = grave <= basse && grave % 12 <> basse % 12 && basse <> Int32.MaxValue
+        let nouvelleBasse =
+            basse <> Int32.MaxValue && grave % 12 <> basse % 12
+            && (grave <= basse || (premierTemps t && grave < 60 && grave <= basse + 12))
         let frottement = pcs |> Set.exists (fun p -> tenues |> Set.exists (fun q -> let d = (p - q + 12) % 12 in d = 1 || d = 11))
         let assezLoin = secondes t - dernierChangement >= minChange
         if not baissee then

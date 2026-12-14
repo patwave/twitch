@@ -33,7 +33,7 @@ let sortiesConstruire (o: Oeuvre) =
 
 let entreesInterpreter (racine: string) (mid: string) =
     [ yield mid; yield evenements mid; yield descriptif mid; yield Path.Combine(racine, "interpretation.toml")
-      for s in [ "interpret.fsx"; "tempo.fsx"; "dynamics.fsx"; "phrase.fsx"; "ornaments.fsx"
+      for s in [ "interpret.fsx"; "tempo.fsx"; "dynamics.fsx"; "phrase.fsx"; "ornaments.fsx"; "pedal.fsx"
                  "Midi.fs"; "Interpretation.fsx" ] -> script s ]
 
 let cleInterpreter (mid: string) = "interpret/" + Path.GetFileNameWithoutExtension mid

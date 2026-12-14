@@ -76,7 +76,9 @@ let appliquer (r: JsonNode) =
     let avant, apres = string r["before"], string r["after"]
     let texte = File.ReadAllText f
     let n = (texte.Split([| avant |], StringSplitOptions.None).Length) - 1
-    if n <> 1 then echouer (sprintf "edit not found or ambiguous (%d) in %s: %s" n (string r["file"]) avant)
+    // "count" : un texte qui revient tel quel (reprise recopiée) se retouche partout, mais le nombre exact est dit
+    let attendu = match r["count"] with null -> 1 | c -> int c
+    if n <> attendu then echouer (sprintf "edit found %d time(s), %d expected, in %s: %s" n attendu (string r["file"]) avant)
     File.WriteAllText(f, texte.Replace(avant, apres))
     printfn "manual edit: %s — %s" (string r["file"]) (string r["reason"])
 retouches "review" |> List.iter appliquer
@@ -115,16 +117,24 @@ retirerLignes "revert-auto-beam-setting"
 retouches "" |> List.iter appliquer
 
 // 5. Un wrapper par bloc \score du fichier de partition
+//    "scoreFile" de build.json le désigne quand l'œuvre publie aussi ses parties séparées, chacune avec son
+//    \score (Pachelbel, Canon : la partition générale et quatre parties)
+let fichierImpose =
+    match JsonNode.Parse(File.ReadAllText(Path.Combine(oeuvre, "build.json")))["scoreFile"] with
+    | null -> None
+    | n -> Some(Path.Combine(b, string n))
 let fichierScore =
     let avecScore () =
         Directory.GetFiles(b, "*.ly") |> Array.filter (fun f -> File.ReadAllLines f |> Array.exists (fun l -> l.StartsWith "\\score"))
-    match Directory.GetFiles(b, "*-score.ly") with
-    | [| f |] -> f
-    | [||] ->
+    match fichierImpose, Directory.GetFiles(b, "*-score.ly") with
+    | Some f, _ when File.Exists f -> f
+    | Some f, _ -> echouer (sprintf "scoreFile %s: no such file in the source" (Path.GetFileName f))
+    | None, [| f |] -> f
+    | None, [||] ->
         match avecScore () with
         | [| f |] -> f
-        | t -> echouer (sprintf "no *-score.ly, and %d .ly files with a \\score block (one expected)" t.Length)
-    | t -> echouer (sprintf "one *-score.ly file expected, %d found" t.Length)
+        | t -> echouer (sprintf "no *-score.ly, and %d .ly files with a \\score block (one expected; or name it: \"scoreFile\" in build.json)" t.Length)
+    | _, t -> echouer (sprintf "one *-score.ly file expected, %d found" t.Length)
 let lignesScore = File.ReadAllLines fichierScore
 let version =
     lignesScore |> Array.tryPick (fun l -> let m = Regex.Match(l, @"^\\version\s+""([^""]+)""") in if m.Success then Some m.Groups[1].Value else None)
@@ -154,6 +164,10 @@ let referencePour n =
     match (if k = 1 then attendu "" else attendu (sprintf "-%d" (k - 1))) with
     | Some r -> Some r
     | None when references.Length = 1 && blocs.Length = 1 -> Some references[0]
+    // partition désignée par scoreFile : le MIDI publié du même nom
+    | None when fichierImpose.IsSome && blocs.Length = 1
+                && references |> Array.contains (Path.GetFileNameWithoutExtension fichierScore + ".mid") ->
+        Some(Path.GetFileNameWithoutExtension fichierScore + ".mid")
     | None -> None
 
 let cibles = JsonArray()

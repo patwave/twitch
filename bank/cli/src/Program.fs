@@ -9,12 +9,20 @@ let aide = """bank — the stream's music bank
 
   bank list [words…]            movements numbered in catalog order (composer, catalog, movement),
                                 with title, duration, state; with words: those
-                                containing all of them (title, composer, tags, description, sonnet…)
+                                containing all of them (title, composer, tags, description, sonnet,
+                                passages…), and under each one the passages where they are
+  bank info <what>              what the description says: work, key, tempo, bars, description,
+                                tags, mood, program, voices, passages (marks, bars, intent)
+                                <what>: as for play
   bank play <what> [options]    play through Pd (pd/stream.pd open): numbers (4 5 7-9), works
                                 (Winter) or keywords; the played version if it exists
                                 --score          the score instead of the played version
                                 --marker <m>     only part m: a mark (A) or its rank (1), up to the
                                                  next mark; or a range of parts (A-C, 2-3)
+                                --bars <a-b>     only these bars, numbered as in bank score and the
+                                                 passages of bank info (a-b, a, or a- to the end)
+                                --passage <n>    only passage n of bank info (its rank, or its mark),
+                                                 or a range (2-4); one movement only
                                 --duration <s>   stop each movement after s seconds
                                 --no-view        no score in the browser (otherwise shown at
                                                  http://127.0.0.1:9180, current bar highlighted;
@@ -29,6 +37,8 @@ let aide = """bank — the stream's music bank
                                   m mute it (or 1-9: mute a channel)
                                   s save sounds, volumes and speed (tempo_scale) in the description
                                   h show these keys
+  bank program [<program>]      check a stream program (programs/<name>.toml): fixed moments, candidates
+                                of each open moment, estimated length; without a name: the programs
   bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
   bank run [works] [--force]    rebuild and interpret again what changed, and only that
   bank pd [--pd <app>] [opts…]  open pd/stream.pd in Pd, in the foreground; Pd: --pd, $PD, else
@@ -41,7 +51,9 @@ let aide = """bank — the stream's music bank
   bank unvalidate <what>        back to to-validate (the work moves back to to-validate/)
   bank dump <what> [--score]    MIDI probe: tracks, channels, programs, controllers, meta events
                                 <what>: as for play, or MIDI files
-  bank markers <what> [--score] time signatures, tempos and marks, in bars; total bars
+  bank markers <what> [--score] [--tempo]
+                                time signatures, tempos and marks, in bars; total bars; rubato
+                                (tempo changes less than a bar apart) on one line, --tempo lists all
                                 <what>: as for play, or MIDI files
   bank tempo <what>             the computed tempo map and where each value comes from (marking and
                                 its range in interpretation.toml, tempo_scale, [[tempo]]), the tempo
@@ -74,6 +86,30 @@ let afficherEtat (e: Empreintes.Etat) =
     | Empreintes.Perime p -> jaune ("out of date: " + p)
     | Empreintes.Retouche fs -> rouge ("edited by hand: " + String.Join(", ", fs))
 
+/// Une ligne par passage : repère, mesures, intention, tags.
+let ligneDePassage (pa: Doctor.Passage) =
+    let mesures =
+        match pa.Debut, pa.Fin with
+        | Some a, Some b -> sprintf "bars %d-%d" a b
+        | Some a, None -> sprintf "from bar %d" a
+        | _ -> ""
+    let tags = if pa.Tags.IsEmpty then "" else "  " + gris (String.Join(", ", pa.Tags))
+    sprintf "%2d  %-3s %-12s %s%s" pa.Rang pa.Marque mesures pa.Intention tags
+
+/// Coupe un texte en lignes de largeur l, chacune précédée de marge.
+let replier (marge: string) l (texte: string) =
+    let mots = texte.Split([| ' '; '\n'; '\r'; '\t' |], StringSplitOptions.RemoveEmptyEntries)
+    let lignes = ResizeArray<string>()
+    let courante = Text.StringBuilder()
+    for w in mots do
+        if courante.Length > 0 && courante.Length + 1 + w.Length > l then
+            lignes.Add(courante.ToString())
+            courante.Clear() |> ignore
+        if courante.Length > 0 then courante.Append(' ') |> ignore
+        courante.Append(w) |> ignore
+    if courante.Length > 0 then lignes.Add(courante.ToString())
+    lignes |> Seq.map (fun x -> marge + x) |> String.concat "\n"
+
 // ── liste ───────────────────────────────────────────────────────────────────────────────────────
 
 let liste racine (mots: string list) =
@@ -94,6 +130,8 @@ let liste racine (mots: string list) =
             | true, Empreintes.Perime _ -> jaune "redo"
         let titre = match m.Titre.LastIndexOf " — " with i when i > 0 -> m.Titre.Substring(i + 3) | _ -> m.Titre
         printfn "  %3d  %-58s %10s  %-10s %s" m.Numero titre (Etapes.formatDuree m.Duree) marque (gris m.Statut)
+        for pa in Doctor.passagesTrouves mots m do
+            printfn "         %s" (ligneDePassage pa)
     let total = ms |> List.sumBy (fun m -> m.Duree)
     printfn "\n%d movement(s), %s%s" ms.Length (Etapes.formatDuree total)
         (if mots.IsEmpty then "" else sprintf " (of %d)" tous.Length)
@@ -136,9 +174,71 @@ let midisDe racine (args: string list) =
     let designes = if quoi.IsEmpty then [] else designer racine quoi |> List.map (fichierDe partition)
     chemins @ designes, options
 
+// ── info ────────────────────────────────────────────────────────────────────────────────────────
+
+/// Ce que dit le descriptif d'un mouvement, lisiblement : le sens du morceau et de ses passages.
+let info racine (quoi: string list) =
+    if quoi.IsEmpty then failwith "info needs movements: numbers, works or keywords (bank list)"
+    for m in designer racine quoi do
+        printfn "\n%s" (gras (sprintf "%d  %s" m.Numero m.Titre))
+        let marge = String(' ', 16)
+        let champ nom v = if v <> "" then printfn "  %-13s %s" nom v
+        let bloc nom (v: string) =
+            if v.Trim() <> "" then
+                printfn "  %s" nom
+                printfn "%s" (replier marge 80 v)
+        champ "work" m.Oeuvre.Nom
+        champ "duration" (sprintf "%s, %s%s" (Etapes.formatDuree m.Duree) m.Statut
+                              (if File.Exists(joue m.Mid) then ", played" else ", score only"))
+        match m.Descriptif with
+        | None -> printfn "  %s" (jaune "no description (.toml)")
+        | Some t ->
+            let s = Doctor.texteDe t
+            champ "composer" (String.Join(", ", [ s "composer"; s "catalog" ] |> List.filter ((<>) "")))
+            champ "key" (s "key")
+            champ "time" (s "time_signature")
+            champ "tempo" (s "tempo_marking")
+            champ "bars" (Doctor.entierDe t "bars" |> Option.map string |> Option.defaultValue "")
+            let tags = Doctor.motsDe t "tags"
+            champ "tags" (String.Join(", ", tags))
+            match Doctor.tableDe t "mood" with
+            | Some h ->
+                let v k = Doctor.nombreDe h k |> Option.map (sprintf "%.2f") |> Option.defaultValue "?"
+                champ "mood" (sprintf "energy %s, valence %s" (v "energy") (v "valence"))
+            | None -> ()
+            bloc "description" (s "description")
+            match Doctor.tableDe t "program" with
+            | Some pr ->
+                bloc "program" (Doctor.texteDe pr "text")
+                if Doctor.texteDe pr "translation" <> "" then printfn "%s" (gris (replier marge 80 (Doctor.texteDe pr "translation")))
+            | None -> ()
+            let voix = Doctor.tablesDe t "voices"
+            if not voix.IsEmpty then
+                printfn "  voices"
+                for v in voix do
+                    let f = Doctor.texteDe v
+                    let details = String.Join(", ", [ f "role"; f "sound" ] |> List.filter ((<>) ""))
+                    printfn "%s%s%s" marge (f "instrument") (if details = "" then "" else gris (" (" + details + ")"))
+            let passages = Doctor.passagesDe m
+            if passages.IsEmpty then printfn "  %-13s %s" "passages" (gris "none described")
+            else
+                printfn "  passages"
+                for pa in passages do
+                    printfn "%s%s" marge (ligneDePassage pa)
+                    if pa.Sonnet <> "" then printfn "%s" (replier (marge + "    ") 76 ("« " + pa.Sonnet + " »"))
+                    if pa.Traduction <> "" then printfn "%s" (gris (replier (marge + "    ") 76 pa.Traduction))
+            match Doctor.tableDe t "to_listen" with
+            | Some e when not (Doctor.motsDe e "points").IsEmpty ->
+                printfn "  to listen"
+                for pt in Doctor.motsDe e "points" do printfn "%s" (replier (marge + "- ") 78 pt)
+            | _ -> ()
+            match Doctor.tableDe t "segue" with
+            | Some sg -> champ "segue" (Doctor.texteDe sg "transition")
+            | None -> ()
+
 // ── jouer ───────────────────────────────────────────────────────────────────────────────────────
 
-let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker"; "--view-port" ]
+let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker"; "--bars"; "--passage"; "--view-port" ]
 
 let jouer racine (args: string list) =
     let rec separer quoi (opts: Map<string, string>) = function
@@ -150,6 +250,17 @@ let jouer racine (args: string list) =
     if quoi.IsEmpty then failwith "bank play <numbers | works | keywords>: what to play?"
     let choisis = designer racine quoi
     for m in choisis do printfn "  %3d  %s" m.Numero m.Titre
+    let opts =
+        match opts.TryFind "--passage" with
+        | None -> opts
+        | Some spec ->
+            if opts.ContainsKey "--bars" || opts.ContainsKey "--marker" then failwith "--passage, --bars or --marker: only one"
+            match choisis with
+            | [ m ] ->
+                let mesures, quoi = Doctor.passageEnMesures m spec
+                printfn "       %s" (gris quoi)
+                opts.Remove("--passage").Add("--bars", mesures)
+            | ms -> failwithf "--passage needs exactly one movement (%d chosen)" ms.Length
     Play.run racine (choisis |> List.map (fun m -> m.Mid)) opts
     exit 0
 
@@ -355,10 +466,21 @@ let main argv =
             let racine = racine banqueOpt
             match cmd with
             | "list" | "ls" -> liste racine reste; 0
+            | "info" -> info racine reste; 0
             | "play" -> jouer racine reste; 0
             | "status" -> status racine reste; 0
             | "run" -> run racine reste; 0
             | "doctor" -> doctor racine; 0
+            | "program" ->
+                match reste with
+                | [] ->
+                    let d = Trame.dossier racine
+                    let ts = if Directory.Exists d then Directory.GetFiles(d, "*.toml") |> Array.sort else [||]
+                    if ts.Length = 0 then printfn "no programs in %s" d
+                    for t in ts do printfn "  %s" (Path.GetFileNameWithoutExtension t)
+                    0
+                | [ nom ] -> if Trame.verifier racine nom > 0 then 1 else 0
+                | _ -> eprintfn "bank program [<program>]"; 2
             | "validate" -> valider racine "validated" reste; 0
             | "unvalidate" -> valider racine "to-validate" reste; 0
             | _ -> eprintfn "unknown command: %s\n\n%s" cmd aide; 2

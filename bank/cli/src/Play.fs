@@ -3,7 +3,8 @@
 ///
 /// Joue la version interprétée d'un mouvement (<mouvement>.played.mid) quand elle existe ; --score
 /// joue le MIDI de la partition. --marker ne joue qu'une partie : du repère donné (nom ou rang,
-/// 1 = le premier) au suivant, ou une suite de parties (A-C) ; voir Excerpt.fs.
+/// 1 = le premier) au suivant, ou une suite de parties (A-C) ; --bars des mesures, numérotées comme la
+/// partition gravée et les passages des descriptifs (a-b, a, a-) ; voir Excerpt.fs.
 ///
 /// Au démarrage, /lecteur/ping doit recevoir /lecteur/pret : sinon stream.pd n'est pas ouvert.
 /// Pour chaque MIDI : /lecteur/charger, une /lecteur/voix par voix, /lecteur/lecture 1, puis attente
@@ -148,15 +149,24 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             let j = Path.ChangeExtension(mid, ".played.mid")
             if not brut && not (mid.EndsWith ".played.mid") && File.Exists j then j else mid)
 
-    // --marker : vérifié sur chaque fichier avant de parler à Pd, pour échouer tout de suite et proprement.
-    match opts.TryFind "--marker" with
-    | Some spec ->
-        for m in midis do
-            try Excerpt.span m (Midi.lire m) spec |> ignore
-            with e ->
-                eprintfn "%s: %s" (Path.GetFileName m) e.Message
-                exit 2
-    | None -> ()
+    // --marker / --bars : vérifiés sur chaque fichier avant de parler à Pd, pour échouer tout de suite et proprement.
+    if opts.ContainsKey "--marker" && opts.ContainsKey "--bars" then
+        eprintfn "--marker or --bars, not both"
+        exit 2
+    let extraitDe (midi: string) (f: Midi.Fichier) =
+        match opts.TryFind "--marker", opts.TryFind "--bars" with
+        | Some spec, _ ->
+            let start, finish, first, last = Excerpt.span midi f spec
+            Some(start, finish, (if first = last then "mark " + first else sprintf "marks %s to %s" first last))
+        | None, Some spec ->
+            let start, finish, a, b = Excerpt.barsSpan midi f spec
+            Some(start, finish, (if a = b then sprintf "bar %d" a else sprintf "bars %d-%d" a b))
+        | None, None -> None
+    for m in midis do
+        try extraitDe m (Midi.lire m) |> ignore
+        with e ->
+            eprintfn "%s: %s" (Path.GetFileName m) e.Message
+            exit 2
 
     let pd = Sender(opt "--host" "127.0.0.1", int (opt "--port" "9000"))
     let duree = opts.TryFind "--duration" |> Option.map float
@@ -250,18 +260,17 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 pd.Send("/lecteur/compression", [ I c; F (float32 v.Rendu.Seuil); F (float32 v.Rendu.Ratio); F (float32 v.Rendu.Gain) ])
         let envoyerVolume (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/volume", [ I c; I v.Volume ])
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
-        // --marker : Pd joue un extrait temporaire, du repère demandé au suivant
+        // --marker / --bars : Pd joue un extrait temporaire (du repère au suivant, ou les mesures demandées)
+        let f = Midi.lire midi
         let fichier, departTick =
-            match opts.TryFind "--marker" with
+            match extraitDe midi f with
             | None ->
                 printfn "\n▶ %s%s" (Path.GetFileName midi) echelleAffichee
                 midi, 0
-            | Some spec ->
-                let f = Midi.lire midi
-                let start, finish, first, last = Excerpt.span midi f spec
+            | Some(start, finish, quoi) ->
                 let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-excerpt-%s.mid" (Guid.NewGuid().ToString "N"))
                 Midi.ecrire extrait (Excerpt.cut f start finish)
-                printfn "\n▶ %s, %s%s" (Path.GetFileName midi) (if first = last then "mark " + first else sprintf "marks %s to %s" first last) echelleAffichee
+                printfn "\n▶ %s, %s%s" (Path.GetFileName midi) quoi echelleAffichee
                 extrait, start
         // partition gravée pour la vue (en cache ; la première fois, gravure avant la lecture)
         if vue then

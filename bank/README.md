@@ -1,5 +1,8 @@
 # bank — outils F# de la banque musicale
 
+Les tâches courantes (acquérir, préparer, écrire un descriptif, vérifier une trame) sont décrites pas à pas
+dans [RECETTES.md](RECETTES.md), pour qu'un agent plus économe puisse les exécuter.
+
 Scripts `dotnet fsi` qui travaillent sur la banque (dépôt privé `patwave/stream-midi`, données
 seulement). Aucun chemin en dur : chaque outil reçoit le chemin d'une œuvre ou d'un fichier, et
 trouve la racine de la banque en remontant jusqu'à `bank.json`. Les exemples ci-dessous se lancent
@@ -26,7 +29,11 @@ bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
 bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
 bank validate 1-3               # valide des mouvements ; l'œuvre passe dans validated/ quand tous le sont
 bank unvalidate 2               # retour à valider (l'œuvre revient dans to-validate/)
-bank markers 11                 # repères en mesures (version jouée ; --score : la partition) ; aussi dump, cmp 11 <fichier>
+bank info 26                    # ce que dit le descriptif : description, programme, voix, passages (repère, mesures, intention)
+bank play 17 --passage 2        # un passage de bank info (son rang ou son repère, ou 2-4) ; --bars 5-27 : des mesures
+bank list chasse                # mouvements trouvés, et sous chacun les passages où sont les mots
+bank program essai              # vérifie une trame de stream (programs/essai.toml) : moments fixes, candidats des moments ouverts, durée
+bank markers 11                 # repères en mesures (version jouée ; --score : la partition ; rubato résumé, --tempo : tout) ; aussi dump, cmp 11 <fichier>
 bank tempo 1                    # tempo calculé, d'où vient chaque valeur, tempo de chaque partie, comment le changer
 bank score 4 --marker C         # partition gravée (source corrigée), mesures numérotées, PDF ouvert ; ce que change score.patch
 bank markers help               # aide de chaque commande

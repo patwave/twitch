@@ -1,5 +1,6 @@
 // Repères d'un MIDI en mesures : changements de mesure, de tempo, marqueurs, et nombre total de mesures.
-// Usage : dotnet fsi bank/markers.fsx fichier.mid [...]
+// Usage : dotnet fsi bank/markers.fsx fichier.mid [...] [--tempo]
+// Le rubato (changements de tempo à moins d'une mesure d'écart) est résumé en une ligne ; --tempo : tout lister.
 open System
 open System.IO
 open System.Text
@@ -17,7 +18,7 @@ type Evt =
     | Marqueur of string
     | Levee of int
 
-let analyser (chemin: string) =
+let analyser toutLeTempo (chemin: string) =
     let b = File.ReadAllBytes chemin
     let ntr, division = be16 b 10, be16 b 12
     let evts = ResizeArray<int * Evt>()
@@ -73,14 +74,35 @@ let analyser (chemin: string) =
             | [] -> acc
         go 0.0 changements + (if levee > 0 then 0.0 else 1.0)
     printfn "%s" (Path.GetFileName chemin)
-    for t, e in evts |> Seq.sortBy fst |> Seq.distinct do
-        let m = mesureDe t
-        let pos = if abs (m - Math.Round m) < 1e-9 then sprintf "bar %d" (int (Math.Round m)) else sprintf "bar %.2f" m
-        match e with
-        | Mesure(n, d) -> printfn "  %-14s time %d/%d" pos n d
-        | Tempo bpm -> printfn "  %-14s tempo %.0f per quarter" pos bpm
-        | Marqueur s -> printfn "  %-14s MARK %s" pos s
-        | Levee n -> printfn "  %-14s pickup of %g quarter(s), bar 0" pos (float n / float division)
+    let fmt (m: float) = if abs (m - Math.Round m) < 1e-9 then sprintf "%d" (int (Math.Round m)) else sprintf "%.2f" m
+    let tries = evts |> Seq.sortBy fst |> Seq.distinct |> List.ofSeq
+    // Rubato de la version jouée : des changements de tempo à moins d'une mesure d'écart forment
+    // une courbe, résumée en une ligne (début, tempo min-max, fin) ; --tempo les liste tous.
+    let tempos = tries |> List.choose (fun (t, e) -> match e with Tempo b -> Some(t, b) | _ -> None)
+    let courbes =
+        tempos |> List.fold (fun acc (t, b) ->
+            match acc with
+            | ((t0, _) :: _ as c) :: reste when not toutLeTempo && mesureDe t - mesureDe t0 < 1.0 -> ((t, b) :: c) :: reste
+            | _ -> [ (t, b) ] :: acc) []
+        |> List.rev |> List.map List.rev
+    let lignes =
+        (courbes |> List.map (fun c -> fst c.Head, Choice1Of2 c))
+        @ (tries |> List.filter (fun (_, e) -> match e with Tempo _ -> false | _ -> true) |> List.map (fun (t, e) -> t, Choice2Of2 e))
+        |> List.sortBy (fun (t, l) -> t, (match l with Choice2Of2 _ -> 0 | _ -> 1))
+    for t, l in lignes do
+        let pos = "bar " + fmt (mesureDe t)
+        match l with
+        | Choice1Of2 [ _, b ] -> printfn "  %-14s tempo %.0f per quarter" pos b
+        | Choice1Of2 c ->
+            let bpms = List.map snd c
+            printfn "  %-14s tempo %.0f-%.0f per quarter (rubato, %d changes, up to bar %s)"
+                pos (List.min bpms) (List.max bpms) c.Length (fmt (mesureDe (fst (List.last c))))
+        | Choice2Of2(Mesure(n, d)) -> printfn "  %-14s time %d/%d" pos n d
+        | Choice2Of2(Tempo bpm) -> printfn "  %-14s tempo %.0f per quarter" pos bpm
+        | Choice2Of2(Marqueur s) -> printfn "  %-14s MARK %s" pos s
+        | Choice2Of2(Levee n) -> printfn "  %-14s pickup of %g quarter(s), bar 0" pos (float n / float division)
     printfn "  end: %.2f bars" (mesureDe dernier - 1.0)
 
-for p in fsi.CommandLineArgs |> Array.skip 1 do analyser p
+let args = fsi.CommandLineArgs |> Array.skip 1
+let toutLeTempo = args |> Array.contains "--tempo"
+for p in args |> Array.filter (fun a -> not (a.StartsWith "--")) do analyser toutLeTempo p

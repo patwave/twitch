@@ -80,6 +80,84 @@ let chercher (mots: string list) (ms: Mouvement list) =
     let mots = mots |> List.map (fun m -> (normaliser m).Trim()) |> List.filter ((<>) "")
     ms |> List.filter (fun m -> mots |> List.forall (fun w -> m.Texte.Contains(" " + w)))
 
+// ── Lecture du descriptif ───────────────────────────────────────────────────────────────────────
+
+let texteDe (t: TomlTable) cle = chaine t cle
+
+let entierDe (t: TomlTable) cle =
+    match t.TryGetValue cle with
+    | true, (:? int64 as n) -> Some(int n)
+    | _ -> None
+
+let nombreDe (t: TomlTable) cle =
+    match t.TryGetValue cle with
+    | true, (:? float as x) -> Some x
+    | true, (:? int64 as n) -> Some(float n)
+    | _ -> None
+
+let motsDe (t: TomlTable) cle =
+    match t.TryGetValue cle with
+    | true, (:? TomlArray as a) -> [ for x in a do match x with :? string as s -> yield s | _ -> () ]
+    | _ -> []
+
+let tableDe (t: TomlTable) cle =
+    match t.TryGetValue cle with
+    | true, (:? TomlTable as x) -> Some x
+    | _ -> None
+
+let tablesDe (t: TomlTable) cle =
+    match t.TryGetValue cle with
+    | true, (:? TomlTableArray as a) -> List.ofSeq a
+    | _ -> []
+
+/// Un passage du descriptif ([[passages]]) : ce que dit la musique entre deux mesures.
+type Passage =
+    { Rang: int                // 1 = le premier : bank play --passage <rang>
+      Marque: string
+      Debut: int option
+      Fin: int option
+      Tags: string list
+      Intention: string
+      Sonnet: string           // vers du programme attachés au passage (Vivaldi)
+      Traduction: string
+      Texte: string }          // son texte normalisé, pour la recherche
+
+let passagesDe (m: Mouvement) =
+    match m.Descriptif with
+    | None -> []
+    | Some t ->
+        tablesDe t "passages"
+        |> List.mapi (fun i p ->
+            { Rang = i + 1; Marque = chaine p "mark"; Debut = entierDe p "start"; Fin = entierDe p "end"
+              Tags = motsDe p "tags"; Intention = chaine p "intent"
+              Sonnet = chaine p "sonnet"; Traduction = chaine p "translation"; Texte = normaliser (String.Join(" ", chaines p)) })
+
+/// Passages d'un mouvement qui contiennent au moins un des mots : où la recherche a trouvé.
+let passagesTrouves (mots: string list) (m: Mouvement) =
+    let mots = mots |> List.map (fun w -> (normaliser w).Trim()) |> List.filter ((<>) "")
+    passagesDe m |> List.filter (fun p -> mots |> List.exists (fun w -> p.Texte.Contains(" " + w)))
+
+/// Mesures « a-b » d'un passage (son rang ou sa marque) ou d'une suite de passages (2-4), et un libellé.
+let passageEnMesures (m: Mouvement) (spec: string) =
+    let passages = passagesDe m
+    if passages.IsEmpty then failwithf "%s: no passages described (bank info %d)" m.Titre m.Numero
+    let liste = String.Join(", ", passages |> List.mapi (fun i p -> sprintf "%d%s" (i + 1) (if p.Marque = "" then "" else " (" + p.Marque + ")")))
+    let trouver (s: string) =
+        match passages |> List.tryFindIndex (fun p -> p.Marque <> "" && String.Equals(p.Marque, s, StringComparison.OrdinalIgnoreCase)) with
+        | Some i -> i
+        | None ->
+            match Int32.TryParse s with
+            | true, k when k >= 1 && k <= passages.Length -> k - 1
+            | _ -> failwithf "no passage %s (passages: %s)" s liste
+    let a, b =
+        match spec.Split('-') with
+        | [| x; y |] -> trouver x, trouver y
+        | _ -> let i = trouver spec in i, i
+    if b < a then failwithf "empty range %s (passages: %s)" spec liste
+    match passages[a].Debut, passages[b].Fin with
+    | Some d, Some f -> sprintf "%d-%d" d f, (if a = b then passages[a].Intention else sprintf "passages %d to %d" (a + 1) (b + 1))
+    | _ -> failwithf "passage %s has no start or end bar" spec
+
 // ── Diagnostic ──────────────────────────────────────────────────────────────────────────────────
 
 type Constat = { Grave: bool; Ou: string; Quoi: string }

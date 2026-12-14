@@ -95,6 +95,7 @@ match signaturesReelles with
         printfn "  bar %d: %d/%d (as engraved: a cadenza or a bar of another length)" m n d
 | None -> ()
 
+// Les marques (\mark "Vif", Satie) comptent comme textes de tempo ; une lettre de repère (A, B…) n'est reconnue comme aucun terme.
 // Termes de la table, du plus long au plus court : « allegro non molto » avant « allegro ».
 let termes =
     let t = section table "terms"
@@ -174,7 +175,7 @@ let reconnaitreRelatif (texte: string) =
 // 1. Indications de la partition, une par position (la première portée qui en porte une).
 let indications =
     evs
-    |> List.filter (fun e -> e.Type = "text" && not e.Grace)
+    |> List.filter (fun e -> (e.Type = "text" || e.Type = "mark") && not e.Grace)
     |> List.choose (fun e -> reconnaitre (String.Join(" ", e.Valeurs)) |> Option.map (fun k -> tick div e.Rondes, k, String.Join(" ", e.Valeurs)))
     |> List.distinctBy (fun (t, _, _) -> t)
     |> List.sortBy (fun (t, _, _) -> t)
@@ -345,7 +346,10 @@ let carteCorrigee =
 // qu'avait cette mesure, au lieu de relire la dernière indication dans l'unité de la nouvelle mesure
 // (« Allegro » du 4/4 devenu un Allegro à un temps). Un [[tempo]] au même endroit l'emporte.
 let carteSansRubato =
-    let tempoDans t = carteCorrigee |> List.filter (fun (t2, _, _) -> t2 <= t) |> List.last |> fun (_, n, _) -> n
+    // une levée commence avant 0 : avant la première indication, c'est son tempo
+    let tempoDans t =
+        carteCorrigee |> List.filter (fun (t2, _, _) -> t2 <= t) |> List.tryLast
+        |> Option.defaultWith (fun () -> List.head carteCorrigee) |> fun (_, n, _) -> n
     let reprises =
         [ for (t, num, den) in sigsEcrites do
             let marquee = indications0 |> List.exists (fun (ti, _, _) -> ti = t) || List.contains t primos
@@ -541,7 +545,7 @@ if not respirations.IsEmpty then
 // Tempo au début de chaque partie (repères de la partition), pour savoir quoi écrire dans [[tempo]].
 let reperes =
     f.Pistes |> List.collect (fun p -> p.Evenements |> List.choose (fun h ->
-        match h.Ev with Midi.Meta(0x06, d) -> Some(h.Tick, Text.Encoding.Latin1.GetString(d).Trim()) | _ -> None))
+        match h.Ev with Midi.Meta(0x06, d) -> Some(h.Tick, Text.Encoding.UTF8.GetString(d).Trim()) | _ -> None))
     |> List.distinct |> List.sortBy fst
 if not reperes.IsEmpty then
     // dans la battue de la mesure, comme bpm dans [[tempo]]
