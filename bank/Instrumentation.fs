@@ -370,6 +370,8 @@ let voixPour (racineBanque: string) (midi: string) =
                 | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n
                 | true, x -> failwithf "%s: voice %s: volume %O, expected 0-127" (Path.GetFileName descriptif) piste x
                 | _ -> rendu.Volume
+            // `hall` de la voix (0-127) : son envoi vers la salle, à la place de celui du son
+            let rendu = match v.TryGetValue "hall" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> { rendu with Salle = int n } | _ -> rendu
             let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
             { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume } ]
     | _ -> failwithf "%s: no [[voices]]" (Path.GetFileName descriptif)

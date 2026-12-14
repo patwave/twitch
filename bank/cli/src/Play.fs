@@ -209,7 +209,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     let interactif = not Console.IsInputRedirected
     let aideTouches () =
         printfn "space pause · n next · q quit · p panic · + / - speed 2 %% · * / / speed 10 %% · v / V main volume · c / C threshold · r / R ratio"
-        printfn "← / → choose a voice · ↑ / ↓ its volume · ( / ) its sound family · < / > its sound in the family · m mute it (or 1-9) · l / L hall · s save in the description · h these keys"
+        printfn "← / → choose a voice · ↑ / ↓ its volume · ( / ) its sound family · < / > its sound in the family · m mute it (or 1-9) · w / W its reverb (hall send) · l / L hall · s save in the description · h these keys"
         printfn "e show the voice's plugin window · P save its plugin settings (preset)"
 
     let catalogue = lireCatalogue racine
@@ -422,6 +422,13 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                     voix[choisie] <- { v with Son = son; Rendu = renduDe[son] }
                     envoyerSon voix[choisie]
                     modifie <- true
+                    ligne choisie
+                | 'w' | 'W' as t when voix.Length > 0 ->
+                    // envoi de la voix vers la salle (reverb), par pas de 8
+                    let v = voix[choisie]
+                    let s = max 0 (min 127 (v.Rendu.Salle + (if t = 'W' then 8 else -8)))
+                    voix[choisie] <- { v with Rendu = { v.Rendu with Salle = s } }
+                    for c in canauxDe v do pd.Send("/lecteur/salle", [ I c; I s ])
                     ligne choisie
                 | 'm' when voix.Length > 0 -> couper voix[choisie].Canal
                 | 'l' | 'L' as t ->
