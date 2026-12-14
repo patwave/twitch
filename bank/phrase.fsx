@@ -161,6 +161,9 @@ let traiter (p: Midi.Piste) =
         if rapide t then remonter 0 t else 0
     // série entière de notes répétées rapides (même hauteur, par-delà les temps) : rang et longueur, pour
     // `repeated_swell` (la forme court sur toute la série au lieu de recommencer à chaque temps)
+    // une série de notes répétées a son propre seuil (repeated_note_ms) : en Allegro, des croches répétées
+    // ne sont pas « rapides » mais martèlent quand même si chacune reprend l'accent de la mesure
+    let repetable t = ms t (duree t) <= r "repeated_note_ms"
     let serie =
         let d = Collections.Generic.Dictionary<int, int * int>()
         let mutable courant = ResizeArray<int>()
@@ -168,10 +171,10 @@ let traiter (p: Midi.Piste) =
             if courant.Count >= 3 then courant |> Seq.iteri (fun i t -> d[t] <- (i, courant.Count))
             courant <- ResizeArray<int>()
         for t in attaques do
-            if courant.Count > 0 && (noteA t).Hauteur = (noteA courant[courant.Count - 1]).Hauteur && rapide t && rapide courant[courant.Count - 1] then courant.Add t
+            if courant.Count > 0 && (noteA t).Hauteur = (noteA courant[courant.Count - 1]).Hauteur && repetable t && repetable courant[courant.Count - 1] then courant.Add t
             else
                 clore ()
-                if rapide t then courant.Add t
+                if repetable t then courant.Add t
         clore ()
         d
     // 4b. figuration (notes plus courtes qu'un temps) : la nuance suit la ligne (« high loud » du KTH) —
@@ -223,7 +226,15 @@ let traiter (p: Midi.Piste) =
             let t = n.Debut
             let enTemps = float t / float (tickTemps t)
             // vélocité : nuance + mesure + appui + répétition + variation lente bornée
-            let mutable v = float n.Velocite + metrique t
+            // sous une liaison (hors première note), l'archet ne change pas : la hiérarchie de la mesure
+            // s'atténue (slur_metric), sinon le trait lié s'efface entre deux coups d'archet ; dans un trait
+            // de notes rapides aussi (fast_metric) : un violoniste ne frappe pas chaque temps d'une gamme
+            let dansLiaison = sousLiaison t && not (debutsLiaison.Contains t)
+            let mesure =
+                metrique t * (if dansLiaison || finsLiaison.Contains t then r "slur_metric"
+                              elif rapide t then r "fast_metric"
+                              else 1.0)
+            let mutable v = float n.Velocite + mesure
             if appui.Contains t then v <- v + nombre ap "velocity"
             // une note trillée est un ornement : pas d'appui de note longue en plus (le trille porte le sien)
             elif longue t && not (trilles.Contains t) then v <- v + nombre ap "long_note_velocity"
@@ -234,8 +245,8 @@ let traiter (p: Midi.Piste) =
             match serie.TryGetValue t with
             | true, (i, l) when gonfle > 0.0 ->
                 // tiré / poussé tout au long de la série, et une montée vers sa fin (la note qui change) ;
-                // les accents de mesure à moitié : sinon chaque temps répète la même forme
-                v <- v - 0.5 * metrique t + gonfle * (float i / float (l - 1) - 0.5) + (if i % 2 = 1 then -1.0 else 1.0) * r "repeated_bowing"
+                // les accents de mesure réduits à repeated_metric : sinon chaque temps répète la même forme
+                v <- v - (1.0 - r "repeated_metric") * mesure + gonfle * (float i / float (l - 1) - 0.5) + (if i % 2 = 1 then -1.0 else 1.0) * r "repeated_bowing"
             | _ ->
                 let k = rangRepetee t
                 if k > 0 then
@@ -319,7 +330,7 @@ let traiter (p: Midi.Piste) =
                 if i + 1 < g.Length && n.Fin >= g[i + 1].Debut then { n with Fin = max (n.Debut + 1) (g[i + 1].Debut - 1) } else n))
         |> Array.map relacher
         |> Array.sortBy (fun n -> n.Debut)
-    printfn "  %-10s %4d notes, %3d appoggiaturas, %3d slur starts, %3d group ends, %3d leaps, %3d on twin channel" portee arr.Length appui.Count debutsLiaison.Count ponctuation.Count (attaques |> Array.filter saut |> Array.length) alternees
+    printfn "  %-10s %4d notes, %3d appoggiaturas, %3d slur starts, %3d group ends, %3d leaps, %3d on twin channel, %3d repeated in series" portee arr.Length appui.Count debutsLiaison.Count ponctuation.Count (attaques |> Array.filter saut |> Array.length) alternees serie.Count
     Midi.piste p.Nom (List.ofArray ns3) autres
 
 printfn "%s: phrasing" (Path.GetFileName entree)

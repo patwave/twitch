@@ -72,10 +72,15 @@ dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour éc
 
 | outil | rôle | réglages |
 |---|---|---|
-| `tempo.fsx` | indications (Adagio, Presto…, Tempo primo) → carte de tempo, selon la battue de la mesure ; levée (`\partial`, exportée par `events.ly`) : mesure 0, posée dans la version jouée (méta `pickup`) pour que tous les outils numérotent comme la partition ; points d'orgue (sur une note ou un silence) ; silence aux doubles barres où la mesure change et aux `\breathe` (qui remplacent celui d'une double barre dans la même mesure) ; retour sans indication à une mesure déjà jouée : son tempo | `[terms]`, `[beat]`, `[fermata]`, `[double_bar]` ; `[[tempo]]` du descriptif pour corriger (`bpm`, ou `marking` pour une indication que la partition a oubliée, `breath = true` pour y déplacer la respiration de la double barre), `[beat]` du descriptif pour changer la battue d'une mesure |
-| `dynamics.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; Solo / Tutti | `[nuances]`, `[solo-tutti]` |
+| `tempo.fsx` | indications (Adagio, Presto…, Tempo primo) → carte de tempo, selon la battue de la mesure ; levée (`\partial`, exportée par `events.ly`) : mesure 0, posée dans la version jouée (méta `pickup`) pour que tous les outils numérotent comme la partition ; points d'orgue (sur une note ou un silence) ; silence aux doubles barres où la mesure change et aux `\breathe` (qui remplacent celui d'une double barre dans la même mesure) ; retour sans indication à une mesure déjà jouée : son tempo ; indications relatives (Un poco mosso, Calmato, a Tempo : un facteur sur le terme en cours) et progressives (En animant, rit., morendo, tout « peu à peu » : atteintes pas à pas à l'indication suivante ; une correction `[[tempo]]` les interrompt) | `[terms]`, `[relative-terms]`, `[beat]`, `[fermata]`, `[double_bar]` ; `[[tempo]]` du descriptif pour corriger (`bpm`, ou `marking` pour une indication que la partition a oubliée, `breath = true` pour y déplacer la respiration de la double barre), `[beat]` du descriptif pour changer la battue d'une mesure, `relative_terms = { calmato = 1.05 }` pour changer un facteur dans une œuvre |
+| `dynamics.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; soufflets, et « cresc. », « dim. », « morendo » écrits en texte (partagés entre les portées d'un même instrument) ; Solo / Tutti ; voix de dessus d'un clavier (`voicing = "top"` sur ses voix) : la note la plus haute qui sonne passe devant, les autres reculent | `[dynamics]`, `[solo-tutti]` |
 | `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées (forme sur toute la série : tiré / poussé, montée vers la note qui change), liaison de deux notes (la seconde plus légère), figuration qui suit la ligne (« high loud » du KTH), ponctuation et sauts (règles du KTH : micro-respiration en fin de groupe, note détachée avant un grand intervalle), longueurs, notes répétées alternées sur un canal jumeau (11 à 16, comme tiré / poussé ; `bank play` lui donne le son, le volume et la coupure de sa voix), variation lente bornée | `[phrase]`, `[appui]` |
-| `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour, sauf devant un silence : le trille finit sur la note écrite) et mordants, en temps réel ; chaque trille est marqué legato (contrôleur 68 et méta `trill <note>`) pour que `bank play` le rende selon le son | `[ornements.*]` |
+| `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour, sauf devant un silence : le trille finit sur la note écrite) et mordants, en temps réel ; chaque trille est marqué legato (contrôleur 68 et méta `trill <note>`) pour que `bank play` le rende selon le son ; arpèges (`\arpeggio`) égrenés du grave à l'aigu, à travers les deux mains quand elles sont marquées ensemble | `[ornaments.*]` |
+| `pedal.fsx` | pédale de résonance (contrôleur 64) déduite de l'harmonie pour les voix `pedal = "auto"` : syncopée, relevée avec l'attaque de chaque nouvelle harmonie, levée aux silences | `[pedal]` |
+
+Pour comparer à un enregistrement : `dotnet fsi bank/audioalign.fsx <mouvement>.mid <mouvement>.played.mid <audio>` aligne
+l'enregistrement sur la partition (chroma et DTW, décodage par `ffmpeg`) et donne, mesure par mesure, sa durée et son niveau
+en face des nôtres. L'enregistrement n'est ni copié ni modifié.
 
 Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendant `build.fsx`
 (`events.ly`, qui ne change pas le MIDI ; une liaison de phrasé `\( \)` y compte comme une liaison). Bibliothèques : `Midi.fs` (lecture/écriture, aussi compilée dans `bank`),
@@ -188,3 +193,9 @@ artificielle) : `dotnet fsi bank/hall-ir.fsx <banque>/soundfonts/halls/<nom> <me
 mélange les mesures, retire le son direct, ramène l'énergie à 1 et écrit `<nom>-44100.wav` et `<nom>-48000.wav`.
 `dotnet fsi bank/sfztune.fsx <instrument.sfz> [--write]` mesure la justesse de chaque échantillon d'un instrument
 SFZ et, avec `--write`, en écrit une copie accordée (`<instrument>-tuned.sfz`).
+`dotnet fsi bank/sfzxfade.fsx <instrument.sfz> [--width 12] [--extend 4]` écrit `<instrument>-xfade.sfz` :
+les couches de vélocité y sont fondues l'une dans l'autre (VSCO coupe net à 63 : mesuré +6 dB et un autre
+archet d'un coup sur le violon solo), et `--extend` prolonge les régions extrêmes de chaque groupe (une note
+hors des échantillons est muette dans `sfz~`). Les trilles s'y jouent d'un seul coup d'archet : le contrôleur 102
+(posé par `ornaments.fsx` après la première note) fait démarrer l'échantillon après son attaque, le 68 raccourcit
+le relâchement des notes intérieures. Le catalogue joue ces copies.

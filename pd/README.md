@@ -8,6 +8,11 @@ fichiers arrivent par message, la soundfont par un `declare -path` relatif au pa
 ## Ouvrir
 
 `stream.pd`, la seule racine à ouvrir : il allume le DSP et règle le volume de `[else/out~]` à 0,85.
+`bank pd` l'ouvre : il prend `Pd-vst.app` s'il existe (copie de Pd re-signée avec l'autorisation
+`com.apple.security.cs.allow-unsigned-executable-memory`, sans laquelle la protection PACE des plugins UA tue
+Pd au chargement ; `vstplugin~ -p` ne la contourne pas), sinon le Pd le plus récent ; `--pd` ou `$PD` pour
+en choisir un autre, les autres options passent à Pd. `bank vst-clean` vide le cache de recherche de
+`vstplugin~` : le lecteur ouvre ses plugins par leur fichier, sans recherche.
 Puis :
 
 ```sh
@@ -32,7 +37,7 @@ stream.pd                    racine
  │   ├ [pd sequence]         else/midi → [pd decodage] (octets → type canal d1 d2) → voix :
  │   │                       notes, contrôleurs (sauf 91) et pitch bend ; le reste est ignoré
  │   ├ [pd vers.voix]        envoie chaque message à la voix de son canal
- │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; [pd instrument] : un else/sfz~ (son SFZ),
+ │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; [pd instrument] : un else/sfz~ (son SFZ) ou un vstplugin~ (son VST, choisi par [pd aiguillage]),
  │   │                       sortie sèche (throw~ $0.sec.*) et envoi vers la salle (throw~ $0.salle.*).
 │   │                       À chaque chargement : étiquette = numéro de canal, voix rétablie
  │   ├ [pd synthese]         deux else/sfont~ (0 et 1), chargées par /lecteur/soundfont ; chaque message
@@ -57,6 +62,9 @@ Entrée, UDP 9000 :
 | `/lecteur/soundfont` | `i` 0 / 1, `s` fichier | charge une soundfont dans l'une des deux `[sfont~]` (cherchée dans `stream-midi/soundfonts` par le `declare`) ; `bank play` les envoie au démarrage |
 | `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom, `i` soundfont 0 / 1, ou 2 pour le `sfz~` de la voix | instrument d'une voix (après `charger`) |
 | `/lecteur/sfz` | `i` canal, `s` fichier `.sfz` | charge un instrument SFZ dans le `sfz~` de la voix (cherché par le `declare`, comme les soundfonts) ; à envoyer avant `/lecteur/voix … 2` |
+| `/lecteur/vst` | `i` canal, `s` chemin du plugin | ouvre le plugin (`open -e`, dans le processus de Pd) dans le `vstplugin~` de la voix ; notes, contrôleurs et pitch bend de la voix y passent dès lors, au lieu du `sfz~` (un `/lecteur/sfz` les y ramène) ; à envoyer avant `/lecteur/voix … 2` |
+| `/lecteur/vstpreset` | `i` canal, `s` fichier de preset | `program_read` : réglage du plugin de la voix |
+| `/lecteur/vstplugin` | `i` canal, `s` méthode, un argument | message passé tel quel au `vstplugin~` de la voix : `vis 1` (fenêtre du plugin), `program_write <fichier>` (sauver son réglage) |
 | `/lecteur/salle` | `i` canal, `i` 0-127 | envoi de la voix vers la salle commune (voix SFZ seulement) |
 | `/lecteur/reponse` | `s` réponse impulsionnelle (chemin sous soundfonts, sans « -<fréquence>.wav ») | salle commune : charge `<chemin>-<fréquence de Pd>.wav` (stéréo) dans deux tables et la passe aux deux `[else/conv~]` ; `bank play` la tire de `halls.toml` |
 | `/lecteur/compression` | `i` canal, `f` seuil dB, `f` ratio, `f` gain dB | compresseur de la voix (`[else/compress~]` dans `[pd instrument]`, voix SFZ seulement) ; ratio 1 = aucune compression |

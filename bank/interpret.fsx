@@ -1,7 +1,7 @@
 // Interprète les mouvements d'une œuvre : enchaîne les quatre outils sur le MIDI de la partition et
 // écrit <mouvement>.played.mid à côté, que bank play joue par défaut.
 //
-//   dotnet fsi bank/interpret.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,dynamics,phrase,ornements]
+//   dotnet fsi bank/interpret.fsx <dossier d'œuvre | mouvement.mid> [...] [--skip tempo,dynamics,phrase,ornaments,pedal]
 //
 // Ordre : tempo (carte de tempo, points d'orgue) → nuances (vélocité de base) → phrase (mesure,
 // appuis, notes répétées, longueurs, variation lente) → ornements (trilles en temps réel, à partir
@@ -55,7 +55,8 @@ for mid in mouvements do
     etape "tempo" (if File.Exists descriptif then [ "--description"; descriptif ] else [])
     etape "dynamics" (if File.Exists descriptif then [ "--description"; descriptif ] else [])
     etape "phrase" []
-    etape "ornaments" []
+    etape "ornaments" (if File.Exists descriptif then [ "--description"; descriptif ] else [])
+    etape "pedal" (if File.Exists descriptif then [ "--description"; descriptif ] else [])
     File.Copy(courant, sortie, true)
     Directory.Delete(tmp, true)
     printfn "→ %s\n" (Path.GetFileName sortie)

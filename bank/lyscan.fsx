@@ -7,7 +7,8 @@
 // Les données citées ('sym, '(liste …)) ne sont pas des appels et ne sont pas vérifiées.
 // define n'est accepté que pour nommer une valeur littérale : #(define nom '(…)), #(define nom 3).
 // Quasi-citation (`), unquote (,) et blocs #{ #} sont refusés. Les \include doivent viser un fichier
-// du même dossier. Les commentaires (%) et les chaînes LilyPond ("…") sont ignorés.
+// du même dossier, ou un fichier de langue livré avec LilyPond (english.ly…, des noms de notes). Les
+// commentaires (%) et les chaînes LilyPond ("…") sont ignorés.
 open System
 open System.IO
 open System.Text.RegularExpressions
@@ -16,7 +17,15 @@ let fonctionsAutorisees =
     set [ "set-global-staff-size"; "override-auto-beam-setting"; "revert-auto-beam-setting"
           "ly:make-moment"; "ly:make-pitch"; "ly:make-duration"; "make-moment"
           "set-octavation"; "set-accidental-style"
-          "cons" ]   // paire de nombres (décalage d'un \translate de gravure) : rien d'autre
+          "cons"     // paire de nombres (décalage d'un \translate de gravure)
+          "+"; "-"; "*"; "/"   // arithmétique sur des nombres
+          "layout-set-staff-size"; "magstep" ]   // taille de la gravure : rien d'autre
+// Fichiers livrés avec LilyPond acceptés en \include : les noms de notes d'une langue, rien d'exécutable
+let inclusionsLilyPond =
+    set [ "english.ly"; "deutsch.ly"; "italiano.ly"; "espanol.ly"; "catalan.ly"; "nederlands.ly"
+          "portugues.ly"; "suomi.ly"; "svenska.ly"; "vlaams.ly"; "norsk.ly"; "francais.ly" ]
+// Noms de graveurs (\consists #Span_stem_engraver) : un nom, pas un appel
+let graveur = Regex(@"^[A-Z][a-z]*(_[a-z]+)*_engraver$")
 // Options acceptées pour ly:set-option (les autres changent le comportement global)
 let optionsAutorisees = set [ "old-relative"; "point-and-click" ]
 // Valeurs nommées acceptées hors parenthèses : #UP, #DOWN, #red…
@@ -134,7 +143,7 @@ let examiner (chemin: string) =
             if m.Success then
                 let cible = m.Groups[1].Value
                 let local = not (cible.Contains "/") && not (cible.Contains "..")
-                if not (local && File.Exists(Path.Combine(Path.GetDirectoryName chemin, cible))) then
+                if not ((local && File.Exists(Path.Combine(Path.GetDirectoryName chemin, cible))) || inclusionsLilyPond.Contains cible) then
                     refuser i ("include refused: " + cible)
                 i <- i + m.Length
             else
@@ -163,17 +172,18 @@ let examiner (chemin: string) =
             else
                 let m = Regex.Match(texte.Substring(i + 1), @"^[^\s(){}""]+")
                 let mot = if m.Success then m.Value else ""
-                if c = '#' && constantes.IsMatch mot then i <- i + 1 + mot.Length
+                if c = '#' && (constantes.IsMatch mot || graveur.IsMatch mot) then i <- i + 1 + mot.Length
                 else
                     refuser i (sprintf "unknown expression: %c%s" c mot)
                     i <- i + 1 + max 1 mot.Length
         else i <- i + 1
 
 let dossier = fsi.CommandLineArgs[1]
-let fichiers = Directory.GetFiles(dossier, "*.ly") |> Array.sort
+// les fichiers inclus (.lyi, .ily) aussi : ils peuvent porter du Scheme
+let fichiers = Directory.GetFiles(dossier) |> Array.filter (fun f -> f.EndsWith ".ly" || f.EndsWith ".lyi" || f.EndsWith ".ily") |> Array.sort
 fichiers |> Array.iter examiner
 if tousLesRefus.Count = 0 then
-    printfn "accepted: %d .ly files checked" fichiers.Length
+    printfn "accepted: %d LilyPond files checked" fichiers.Length
     exit 0
 else
     tousLesRefus |> Seq.iter (printfn "%s")

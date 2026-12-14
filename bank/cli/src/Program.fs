@@ -31,6 +31,10 @@ let aide = """bank — the stream's music bank
                                   h show these keys
   bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
   bank run [works] [--force]    rebuild and interpret again what changed, and only that
+  bank pd [--pd <app>] [opts…]  open pd/stream.pd in Pd, in the foreground; Pd: --pd, $PD, else
+                                Pd-vst.app (loads PACE-protected plugins), else the newest Pd*.app;
+                                other options go to Pd (-audiodev 2…)
+  bank vst-clean                remove vstplugin~'s search caches (found and ignored plugins)
   bank doctor                   descriptions, sounds, events, played versions, duration vs target
   bank validate <what>          mark movements as validated (numbers, works or keywords, as for
                                 play); a work moves to validated/ once all its movements are
@@ -344,6 +348,8 @@ let main argv =
                 Etapes.lancer ([ script "tempo.fsx"; m.Mid; "--show"; "--events"; evenements m.Mid ]
                                @ (if File.Exists d then [ "--description"; d ] else [])))
             |> List.fold max 0
+        | "pd" :: reste -> Pd.lancer outils reste
+        | [ "vst-clean" ] -> Pd.nettoyerVst ()
         | cmd :: reste when scripts.ContainsKey cmd -> Etapes.lancer (script scripts[cmd] :: reste)
         | cmd :: reste ->
             let racine = racine banqueOpt

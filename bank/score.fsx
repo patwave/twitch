@@ -230,6 +230,15 @@ match plageComplete with
             (match t1 with Some t -> sprintf "\\skip %s \\set Score.skipTypesetting = ##t " (duree (t - t0)) | None -> "")
     File.WriteAllText(wrapper, texte.Insert(i + ouverture.Length, voix))
 if svg.IsSome && plage.IsSome then echouer "--svg engraves the whole movement: no --marker or --bars"
+// Un bloc \score qui n'a qu'un \midi ne grave rien (Satie : la source grave dans un bloc à part, que prepare.fsx
+// écarte) : il reçoit un \layout vide, avant son \midi.
+do
+    let wrapper = Path.Combine(tmp, ly)
+    let texte = File.ReadAllText wrapper
+    if not (texte.Contains "\\layout") then
+        let m = Text.RegularExpressions.Regex.Match(texte, @"\\midi\s*\{")
+        if not m.Success then echouer (sprintf "%s: neither \\layout nor \\midi" ly)
+        File.WriteAllText(wrapper, texte.Insert(m.Index, "\\layout { }\n  "))
 let journal = lilypond sortie ((if svg.IsSome then [ "-dbackend=svg" ] else []) @ [ "-dinclude-settings=" + reglages ])
 match svg with
 | Some dossier ->

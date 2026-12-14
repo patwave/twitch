@@ -23,12 +23,16 @@ open Tomlyn.Model
 /// voix du descriptif l'emporte.
 /// Sfz : instrument SFZ qui rend ce son (`sfz = { file = ... }` au lieu de `sfont`), joué par un [else/sfz~] propre à
 /// la voix, à sec ; "" pour un son de soundfont (Soundfont, Banque et Programme ne servent alors qu'à lui).
+/// Vst : plugin VST qui rend ce son (`vst = { plugin = "uaudio_ravel.vst3", preset? }`), joué par le
+/// [vstplugin~] de la voix ; son fichier se cherche dans les dossiers de plugins de macOS (cheminPlugin).
+/// Preset : réglage du plugin, chemin relatif à la banque ; par défaut presets/<nom du son>.vstpreset
+/// (la touche p de bank play l'écrit).
 /// Salle : envoi de la voix vers la salle commune du lecteur (`hall`, 0-127) ; par défaut 0 pour une soundfont,
 /// qui porte déjà sa salle dans ses échantillons, et 64 pour un SFZ, enregistré sec.
 /// Compression : seuil (dB plein échelle), ratio et gain de rattrapage (dB) du compresseur de la voix
 /// (`compress = { threshold, ratio, gain? }`), qui règle avec le volume et la salle la distance de la voix
 /// (un soliste devant : dynamique resserrée, puis remonté) ; ratio 1 = aucune.
-type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Salle: int; Seuil: float; Ratio: float; Gain: float }
+type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list }
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -58,6 +62,7 @@ let nomsGM =
 /// Nom GM d'un rendu (banque 0 seulement ; les autres banques dépendent de la soundfont).
 let nomGM (r: RenduSfont) =
     if r.Sfz <> "" then Path.GetFileNameWithoutExtension r.Sfz
+    elif r.Vst <> "" then Path.GetFileNameWithoutExtension r.Vst
     elif r.Banque = 0 && r.Programme >= 1 && r.Programme <= 128 then nomsGM[r.Programme - 1] else sprintf "bank %d" r.Banque
 
 /// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
@@ -86,10 +91,18 @@ let lireCatalogue (racineBanque: string) =
     let sons = table modele "sounds"
     [ for KeyValue(nom, v) in sons do
         let t = v :?> TomlTable
-        let estSfz = t.ContainsKey "sfz"
-        let sfont = table t (if estSfz then "sfz" else "sfont")
+        let estVst = t.ContainsKey "vst"
+        // un son VST se traite comme un SFZ : instrument propre à la voix, ni banque ni programme
+        let estSfz = t.ContainsKey "sfz" || estVst
+        let sfont = table t (if estVst then "vst" elif estSfz then "sfz" else "sfont")
+        let vst =
+            if not estVst then ""
+            else match sfont.TryGetValue "plugin" with | true, (:? string as s) -> s | _ -> failwithf "instrumentation.toml: %s: vst without plugin" nom
+        let preset =
+            if not estVst then ""
+            else match sfont.TryGetValue "preset" with | true, (:? string as s) -> s | _ -> Path.Combine("presets", nom + ".vstpreset")
         let sfz =
-            if not estSfz then ""
+            if not estSfz || estVst then ""
             else match sfont.TryGetValue "file" with | true, (:? string as s) -> s | _ -> failwithf "instrumentation.toml: %s: sfz without file" nom
         let programme = if estSfz then 1 else int (sfont["program"] :?> int64)
         if programme < 1 || programme > 128 then failwithf "instrumentation.toml: %s: program %d, expected 1-128 (General MIDI numbering)" nom programme
@@ -102,7 +115,7 @@ let lireCatalogue (racineBanque: string) =
         let fichier = if estSfz then "" else match sfont.TryGetValue "font" with | true, (:? string as s) -> s | _ -> parDefaut
         let resonance = match sfont.TryGetValue "ring" with | true, (:? int64 as n) -> float n | true, (:? float as x) -> x | _ -> 0.0
         let volume = match sfont.TryGetValue "volume" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n | true, x -> failwithf "instrumentation.toml: %s: volume %O, expected 0-127" nom x | _ -> 100
-        let salle = match sfont.TryGetValue "hall" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n | true, x -> failwithf "instrumentation.toml: %s: hall %O, expected 0-127" nom x | _ -> (if estSfz then 64 else 0)
+        let salle = match sfont.TryGetValue "hall" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n | true, x -> failwithf "instrumentation.toml: %s: hall %O, expected 0-127" nom x | _ -> (if estVst then 0 elif estSfz then 64 else 0)   // un plugin porte souvent sa propre salle (micros d'ambiance)
         let banque = if estSfz then 0 else int (sfont["bank"] :?> int64)
         let nombre (x: obj) = match x with :? float as f -> f | :? int64 as n -> float n | _ -> failwithf "instrumentation.toml: %s: compress: number expected, got %O" nom x
         let seuil, ratio, gain =
@@ -112,8 +125,47 @@ let lireCatalogue (racineBanque: string) =
             | true, x -> failwithf "instrumentation.toml: %s: compress %O, expected { threshold, ratio, gain? }" nom x
             | _ -> 0.0, 1.0, 0.0
         if ratio < 1.0 then failwithf "instrumentation.toml: %s: compress ratio %g, expected >= 1" nom ratio
-        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain } ]
+        // courbe de vélocité : [[écrite, jouée], …], points croissants, interpolée entre eux (bank play) ; les
+        // vélocités sont réglées sur FluidR3, un autre son les traduit
+        let courbe =
+            match sfont.TryGetValue "velocity_curve" with
+            | true, (:? TomlArray as a) ->
+                let pts =
+                    [ for x in a ->
+                        match x with
+                        | :? TomlArray as p when p.Count = 2 -> nombre p[0], nombre p[1]
+                        | _ -> failwithf "instrumentation.toml: %s: velocity_curve point %O, expected [written, played]" nom x ]
+                if pts |> List.pairwise |> List.exists (fun ((a, _), (b, _)) -> b <= a) then
+                    failwithf "instrumentation.toml: %s: velocity_curve points must have increasing written velocities" nom
+                pts
+            | true, x -> failwithf "instrumentation.toml: %s: velocity_curve %O, expected [[written, played], …]" nom x
+            | _ -> []
+        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe } ]
     |> Map.ofList
+
+/// Instrument propre à la voix (SFZ ou VST), joué hors des soundfonts du lecteur.
+let instrumentPropre (r: RenduSfont) = r.Sfz <> "" || r.Vst <> ""
+
+/// Chemin d'un plugin : un chemin donné tel quel, sinon son nom cherché dans les dossiers de plugins de macOS
+/// (système puis utilisateur ; VST3 puis VST), jusqu'à deux niveaux de sous-dossiers.
+let cheminPlugin (plugin: string) =
+    if Path.IsPathRooted plugin then plugin
+    else
+        let maison = System.Environment.GetFolderPath System.Environment.SpecialFolder.UserProfile
+        let dossiers =
+            [ for racine in [ "/Library/Audio/Plug-Ins"; Path.Combine(maison, "Library", "Audio", "Plug-Ins") ] do
+                for format in [ "VST3"; "VST" ] -> Path.Combine(racine, format) ]
+        let rec chercher profondeur (d: string) =
+            if not (Directory.Exists d) then None
+            else
+                let ici = Path.Combine(d, plugin)
+                if Directory.Exists ici || File.Exists ici then Some ici
+                elif profondeur = 0 then None
+                else Directory.GetDirectories d |> Array.filter (fun s -> not (s.EndsWith ".vst3" || s.EndsWith ".vst"))
+                     |> Array.tryPick (chercher (profondeur - 1))
+        match dossiers |> List.tryPick (chercher 2) with
+        | Some c -> c
+        | None -> failwithf "plugin not found in the plugin folders: %s" plugin
 
 let private be32 (b: byte[]) i = (int b[i] <<< 24) ||| (int b[i + 1] <<< 16) ||| (int b[i + 2] <<< 8) ||| int b[i + 3]
 let rec private vlq (b: byte[]) i acc =

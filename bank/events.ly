@@ -8,9 +8,11 @@
 % de grâce, négative (0.5-0.0625).
 % Types : note <hauteur MIDI> <durée en rondes>, script <articulation> (trill, fermata, mordent,
 % staccato…), text <texte> (Piano, Solo, Adagio…), dynamic <p|f…>, slur <-1 début|1 fin> (liaison ou liaison de phrasé),
-% tie, breathe (signe de respiration \breathe), cresc/decresc <-1|1>, mark <texte du \mark>, time <num>/<den>, tempo <unité> <battements>,
+% tie, arpeggio (accord arpégé), breathe (signe de respiration \breathe), cresc/decresc <-1|1>, mark <texte du \mark>, time <num>/<den>, tempo <unité> <battements> (le texte d'un \tempo "…" en plus, comme un text de portée « - »),
 % bar <barre spéciale> (||, |., :|. : les barres simples ne sont pas écrites), partial <durée de la levée
-% en rondes> (au moment 0, s'il y a une levée : la mesure 1 commence après elle, comme la gravure la numérote).
+% en rondes> (au moment 0, s'il y a une levée : la mesure 1 commence après elle, comme la gravure la numérote),
+% measure <numéro> (début d'une mesure, quand le numéro de LilyPond change : une cadence \cadenzaOn n'en
+% commence pas, la mesure qui la contient s'allonge d'autant ; une pause de plusieurs mesures saute plusieurs numéros).
 
 \version "2.24.0"
 
@@ -60,6 +62,9 @@
       (evenements-ecrire ctx "script" (ly:event-property ev 'articulation-type)))
      ((text-script-event p ev)
       (evenements-ecrire ctx "text" (ly:event-property ev 'text)))
+     ;; texte sur un silence de plusieurs mesures (R2.^"Lent et douloureux" : Gymnopédies) : un autre événement
+     ((multi-measure-text-event p ev)
+      (evenements-ecrire ctx "text" (ly:event-property ev 'text)))
      ((absolute-dynamic-event p ev)
       (evenements-ecrire ctx "dynamic" (ly:event-property ev 'text)))
      ((slur-event p ev)
@@ -69,6 +74,9 @@
       (evenements-ecrire ctx "slur" (ly:event-property ev 'span-direction)))
      ((tie-event p ev)
       (evenements-ecrire ctx "tie"))
+     ;; accord arpégé (\arpeggio) : une ligne par accord et par voix
+     ((arpeggio-event p ev)
+      (evenements-ecrire ctx "arpeggio"))
      ((breathing-event p ev)
       (evenements-ecrire ctx "breathe"))
      ((crescendo-event p ev)
@@ -77,8 +85,14 @@
       (evenements-ecrire ctx "decresc" (ly:event-property ev 'span-direction))))))
 
 #(define (evenements-barres ctx)
+   (define derniere #f)
    (make-performer
     ((process-music tr)
+     ;; début de mesure : numéro de LilyPond, celui de la gravure (data-bar de score.fsx)
+     (let ((n (ly:context-property ctx 'currentBarNumber))
+           (p (ly:context-property ctx 'measurePosition)))
+       (if (and (integer? n) (ly:moment? p) (zero? (ly:moment-main p)) (not (eqv? n derniere)))
+           (begin (set! derniere n) (evenements-ecrire ctx "measure" n))))
      ;; levée (\partial) : measurePosition est négatif au début (-1/8 pour \partial 8, mesuré en 2.24)
      (let ((m (ly:context-current-moment ctx))
            (p (ly:context-property ctx 'measurePosition)))
@@ -100,7 +114,12 @@
                          (ly:event-property ev 'numerator) "/" (ly:event-property ev 'denominator)))
      ((tempo-change-event p ev)
       (evenements-ecrire ctx "tempo"
-                         (ly:event-property ev 'tempo-unit) (ly:event-property ev 'metronome-count))))))
+                         (ly:event-property ev 'tempo-unit) (ly:event-property ev 'metronome-count))
+      ;; \tempo "Calmato" : le texte est aussi écrit comme un texte (portée « - »), que lisent les outils
+      ;; d'interprétation au même titre qu'un « Adagio » écrit en markup
+      (let ((x (ly:event-property ev 'text)))
+        (if (or (string? x) (markup? x))
+            (evenements-ecrire ctx "text" x)))))))
 
 \midi {
   \context { \Voice \consists #evenements-voix }

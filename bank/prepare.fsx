@@ -62,14 +62,35 @@ for f in Directory.GetFiles(Path.Combine(oeuvre, "source")) do
     File.Copy(f, Path.Combine(a, Path.GetFileName f))
     File.Copy(f, Path.Combine(b, Path.GetFileName f))
 
-// 1. Liste blanche sur la source d'origine
-let codeScan, journalScan = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "lyscan.fsx"); a ]
+// 0. Relecture : retouches d'edits.json marquées "stage": "review", appliquées à la source d'origine avant la
+// liste blanche. Elles retirent ou remplacent à la main du Scheme refusé (fonctions de gravure, nuances
+// faites maison) : le code refusé n'est jamais compilé, et la liste blanche contrôle la source relue.
+let cheminRetouches = Path.Combine(oeuvre, "edits.json")
+let retouches etape =
+    if File.Exists cheminRetouches then
+        (JsonNode.Parse(File.ReadAllText cheminRetouches)).AsArray()
+        |> Seq.filter (fun r -> (match r["stage"] with null -> "" | s -> string s) = etape) |> List.ofSeq
+    else []
+let appliquer (r: JsonNode) =
+    let f = Path.Combine(b, string r["file"])
+    let avant, apres = string r["before"], string r["after"]
+    let texte = File.ReadAllText f
+    let n = (texte.Split([| avant |], StringSplitOptions.None).Length) - 1
+    if n <> 1 then echouer (sprintf "edit not found or ambiguous (%d) in %s: %s" n (string r["file"]) avant)
+    File.WriteAllText(f, texte.Replace(avant, apres))
+    printfn "manual edit: %s — %s" (string r["file"]) (string r["reason"])
+retouches "review" |> List.iter appliquer
+
+// 1. Liste blanche sur la source relue (la source d'origine, sans retouche de relecture)
+let codeScan, journalScan = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "lyscan.fsx"); b ]
 printf "%s" journalScan
 if codeScan <> 0 then echouer "allow list: source refused, check it by hand"
 
 // 2. Retouches avant conversion : convert-ly s'arrête sur l'ancien mode relatif
+// fichiers LilyPond de la source : les .ly et leurs inclusions (.lyi, .ily)
+let estLilyPond (f: string) = f.EndsWith ".ly" || f.EndsWith ".lyi" || f.EndsWith ".ily"
 let retirerLignes (motif: string) =
-    for f in Directory.GetFiles(b, "*.ly") do
+    for f in Directory.GetFiles(b) |> Array.filter estLilyPond do
         let lignes = File.ReadAllLines f
         let gardees = lignes |> Array.filter (fun l -> not (l.Contains motif))
         if gardees.Length <> lignes.Length then
@@ -78,7 +99,7 @@ let retirerLignes (motif: string) =
 retirerLignes "ly:set-option 'old-relative"
 
 // 3. Conversion vers la version de LilyPond installée
-let lys = Directory.GetFiles(b, "*.ly") |> Array.map Path.GetFileName |> List.ofArray
+let lys = Directory.GetFiles(b) |> Array.filter estLilyPond |> Array.map Path.GetFileName |> List.ofArray
 let codeConv, journalConv = lancer b "convert-ly" ("-e" :: lys)
 if codeConv <> 0 then
     printfn "convert-ly reports errors:"
@@ -88,18 +109,10 @@ if codeConv <> 0 then
 retirerLignes "override-auto-beam-setting"
 retirerLignes "revert-auto-beam-setting"
 
-// 4 bis. Retouches manuelles propres à l'œuvre : edits.json = [ { file, before, after, reason } ]
-// Chaque « avant » doit apparaître exactement une fois dans la source convertie.
-let cheminRetouches = Path.Combine(oeuvre, "edits.json")
-if File.Exists cheminRetouches then
-    for r in (JsonNode.Parse(File.ReadAllText cheminRetouches)).AsArray() do
-        let f = Path.Combine(b, string r["file"])
-        let avant, apres = string r["before"], string r["after"]
-        let texte = File.ReadAllText f
-        let n = (texte.Split([| avant |], StringSplitOptions.None).Length) - 1
-        if n <> 1 then echouer (sprintf "edit not found or ambiguous (%d) in %s: %s" n (string r["file"]) avant)
-        File.WriteAllText(f, texte.Replace(avant, apres))
-        printfn "manual edit: %s — %s" (string r["file"]) (string r["reason"])
+// 4 bis. Retouches manuelles propres à l'œuvre : edits.json = [ { file, before, after, reason } ], sans
+// "stage" (celles de relecture sont déjà faites). Chaque « avant » doit apparaître exactement une fois dans
+// la source convertie.
+retouches "" |> List.iter appliquer
 
 // 5. Un wrapper par bloc \score du fichier de partition
 let fichierScore =
@@ -116,13 +129,22 @@ let lignesScore = File.ReadAllLines fichierScore
 let version =
     lignesScore |> Array.tryPick (fun l -> let m = Regex.Match(l, @"^\\version\s+""([^""]+)""") in if m.Success then Some m.Groups[1].Value else None)
     |> Option.defaultValue "2.24.0"
-let includes = lignesScore |> Array.filter (fun l -> Regex.IsMatch(l, @"^\s*\\include\s+"""))
 let debuts = lignesScore |> Array.indexed |> Array.choose (fun (i, l) -> if l.StartsWith "\\score" then Some i else None)
 if debuts.Length = 0 then echouer "no \\score block at the start of a line in the score file"
+// prologue : tout ce qui précède le premier \score (inclusions, et variables d'une œuvre en un seul fichier),
+// sans \version, que le wrapper écrit lui-même
+let prologue = lignesScore[0 .. debuts[0] - 1] |> Array.filter (fun l -> not (Regex.IsMatch(l, @"^\s*\\version\s")))
+// un bloc de gravure seule (\layout sans \midi, à côté d'un bloc MIDI) ne produit pas de MIDI : écarté
 let blocs =
-    debuts |> Array.mapi (fun k d ->
-        let f = if k + 1 < debuts.Length then debuts[k + 1] else lignesScore.Length
-        lignesScore[d .. f - 1])
+    let tous =
+        debuts |> Array.mapi (fun k d ->
+            let f = if k + 1 < debuts.Length then debuts[k + 1] else lignesScore.Length
+            lignesScore[d .. f - 1])
+    let avecMidi = tous |> Array.filter (Array.exists (fun l -> l.Contains "\\midi"))
+    if avecMidi.Length > 0 && avecMidi.Length < tous.Length then
+        printfn "%d \\score block(s) without \\midi (engraving only) skipped" (tous.Length - avecMidi.Length)
+        avecMidi
+    else tous
 
 // Références : <x>-score.mid pour le 1er bloc, <x>-score-1.mid pour le 2e, etc.
 let references = Directory.GetFiles(Path.Combine(oeuvre, "reference"), "*.mid") |> Array.map Path.GetFileName
@@ -141,13 +163,19 @@ let acceptes =
     match c["targets"] with
     | null -> Map.empty
     | t -> t.AsArray() |> Seq.choose (fun x -> match x["acceptedDifference"] with null -> None | e -> Some(string x["mid"], string e)) |> Map.ofSeq
+// type d'écart accepté (« durations » : les attaques doivent rester identiques, vérifié à chaque préparation)
+let typesEcart =
+    let c = JsonNode.Parse(File.ReadAllText(Path.Combine(oeuvre, "build.json")))
+    match c["targets"] with
+    | null -> Map.empty
+    | t -> t.AsArray() |> Seq.choose (fun x -> match x["differenceType"] with null -> None | e -> Some(string x["mid"], string e)) |> Map.ofSeq
 let mutable ecarts = 0
 for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + premier, bl) do
     let morceau =
         bloc |> Array.tryPick (fun l -> let m = Regex.Match(l, @"piece\s*=\s*""([^""]+)""") in if m.Success then Some m.Groups[1].Value else None)
     let nom = sprintf "%s-%d%s" prefixe n (match morceau with Some p -> "-" + slug p | None -> "")
     let wrapper = sprintf "%s-%d-midi.ly" prefixe n
-    let contenu = Array.concat [ [| sprintf "\\version \"%s\"" version |]; includes; bloc ]
+    let contenu = Array.concat [ [| sprintf "\\version \"%s\"" version |]; prologue; bloc ]
     File.WriteAllLines(Path.Combine(b, wrapper), contenu)
     let code, journal =
         lancer b "sandbox-exec"
@@ -168,8 +196,16 @@ for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + premier, bl)
             let codeCmp, rapport = lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); Path.Combine(oeuvre, "reference", r); produit ]
             if codeCmp = 0 then printfn "%s.mid: identical to reference %s" nom r
             elif acceptes.ContainsKey(nom + ".mid") then
-                cible["acceptedDifference"] <- JsonValue.Create acceptes[nom + ".mid"]
-                printfn "%s.mid: accepted difference from reference %s (%s)" nom r acceptes[nom + ".mid"]
+                let typ = typesEcart.TryFind(nom + ".mid")
+                let attaquesIdentiques () =
+                    fst (lancer tmp "dotnet" [ "fsi"; Path.Combine(outils, "midicmp.fsx"); Path.Combine(oeuvre, "reference", r); produit; "--ignore-durations" ]) = 0
+                if typ = Some "durations" && not (attaquesIdentiques ()) then
+                    printfn "%s.mid: difference declared as \"durations\" but the onsets differ from %s\n%s" nom r rapport
+                    ecarts <- ecarts + 1
+                else
+                    cible["acceptedDifference"] <- JsonValue.Create acceptes[nom + ".mid"]
+                    match typ with Some ty -> cible["differenceType"] <- JsonValue.Create ty | None -> ()
+                    printfn "%s.mid: accepted difference from reference %s (%s)" nom r acceptes[nom + ".mid"]
             else
                 printfn "%s.mid: DIFFERENCE from reference %s\n%s" nom r rapport
                 ecarts <- ecarts + 1
@@ -177,7 +213,7 @@ for n, bloc in Array.indexed blocs |> Array.map (fun (i, bl) -> i + premier, bl)
         cibles.Add cible
 
 // 6. Patch : de la source d'origine à la source compilable
-for f in Directory.GetFiles(b) |> Array.filter (fun f -> not (f.EndsWith ".ly" || Path.GetFileName f = "Makefile")) do File.Delete f
+for f in Directory.GetFiles(b) |> Array.filter (fun f -> not (estLilyPond f || Path.GetFileName f = "Makefile")) do File.Delete f
 let _, patch = lancer tmp "diff" [ "-ruN"; "a"; "b" ]
 File.WriteAllText(Path.Combine(oeuvre, "corrections.patch"), patch)
 printfn "corrections.patch: %d lines" (patch.Split('\n').Length)

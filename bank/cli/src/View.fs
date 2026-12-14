@@ -59,6 +59,9 @@ async function load(s) {
 // boîte d'une mesure, en coordonnées de #pages : ses notes et silences pour la hauteur, ses barres pour les bords
 function rect(el) { const r = el.getBoundingClientRect(), o = pagesDiv.getBoundingClientRect();
   return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }
+// Boîtes des éléments dessinés : un groupe SVG vide (une barre invisible en fin de ligne…) rend une boîte nulle
+// au coin de la page, qui étirait la ligne jusqu'en haut de la page (surlignage sur les lignes du dessus).
+function rects(els) { return [...els].map(rect).filter(c => c.r > c.l || c.b > c.t); }
 // Ligne d'une mesure (data-line, posé par LilyPond) : celle de ses notes, sinon celle de sa barre de fin (la
 // barre de début d'une mesure en tête de ligne est à la fin de la ligne précédente).
 function lineOf(n) {
@@ -69,7 +72,7 @@ function lineOf(n) {
 const lines = new Map();
 function lineBox(L) {
   if (lines.has(L)) return lines.get(L);
-  const r = [...pagesDiv.querySelectorAll(`[data-line="${L}"]`)].map(rect);
+  const r = rects(pagesDiv.querySelectorAll(`[data-line="${L}"]`));
   const res = { t: Math.min(...r.map(c => c.t)), b: Math.max(...r.map(c => c.b)) };
   lines.set(L, res); return res;
 }
@@ -77,7 +80,7 @@ function box(n) {
   if (boxes.has(n)) return boxes.get(n);
   const L = lineOf(n);
   if (L === null) { boxes.set(n, null); return null; }
-  const sur = sel => [...pagesDiv.querySelectorAll(sel)].filter(e => e.dataset.line === L).map(rect);
+  const sur = sel => rects([...pagesDiv.querySelectorAll(sel)].filter(e => e.dataset.line === L));
   const notes = sur(`[data-bar="${n}"][data-kind="note"]`);
   const starts = sur(`[data-bar="${n}"][data-kind="bar"]`), ends = sur(`[data-bar="${n + 1}"][data-kind="bar"]`);
   const lb = lineBox(L);
