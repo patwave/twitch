@@ -208,9 +208,9 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     let vue = not (opts.ContainsKey "--no-view") && View.demarrer true (int (opt "--view-port" "9180"))
     let interactif = not Console.IsInputRedirected
     let aideTouches () =
-        printfn "space pause · n next · q quit · + / - speed 2 %% · * / / speed 10 %% · v / V main volume · c / C threshold · r / R ratio"
-        printfn "← / → choose a voice · ↑ / ↓ its volume · < / > its sound · m mute it (or 1-9) · l / L hall · s save in the description · h these keys"
-        printfn "e show the voice's plugin window · p save its plugin settings (preset)"
+        printfn "space pause · n next · q quit · p panic · + / - speed 2 %% · * / / speed 10 %% · v / V main volume · c / C threshold · r / R ratio"
+        printfn "← / → choose a voice · ↑ / ↓ its volume · ( / ) its sound family · < / > its sound in the family · m mute it (or 1-9) · l / L hall · s save in the description · h these keys"
+        printfn "e show the voice's plugin window · P save its plugin settings (preset)"
 
     let catalogue = lireCatalogue racine
     // soundfonts du catalogue, chargées une fois dans Pd : [lecteur] a deux else/sfont~, numérotées 0 et 1 ;
@@ -222,7 +222,19 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
     soundfonts |> List.iteri (fun i f -> pd.Send("/lecteur/soundfont", [ I i; S f ]))
     printfn "soundfonts: %s" (soundfonts |> List.mapi (sprintf "%d %s") |> String.concat " · ")
     let indiceSoundfont (r: RenduSfont) = if instrumentPropre r then 2 else List.findIndex ((=) r.Soundfont) soundfonts
-    let sons = catalogue |> Map.toList |> List.map fst   // ordre alphabétique, pour < / >
+    // sons essayables : ceux du catalogue, puis les sons bruts du disque (presets des soundfonts chargées,
+    // instruments SFZ) ; rangés par famille (touches ( et )), les déclarés d'abord, puis par nom (touches < et >)
+    let tous =
+        (catalogue |> Map.toList |> List.map (fun (k, r) -> k, r, false))
+        @ (sonsBruts racine catalogue soundfonts |> List.map (fun (k, r) -> k, r, true))
+    let rangFamille f = List.tryFindIndex ((=) f) familles |> Option.defaultValue familles.Length
+    // bruts : les SFZ d'abord, puis les presets par programme GM, la banque 0 avant ses variantes, une soundfont après l'autre
+    let ordreBrut (k: string) (r: RenduSfont) = if r.Sfz <> "" then "0 " + k else sprintf "1 %03d %03d %s" r.Programme r.Banque k
+    let sons = tous |> List.sortBy (fun (k, r, b) -> rangFamille r.Famille, b, (if b then ordreBrut k r else k)) |> List.map (fun (k, r, _) -> k, r)
+    let renduDe = Map.ofList sons
+    let declaresIci = Collections.Generic.HashSet<string>()
+    let estBrut (son: string) = not (catalogue.ContainsKey son) && not (declaresIci.Contains son)
+    printfn "sounds: %d declared, %d raw (from the soundfonts folder)" catalogue.Count (sons.Length - catalogue.Count)
     // salles (halls.toml) : la salle commune des voix SFZ, convoluée par la réponse impulsionnelle de la salle choisie
     let salles, salleParDefaut = lireSalles racine
     let envoyerSalle (s: Salle) =
@@ -245,8 +257,8 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         let ligne i =
             let v = voix[i]
             let rendu = if v.Rendu.Vst <> "" then sprintf "vst %-27s" (nomGM v.Rendu) elif v.Rendu.Sfz <> "" then sprintf "sfz %-27s" (nomGM v.Rendu) else sprintf "%d GM %3d %-22s" (indiceSoundfont v.Rendu) v.Rendu.Programme (nomGM v.Rendu)
-            printfn " %s channel %2d  %-38s %-18s %s volume %3d hall %3d%s" (if i = choisie then "›" else " ")
-                v.Canal v.Nom v.Son rendu v.Volume v.Rendu.Salle (if coupes.Contains v.Canal then "  muted" else "")
+            printfn " %s channel %2d  %-30s %-10s %-26s %s volume %3d hall %3d%s%s" (if i = choisie then "›" else " ")
+                v.Canal v.Nom v.Rendu.Famille v.Son rendu v.Volume v.Rendu.Salle (if estBrut v.Son then "  raw" else "") (if coupes.Contains v.Canal then "  muted" else "")
         // une voix et son jumeau (notes répétées alternées, phrase.fsx) reçoivent les mêmes réglages
         let envoyerSon (v: Voix) =
             for c in canauxDe v do
@@ -391,10 +403,23 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                 | _ ->
                 match touche.KeyChar with
                 | '<' | '>' as t when voix.Length > 0 ->
+                    // son suivant dans la famille de la voix
                     let v = voix[choisie]
-                    let i = sons |> List.tryFindIndex ((=) v.Son) |> Option.defaultValue 0
-                    let son = sons[(i + (if t = '>' then 1 else sons.Length - 1)) % sons.Length]
-                    voix[choisie] <- { v with Son = son; Rendu = catalogue[son] }
+                    let dans = sons |> List.filter (fun (_, r) -> r.Famille = v.Rendu.Famille) |> List.map fst
+                    let i = dans |> List.tryFindIndex ((=) v.Son) |> Option.defaultValue 0
+                    let son = dans[(i + (if t = '>' then 1 else dans.Length - 1)) % dans.Length]
+                    voix[choisie] <- { v with Son = son; Rendu = renduDe[son] }
+                    envoyerSon voix[choisie]
+                    modifie <- true
+                    ligne choisie
+                | '(' | ')' as t when voix.Length > 0 ->
+                    // famille suivante (parmi celles qui ont des sons) ; on y prend son premier son
+                    let v = voix[choisie]
+                    let presentes = familles |> List.filter (fun f -> sons |> List.exists (fun (_, r) -> r.Famille = f))
+                    let i = presentes |> List.tryFindIndex ((=) v.Rendu.Famille) |> Option.defaultValue 0
+                    let famille = presentes[(i + (if t = ')' then 1 else presentes.Length - 1)) % presentes.Length]
+                    let son = sons |> List.find (fun (_, r) -> r.Famille = famille) |> fst
+                    voix[choisie] <- { v with Son = son; Rendu = renduDe[son] }
                     envoyerSon voix[choisie]
                     modifie <- true
                     ligne choisie
@@ -405,7 +430,7 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                     envoyerSalle salle
                     modifie <- true
                 | 'h' -> aideTouches ()
-                | 'e' | 'p' as t when voix.Length > 0 ->
+                | 'e' | 'P' as t when voix.Length > 0 ->
                     let v = voix[choisie]
                     if v.Rendu.Vst = "" then printfn "   %s: not a plugin sound" v.Son
                     elif t = 'e' then pd.Send("/lecteur/vstplugin", [ I v.Canal; S "vis"; I 1 ])
@@ -417,6 +442,12 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                         pd.Send("/lecteur/vstplugin", [ I v.Canal; S "program_write"; S preset ])
                         printfn "   %s: plugin settings saved in %s" v.Son (Path.GetRelativePath(racine, preset))
                 | 's' ->
+                    // un son brut gardé entre au catalogue, avec des réglages neutres à affiner
+                    for v in voix |> Array.distinctBy (fun v -> v.Son) do
+                        if estBrut v.Son then
+                            declarerSon racine v.Son v.Rendu
+                            declaresIci.Add v.Son |> ignore
+                            printfn "   %s: new sound in instrumentation.toml (neutral settings, to refine)" v.Son
                     let d = enregistrerReglages midi (List.ofArray voix)
                     printfn "   sounds and volumes saved in %s" (Path.GetFileName d)
                     if lireSalle midi <> Some salle.Cle then
@@ -441,6 +472,9 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                     volume <- max 0 (min 100 (volume + (if t = 'V' then 5 else -5)))
                     pd.Send("/sortie/volume", [ I volume ])
                     printfn "   main volume %d" volume
+                | 'p' ->
+                    pd.Send("/lecteur/panique", [])
+                    printfn "   panic: all sound off (soundfonts, sfz and plugins)"
                 | ' ' ->
                     enPause <- not enPause
                     pd.Send("/lecteur/pause", [ I (if enPause then 1 else 0) ])

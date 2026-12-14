@@ -94,7 +94,7 @@ let ligneDePassage (pa: Doctor.Passage) =
         | Some a, None -> sprintf "from bar %d" a
         | _ -> ""
     let tags = if pa.Tags.IsEmpty then "" else "  " + gris (String.Join(", ", pa.Tags))
-    sprintf "%2d  %-3s %-12s %s%s" pa.Rang pa.Marque mesures pa.Intention tags
+    sprintf "passage %-2d %-3s %-12s %s%s" pa.Rang pa.Marque mesures pa.Intention tags
 
 /// Coupe un texte en lignes de largeur l, chacune précédée de marge.
 let replier (marge: string) l (texte: string) =

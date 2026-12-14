@@ -73,7 +73,7 @@ Entrée, UDP 9000 :
 | `/lecteur/vitesse` | `i` pourcentage | vitesse de lecture |
 | `/lecteur/coupe` | `i` canal, `i` 1 / 0 | coupe / rétablit une voix |
 | `/lecteur/volume` | `i` canal, `i` 0-127 | volume d'une voix (contrôleur 7 de la soundfont ; 100 = niveau d'origine) |
-| `/lecteur/panique` | — | coupe le son sur les 16 canaux |
+| `/lecteur/panique` | — | coupe le son sur les 16 canaux : soundfonts (ctl 120), et dans chaque voix son `sfz~` et son plugin, quelle que soit la porte ouverte (touche p de `bank play`) |
 | `/lecteur/ping` | — | répond `/lecteur/pret` |
 | `/sortie/volume` | `i` 0 à 100 | curseur de `[else/out~]`, envoyé en `set` (échelle quartique de out~) |
 | `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |

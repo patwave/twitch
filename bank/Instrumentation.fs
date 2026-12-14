@@ -32,7 +32,7 @@ open Tomlyn.Model
 /// Compression : seuil (dB plein échelle), ratio et gain de rattrapage (dB) du compresseur de la voix
 /// (`compress = { threshold, ratio, gain? }`), qui règle avec le volume et la salle la distance de la voix
 /// (un soliste devant : dynamique resserrée, puis remonté) ; ratio 1 = aucune.
-type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list }
+type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Famille: string; Libelle: string }
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -59,9 +59,60 @@ let nomsGM =
        "Melodic Tom"; "Synth Drum"; "Reverse Cymbal"; "Guitar Fret Noise"; "Breath Noise"; "Seashore"
        "Bird Tweet"; "Telephone Ring"; "Helicopter"; "Applause"; "Gunshot" |]
 
+/// Familles de sons, dans l'ordre où bank play les parcourt (touches ( et )). La famille dit quel
+/// instrument on entend, pas quel moteur le rend : le piano Ravel (plugin) est dans keyboards, à côté des
+/// pianos des soundfonts et du Salamander.
+let familles = [ "keyboards"; "mallets"; "strings"; "winds"; "percussion"; "voices"; "synths"; "effects" ]
+
+/// Famille d'un programme General MIDI (1-128) ; la banque 128 est celle des batteries.
+let familleGM (banque: int) (programme: int) =
+    if banque = 128 || banque = 120 then "percussion"   // 120 : kits de batterie GS (GeneralUser)
+    else
+        match programme with
+        | p when p <= 8 -> "keyboards"                    // pianos, clavecin, clavinet
+        | p when p <= 16 -> "mallets"                     // claviers à percussion : célesta, glockenspiel, vibraphone, marimba, cloches, tympanon
+        | 23 -> "winds"                                   // harmonica
+        | p when p <= 24 -> "keyboards"                   // orgues, accordéons
+        | p when p <= 38 -> "strings"                     // guitares, basses
+        | p when p <= 40 -> "synths"                      // basses synthétiques
+        | 48 -> "percussion"                              // timbales
+        | p when p <= 50 -> "strings"
+        | p when p <= 52 -> "synths"                      // cordes synthétiques
+        | p when p <= 54 -> "voices"                      // chœurs
+        | 55 -> "synths"
+        | 56 -> "effects"                                 // orchestra hit
+        | p when p <= 62 -> "winds"                       // cuivres
+        | p when p <= 64 -> "synths"
+        | p when p <= 80 -> "winds"                       // anches et flûtes
+        | p when p <= 96 -> "synths"                      // leads et pads
+        | p when p <= 104 -> "effects"
+        | 109 | 113 | 115 -> "mallets"                  // kalimba, tinkle bell, steel drums
+        | 110 | 112 -> "winds"                           // cornemuse, shanai
+        | p when p <= 112 -> "strings"                    // sitar, banjo, shamisen, koto, fiddle
+        | p when p <= 119 -> "percussion"
+        | _ -> "effects"
+
+/// Famille d'un instrument d'après son nom de fichier (SFZ, plugin) : mots-clés, du plus précis au plus vague.
+let familleParMots (nom: string) =
+    let n = nom.ToLowerInvariant()
+    let a (mots: string list) = mots |> List.exists n.Contains
+    // claviers d'abord : un « Perc. Organ » est un orgue
+    if a [ "piano"; "upright"; "organ"; "harpsi"; "ravel"; "rhodes"; "clav" ] then Some "keyboards"
+    elif a [ "celesta"; "glock"; "marimba"; "xylo"; "vibraphone"; "tubularbell"; "bells"; "chime"; "mallet"; "music box"; "kalimba"; "dulcimer" ] then Some "mallets"
+    elif a [ "timpani"; "perc"; "drum"; "kit"; "cymbal"; "tambourine" ] then Some "percussion"
+    elif a [ "saw"; "square"; "pad"; "synth"; "lead" ] then Some "synths"   // avant les cordes : « Synth Strings »
+    elif a [ "violin"; "viola"; "cello"; "contrabass"; "harp"; "guitar"; "string" ] then Some "strings"
+    elif a [ "flute"; "piccolo"; "oboe"; "clarinet"; "bassoon"; "horn"; "trumpet"; "trombone"; "tuba"; "sax"; "woodwind" ] then Some "winds"
+    elif a [ "choir"; "voice"; "vox" ] then Some "voices"
+    else None
+
+/// Famille d'un instrument d'après son nom de fichier (SFZ, plugin), synths faute de mieux.
+let familleParNom (nom: string) = familleParMots nom |> Option.defaultValue "synths"
+
 /// Nom GM d'un rendu (banque 0 seulement ; les autres banques dépendent de la soundfont).
 let nomGM (r: RenduSfont) =
-    if r.Sfz <> "" then Path.GetFileNameWithoutExtension r.Sfz
+    if r.Libelle <> "" then r.Libelle
+    elif r.Sfz <> "" then Path.GetFileNameWithoutExtension r.Sfz
     elif r.Vst <> "" then Path.GetFileNameWithoutExtension r.Vst
     elif r.Banque = 0 && r.Programme >= 1 && r.Programme <= 128 then nomsGM[r.Programme - 1] else sprintf "bank %d" r.Banque
 
@@ -140,11 +191,96 @@ let lireCatalogue (racineBanque: string) =
                 pts
             | true, x -> failwithf "instrumentation.toml: %s: velocity_curve %O, expected [[written, played], …]" nom x
             | _ -> []
-        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe } ]
+        // famille : `family` du son, sinon déduite (programme GM, nom du fichier SFZ ou du plugin)
+        let famille =
+            match t.TryGetValue "family" with
+            | true, (:? string as f) when List.contains f familles -> f
+            | true, x -> failwithf "instrumentation.toml: %s: family %O, expected one of %s" nom x (String.concat ", " familles)
+            | _ -> if estVst then familleParNom (vst + " " + nom) elif estSfz then familleParNom sfz else familleGM banque programme
+        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Famille = famille; Libelle = "" } ]
     |> Map.ofList
 
 /// Instrument propre à la voix (SFZ ou VST), joué hors des soundfonts du lecteur.
 let instrumentPropre (r: RenduSfont) = r.Sfz <> "" || r.Vst <> ""
+
+// ── Sons bruts : ce qu'il y a sur le disque, essayable sans être déclaré ──────────────────────────────────
+
+let private slug (s: string) =
+    let b = System.Text.StringBuilder()
+    for c in s.ToLowerInvariant() do b.Append(if System.Char.IsLetterOrDigit c && c < '\u0080' then c else '-') |> ignore
+    System.Text.RegularExpressions.Regex.Replace(b.ToString(), "-+", "-").Trim('-')
+
+/// Presets d'une soundfont (.sf2) : banque, programme numéroté de 1 à 128, nom ; lus dans son bloc phdr.
+let presetsSf2 (chemin: string) =
+    let b = File.ReadAllBytes chemin
+    let u16 i = int b[i] ||| (int b[i + 1] <<< 8)
+    let u32 i = int b[i] ||| (int b[i + 1] <<< 8) ||| (int b[i + 2] <<< 16) ||| (int b[i + 3] <<< 24)
+    let id i = System.Text.Encoding.ASCII.GetString(b, i, 4)
+    // parcours des blocs RIFF jusqu'à phdr (dans LIST pdta)
+    let rec chercher i fin =
+        if i + 8 > fin then None
+        else
+            let taille = u32 (i + 4)
+            match id i with
+            | "phdr" -> Some(i + 8, taille)
+            | "RIFF" | "LIST" -> match chercher (i + 12) (i + 8 + taille) with Some r -> Some r | None -> chercher (i + 8 + taille + taille % 2) fin
+            | _ -> chercher (i + 8 + taille + taille % 2) fin
+    match chercher 0 b.Length with
+    | None -> []
+    | Some(debut, taille) ->
+        [ for k in 0 .. taille / 38 - 2 do   // le dernier enregistrement (EOP) ferme la liste
+            let i = debut + k * 38
+            let nom = System.Text.Encoding.ASCII.GetString(b, i, 20).TrimEnd('\000', ' ')
+            yield u16 (i + 22), u16 (i + 20) + 1, nom ]
+        |> List.distinctBy (fun (banque, programme, _) -> banque, programme)
+        |> List.sortBy (fun (banque, programme, _) -> banque, programme)
+
+/// Rendu d'un son brut : réglages neutres (trilles telles quelles, volume 100, salle de son moteur).
+let private brut soundfont banque programme sfz famille libelle =
+    { Soundfont = soundfont; Banque = banque; Programme = programme; Trille = "notes"; TrilleVelocite = 0; Resonance = 0.0
+      Volume = 100; Sfz = sfz; Vst = ""; Preset = ""; Salle = (if sfz <> "" then 64 else 0); Seuil = 0.0; Ratio = 1.0
+      Gain = 0.0; Courbe = []; Famille = famille; Libelle = libelle }
+
+/// Sons bruts du dossier soundfonts de la banque, hors ceux que le catalogue rend déjà : les presets des
+/// soundfonts chargées par le lecteur (deux au plus) et tous les instruments SFZ (un nom de fichier avec une
+/// espace est écarté : Pd ne le reçoit pas). Clé : <soundfont>-<programme>-<nom> (banque glissée devant le
+/// programme si elle n'est pas 0), ou <dossier>-<fichier> pour un SFZ.
+let sonsBruts (racineBanque: string) (catalogue: Map<string, RenduSfont>) (soundfontsChargees: string list) =
+    let dossier = Path.Combine(racineBanque, "soundfonts")
+    let dejaRendus = catalogue |> Map.toList |> List.map snd
+    let sf2 =
+        [ for f in soundfontsChargees do
+            let chemin = Path.Combine(dossier, f)
+            if File.Exists chemin then
+                let court = slug (Path.GetFileNameWithoutExtension f)
+                for (banque, programme, nom) in presetsSf2 chemin do
+                    if not (dejaRendus |> List.exists (fun r -> not (instrumentPropre r) && r.Soundfont = f && r.Banque = banque && r.Programme = programme)) then
+                        let cle = if banque = 0 then sprintf "%s-%03d-%s" court programme (slug nom) else sprintf "%s-%d-%03d-%s" court banque programme (slug nom)
+                        let source = Path.GetFileNameWithoutExtension f
+                        // une variante (banque ≠ 0) se range d'après son nom quand il le dit (Tambourine en banque 12 du programme 120)
+                        let famille =
+                            if banque = 0 || banque = 120 || banque = 128 then familleGM banque programme
+                            else familleParMots nom |> Option.defaultWith (fun () -> familleGM banque programme)
+                        yield cle, brut f banque programme "" famille (sprintf "%s (%s)" nom source) ]
+    let sfz =
+        if not (Directory.Exists dossier) then []
+        else
+            [ for chemin in Directory.GetFiles(dossier, "*.sfz", SearchOption.AllDirectories) |> Array.sort do
+                let relatif = Path.GetRelativePath(dossier, chemin).Replace('\\', '/')
+                if not (relatif.Contains " ") && not (dejaRendus |> List.exists (fun r -> r.Sfz = relatif)) then
+                    let haut = relatif.Split('/')[0]
+                    let stem = Path.GetFileNameWithoutExtension chemin
+                    yield sprintf "%s-%s" (slug haut) (slug stem), brut "" 0 1 relatif (familleParNom relatif) (sprintf "%s (%s)" stem haut) ]
+    sf2 @ sfz |> List.distinctBy fst |> List.filter (fun (cle, _) -> not (catalogue.ContainsKey cle))
+
+/// Déclare un son brut dans instrumentation.toml (ajouté à la fin, réglages neutres à affiner ensuite).
+let declarerSon (racineBanque: string) (cle: string) (r: RenduSfont) =
+    let chemin = Path.Combine(racineBanque, "instrumentation.toml")
+    let rendu =
+        if r.Sfz <> "" then sprintf "sfz = { file = \"%s\" }" r.Sfz
+        else sprintf "sfont = { font = \"%s\", bank = %d, program = %d }" r.Soundfont r.Banque r.Programme
+    let texte = sprintf "\n[sounds.%s]   # %s, ajouté par bank play : réglages à affiner\nfamily = \"%s\"\n%s\n" cle r.Libelle r.Famille rendu
+    File.AppendAllText(chemin, texte)
 
 /// Chemin d'un plugin : un chemin donné tel quel, sinon son nom cherché dans les dossiers de plugins de macOS
 /// (système puis utilisateur ; VST3 puis VST), jusqu'à deux niveaux de sous-dossiers.
