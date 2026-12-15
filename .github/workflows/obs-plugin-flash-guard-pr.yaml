@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'obs/flash-guard-plugin/**'
+      - 'obs/common/**'
       - 'obs/face-props-plugin/.github/actions/**'
       - '.github/workflows/obs-plugin-build-project.yaml'
       - '.github/workflows/obs-plugin-flash-guard-pr.yaml'

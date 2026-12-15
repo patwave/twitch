@@ -13,13 +13,14 @@ sans ONNX Runtime, donc macOS 12.0 minimum.
   48 × (48 × H/W) lue par stagesurface avec une trame de retard, passe `Mitigate` vers un historique
   RGBA16F linéaire (ping-pong), passe `Output` (retour en sRGB, teinte de diagnostic).
   Une seule mise à jour par trame (`obs_get_video_frame_time`), même si la source est dessinée plusieurs fois.
-- `src/osc-sender.cpp` : OSC 1.0 à la main (f, i), UDP, POSIX et Winsock.
-- `src/osc-receiver.cpp` : décodage OSC (messages, bundles ; i, f, s, T, F) et écoute UDP dans un thread
-  (`select` à 200 ms pour voir l'arrêt). Le rappel ne touche jamais au filtre directement : il passe par
-  `obs_source_update`, appliqué par OBS au tick vidéo. Les sockets ne sont rouvertes que si le port ou l'hôte
-  change. `fg_destroy` arrête l'écoute avant tout le reste.
-- `src/web-server.cpp` : HTTP + WebSocket sans dépendance (SHA-1 et base64 inclus), un thread `select` ;
-  vérifie `Host` et `Origin`. Indépendant d'OBS, testable seul. `src/json-lite.hpp` : JSON minimal.
+- Code partagé avec Sound Guard dans `../common/src/` (voir `../common/CLAUDE.md`) :
+  - `osc-sender.cpp` : OSC 1.0 à la main (f, i), UDP, POSIX et Winsock.
+  - `osc-receiver.cpp` : décodage OSC (messages, bundles ; i, f, s, T, F) et écoute UDP dans un thread
+    (`select` à 200 ms pour voir l'arrêt). Le rappel ne touche jamais au filtre directement : il passe par
+    `obs_source_update`, appliqué par OBS au tick vidéo. Les sockets ne sont rouvertes que si le port ou l'hôte
+    change. `fg_destroy` arrête l'écoute avant tout le reste.
+  - `web-server.cpp` : HTTP + WebSocket sans dépendance (SHA-1 et base64 inclus), un thread `select` ;
+    vérifie `Host` et `Origin`. Indépendant d'OBS, testable seul. `json-lite.hpp` : JSON minimal.
 - Page de contrôle : serveur unique pour le module (démarré dans `obs_module_load`, arrêté dans
   `obs_module_unload`, pour que le dock reste joignable même sans filtre) ; registre des filtres sous
   `g_registry_mtx`, tenu pendant toute lecture d'un filtre depuis le thread du serveur. `apply_command` est le
@@ -31,7 +32,7 @@ sans ONNX Runtime, donc macOS 12.0 minimum.
 Le pas permis par trame vaut `0,1 × 2 × flashes_max × dt` en luminance, et `20/320 × 2 × flashes_max × dt`
 en rouge. Une transition prend donc au moins 1 / (2 × flashes_max) s. Vérifié hors OBS : avec des entrées
 de 1 à 25 Hz, à 30 et 60 i/s, la sortie ne dépasse jamais 2 flashes/s. Le banc d'essai n'est pas dans le
-dépôt ; le refaire en compilant `flash-detector.cpp` et `osc-sender.cpp` avec un `main` de test.
+dépôt ; le refaire en compilant `flash-detector.cpp` et `../common/src/osc-sender.cpp` avec un `main` de test.
 
 ## Limites connues
 

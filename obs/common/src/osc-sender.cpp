@@ -126,3 +126,20 @@ void OscSender::send_int(const std::string &address, int32_t v)
 {
 	send_raw(encode(address, 'i', (uint32_t)v));
 }
+
+std::vector<uint8_t> OscSender::encode_string(const std::string &address, const std::string &v)
+{
+	std::vector<uint8_t> out(address.begin(), address.end());
+	pad4(out);
+	out.push_back(',');
+	out.push_back('s');
+	pad4(out);
+	out.insert(out.end(), v.begin(), v.end());
+	pad4(out); // au moins un zéro terminal
+	return out;
+}
+
+void OscSender::send_string(const std::string &address, const std::string &v)
+{
+	send_raw(encode_string(address, v));
+}

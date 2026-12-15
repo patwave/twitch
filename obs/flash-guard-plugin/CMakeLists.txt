@@ -16,10 +16,19 @@ add_library(${CMAKE_PROJECT_NAME} MODULE)
 find_package(libobs REQUIRED)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
 
+# Code partagé par les plugins Gentle Stream (OSC, serveur web, JSON) : obs/common
+set(GENTLE_COMMON "${CMAKE_CURRENT_SOURCE_DIR}/../common/src")
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/plugin-main.c src/flash-guard-filter.cpp src/flash-detector.cpp src/osc-sender.cpp src/osc-receiver.cpp src/web-server.cpp
+  PRIVATE
+    src/plugin-main.c
+    src/flash-guard-filter.cpp
+    src/flash-detector.cpp
+    ${GENTLE_COMMON}/osc-sender.cpp
+    ${GENTLE_COMMON}/osc-receiver.cpp
+    ${GENTLE_COMMON}/web-server.cpp
 )
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${GENTLE_COMMON})
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
 
 if(WIN32)
