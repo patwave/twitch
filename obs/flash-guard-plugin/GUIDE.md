@@ -79,6 +79,67 @@ Musicians and power users can drive Flash Guard over OSC (Pure Data, Max, TouchO
 with a Stream Deck…). Enable **Receive commands over OSC** and **Send state over OSC** in the filter
 settings. The addresses are listed in the project README.
 
+## 6. Stream Deck (with Bitfocus Companion)
+
+The Elgato Stream Deck app does not speak OSC, but **Bitfocus Companion** does. Companion is free, and it
+drives Stream Deck devices in place of the Elgato app.
+
+### Quick setup: import the ready-made page
+
+1. Install Companion (version 5.1 or later) from bitfocus.io and start it. **Quit the Elgato Stream Deck
+   app**: only one program can drive the device at a time.
+2. Download
+   [`flash-guard.companionconfig`](https://github.com/patwave/twitch/raw/main/obs/flash-guard-plugin/companion/flash-guard.companionconfig).
+3. In Companion's web interface, open **Import / Export**, click **Import**, and choose the file. Companion
+   offers to import the page: pick the page it goes to (an empty one, or it gets replaced) and let it
+   create the **flash_guard** connection. If Companion asks to install the **Generic: OSC** module, accept.
+4. In OBS, open the Flash Guard filter settings:
+   - tick **Receive commands over OSC**, port `9001`;
+   - tick **Send state over OSC**, host `127.0.0.1`, port `9000`.
+5. Press **FILTERING** once: Flash Guard sends its state back and the mode button lights up.
+
+The page holds the four buttons described below, already wired to `127.0.0.1`, port `9001` out and `9000`
+in. To change a port, edit the **flash_guard** connection in Companion's **Connections** tab.
+
+### Connect Companion to Flash Guard by hand
+
+1. Install Companion and quit the Elgato app, as above.
+2. In Companion's web interface, open **Connections**, add **Generic: OSC**, and set:
+   - Target Hostname or IP: `127.0.0.1`
+   - Target Port: `9001`
+   - Protocol: `UDP`
+   - **Listen for Feedback**: ticked, Source Port: `9000`
+3. In OBS, open the Flash Guard filter settings:
+   - tick **Receive commands over OSC**, port `9001`;
+   - tick **Send state over OSC**, host `127.0.0.1`, port `9000`.
+
+Only one program can listen on port 9000. If you already use it for something else, pick another port and
+use the same number in both places.
+
+### Buttons
+
+The imported page already holds these buttons. To make them by hand: for each one, add the **action** in the
+*Press* section, then the **feedback** and the style it applies.
+
+| Button | Action | Feedback (style when true) |
+|---|---|---|
+| **AUTO** | Send integer — path `/obs/flash/mode`, value `0` | Listen for OSC messages (Integer) — path `/obs/flash/mode`, value `0`, `=` → blue background |
+| **ALWAYS** | Send integer — path `/obs/flash/mode`, value `1` | same, value `1` → blue background |
+| **OFF** | Send integer — path `/obs/flash/mode`, value `2` | same, value `2` → grey background |
+| **FILTERING** | Send message without arguments — path `/obs/flash/query` | Listen for OSC messages (Integer) — path `/obs/flash/active`, value `1`, `=` → green background |
+
+- The mode buttons light up from what Flash Guard reports back, so they stay right even if you change the
+  mode in OBS or on the control page.
+- The **FILTERING** button lights up while Flash Guard is slowing down part of the image. Pressing it asks
+  Flash Guard to send its whole state again, which is useful right after starting Companion.
+- With several Flash Guard filters, give each one its own address prefix in its settings (for example
+  `/obs/flash2`) and use that prefix in the paths.
+
+### No Stream Deck at hand?
+
+Companion has an **emulator**, a virtual Stream Deck in your browser, reachable from its web interface. It
+behaves like the device, so you can build and test the buttons before buying one.
+
 ## Troubleshooting
 
 - **The filter is not in the list:** OBS was open during installation, or the files are not in the right

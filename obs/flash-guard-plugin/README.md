@@ -86,6 +86,11 @@ d'autres ordinateurs » est coché. Les changements sont enregistrés comme s'il
 Les valeurs hors bornes sont ramenées dans les bornes ; les adresses inconnues sont ignorées. Les bundles
 sont acceptés et appliqués tout de suite, sans tenir compte de leur étiquette de temps.
 
+**Stream Deck :** via Bitfocus Companion et son module Generic OSC. Procédure et tableau des touches dans
+[GUIDE.md](GUIDE.md), section 6 (actions « Send integer », retours « Listen for OSC messages (Integer) »). Page prête à importer :
+`companion/flash-guard.companionconfig`, produite par `companion/build-profile.fsx` à partir d'un Companion
+lancé sur le poste (Companion 5.1.4, Generic OSC 3.0.0 ; le script vide la page qu'il remplit).
+
 Ces messages permettent à Pd ou au pont F# de calmer les visuels à la source, ou d'afficher un avertissement.
 
 ## Tester
