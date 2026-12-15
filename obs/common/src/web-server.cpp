@@ -269,7 +269,20 @@ bool WebServer::host_allowed(const std::string &host) const
 bool WebServer::origin_allowed(const std::string &origin) const
 {
 	const std::string p = ":" + std::to_string(port_);
-	return origin == "http://127.0.0.1" + p || origin == "http://localhost" + p;
+	if (origin == "http://127.0.0.1" + p || origin == "http://localhost" + p)
+		return true;
+	// page servie par un plugin voisin de la suite (même machine, port de la plage Gentle Stream)
+	for (const char *h : {"http://127.0.0.1:", "http://localhost:"}) {
+		const std::string prefix = h;
+		if (origin.compare(0, prefix.size(), prefix) != 0)
+			continue;
+		const std::string rest = origin.substr(prefix.size());
+		if (rest.empty() || rest.size() > 5 || rest.find_first_not_of("0123456789") != std::string::npos)
+			return false;
+		const int port = std::stoi(rest);
+		return port >= sibling_lo_ && port <= sibling_hi_;
+	}
+	return false;
 }
 
 // ---------- boucle ----------

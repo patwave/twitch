@@ -13,17 +13,22 @@
 
 #include <plugin-support.h>
 
+#include "gentle-web.hpp"
+#include "json-lite.hpp"
 #include "osc-receiver.hpp"
 #include "osc-sender.hpp"
 #include "settings-io.hpp"
 #include "sound-guard-core.hpp"
+#include "web-server.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 using namespace sound_guard;
 
@@ -55,6 +60,7 @@ bool is_main(const char *key)
 
 struct Meter { // agrégé sur une période d'envoi
 	double gain = 0, rise = 0, ceiling = 0, highs = 0, momentary = -200, reference = 0;
+	std::array<double, kHighBands> bands{};
 	double t0 = 0;
 	explicit Meter(double t) : t0(t) {}
 };
@@ -69,6 +75,10 @@ struct SoundGuard {
 	bool osc_on = false;
 	std::string prefix = "/obs/sound";
 	std::string last_preset;         // dernier préréglage vu par update
+	std::string ui_preset;            // réglages en vigueur, lus par la page de contrôle
+	Settings ui_core;
+	Meter shown{0};                    // dernière période mesurée
+	bool shown_valid = false;
 	std::atomic<bool> refresh_ui{false}; // update est passé en « custom » : la liste doit le montrer
 	obs_hotkey_id hotkeys[4] = {OBS_INVALID_HOTKEY_ID, OBS_INVALID_HOTKEY_ID, OBS_INVALID_HOTKEY_ID,
 				    OBS_INVALID_HOTKEY_ID};
@@ -76,6 +86,7 @@ struct SoundGuard {
 	// Fil audio seulement
 	std::unique_ptr<Processor> proc;
 	uint64_t next_ts = 0; // horodatage attendu du bloc suivant
+	int gap_logs = 0;      // écarts d'horodatage déjà notés dans le journal
 	Meter meter{0};
 	bool meter_started = false;
 	int last_active = -1;
@@ -248,6 +259,126 @@ void on_osc(SoundGuard *g, const OscMessage &m)
 	apply_command(g, key, a.type == 's' ? &a.s : nullptr, a.number());
 }
 
+// ---------- page de contrôle (serveur commun à tous les filtres du plugin) ----------
+//
+// Même protocole que Flash Guard (WebSocket /ws) :
+//   reçu  : {"type":"state","plugin":"sound-guard","version":…,"filters":[{…}]}
+//   envoi : {"type":"set","id":"<uuid>","key":"preset|<clé de réglage>","value":<nombre ou chaîne>}
+
+std::mutex g_registry_mtx; // protège g_filters ; tenu pendant qu'on lit un filtre depuis le serveur
+std::vector<SoundGuard *> g_filters;
+std::mutex g_web_mtx;
+WebServer g_web;
+std::string g_web_error;
+
+std::string bool_json(bool b)
+{
+	return b ? "true" : "false";
+}
+
+std::string filter_json(SoundGuard *g)
+{
+	std::string preset;
+	Settings s;
+	Meter m{0};
+	bool valid;
+	{
+		std::lock_guard<std::mutex> lock(g->mtx);
+		preset = g->ui_preset;
+		s = g->ui_core;
+		m = g->shown;
+		valid = g->shown_valid;
+	}
+	obs_source_t *parent = obs_filter_get_parent(g->source);
+	const char *uuid = obs_source_get_uuid(g->source);
+	const char *name = obs_source_get_name(g->source);
+	const char *pname = parent ? obs_source_get_name(parent) : nullptr;
+	std::string bands = "[";
+	for (int b = 0; b < kHighBands; ++b)
+		bands += (b ? "," : "") + json::number(m.bands[size_t(b)]);
+	bands += "]";
+	std::string freqs = "[";
+	for (int b = 0; b < kHighBands; ++b)
+		freqs += (b ? "," : "") + json::number(s.high_freqs[size_t(b)]);
+	freqs += "]";
+	return "{\"id\":" + json::quote(uuid ? uuid : "") + ",\"name\":" + json::quote(name ? name : "") +
+	       ",\"source\":" + json::quote(pname ? pname : "") + ",\"enabled\":" +
+	       bool_json(obs_source_enabled(g->source)) + ",\"preset\":" + json::quote(preset) +
+	       ",\"lookahead_ms\":" + json::number(s.lookahead_ms) + ",\"rise_db_per_s\":" +
+	       json::number(s.rise_db_per_s) + ",\"ceiling_lu\":" + json::number(s.ceiling_lu) +
+	       ",\"high_level_lu\":" + json::number(s.high_level_lu) + ",\"rise_enabled\":" +
+	       bool_json(s.rise_enabled) + ",\"ceiling_enabled\":" + bool_json(s.ceiling_enabled) +
+	       ",\"highs_enabled\":" + bool_json(s.highs_enabled) + ",\"live\":" + bool_json(valid) +
+	       ",\"gain\":" + json::number(m.gain) + ",\"rise\":" + json::number(m.rise) +
+	       ",\"ceiling\":" + json::number(m.ceiling) + ",\"highs\":" + json::number(m.highs) +
+	       ",\"bands\":" + bands + ",\"band_freqs\":" + freqs + ",\"momentary\":" + json::number(m.momentary) +
+	       ",\"reference\":" + json::number(m.reference) + "}";
+}
+
+// Bornes des curseurs principaux : la page les reçoit plutôt que de les recopier.
+std::string sliders_json()
+{
+	std::string out = "[";
+	bool first = true;
+	for (const MainSlider &m : kMain) {
+		for (const Field &f : settings_fields()) {
+			if (std::string(m.key) != f.key)
+				continue;
+			out += std::string(first ? "" : ",") + "{\"key\":" + json::quote(f.key) +
+			       ",\"min\":" + json::number(m.min) + ",\"max\":" + json::number(m.max) +
+			       ",\"step\":" + json::number(m.step) + ",\"unit\":" + json::quote(f.unit) +
+			       ",\"help\":" + json::quote(f.help) + "}";
+			first = false;
+		}
+	}
+	return out + "]";
+}
+
+std::string state_json()
+{
+	std::string out = std::string("{\"type\":\"state\",\"plugin\":\"sound-guard\",\"version\":") +
+			  json::quote(PLUGIN_VERSION) + ",\"sliders\":" + sliders_json() + ",\"filters\":[";
+	std::lock_guard<std::mutex> lock(g_registry_mtx);
+	for (size_t i = 0; i < g_filters.size(); i++)
+		out += (i ? "," : "") + filter_json(g_filters[i]);
+	return out + "]}";
+}
+
+void on_web_message(const std::string &text)
+{
+	std::map<std::string, json::Value> msg;
+	if (!json::parse_flat(text, msg) || msg["type"].s != "set")
+		return;
+	const json::Value &v = msg["value"];
+	std::lock_guard<std::mutex> lock(g_registry_mtx);
+	for (SoundGuard *g : g_filters) {
+		const char *uuid = obs_source_get_uuid(g->source);
+		if (uuid && msg["id"].s == uuid)
+			apply_command(g, msg["key"].s, v.type == json::Value::String ? &v.s : nullptr, v.n);
+	}
+}
+
+bool get_web_file(const std::string &path, WebServer::File &out)
+{
+	if (path != "/")
+		return false;
+	out.content.assign(gentle::web_page(), gentle::web_page_size());
+	out.content_type = "text/html; charset=utf-8";
+	return true;
+}
+
+void register_filter(SoundGuard *g)
+{
+	std::lock_guard<std::mutex> lock(g_registry_mtx);
+	g_filters.push_back(g);
+}
+
+void unregister_filter(SoundGuard *g)
+{
+	std::lock_guard<std::mutex> lock(g_registry_mtx);
+	g_filters.erase(std::remove(g_filters.begin(), g_filters.end(), g), g_filters.end());
+}
+
 // ---------- callbacks OBS ----------
 
 const char *sg_get_name(void *)
@@ -300,6 +431,8 @@ void sg_update(void *data, obs_data_t *settings)
 			}
 		}
 		g->last_preset = preset;
+		g->ui_preset = preset;
+		g->ui_core = core;
 	}
 	const bool osc_on = obs_data_get_bool(settings, "osc");
 	std::string prefix = obs_data_get_string(settings, "osc_address");
@@ -456,6 +589,20 @@ obs_properties_t *sg_properties(void *data)
 				add_field(g, props, f, m.min, m.max, m.step);
 	obs_properties_add_text(props, "latency_notice", obs_module_text("LatencyNotice"), OBS_TEXT_INFO);
 
+	// adresse de la page de contrôle, à ajouter comme dock dans OBS
+	{
+		std::lock_guard<std::mutex> lock(g_web_mtx);
+		if (g_web.running()) {
+			const std::string info = std::string(obs_module_text("ControlPage")) + " http://127.0.0.1:" +
+						 std::to_string(g_web.port()) + "/";
+			obs_properties_add_text(props, "control_page", info.c_str(), OBS_TEXT_INFO);
+		} else if (!g_web_error.empty()) {
+			const std::string info = std::string(obs_module_text("ControlPageError")) + " " + g_web_error;
+			obs_property_t *p = obs_properties_add_text(props, "control_page", info.c_str(), OBS_TEXT_INFO);
+			obs_property_text_set_info_type(p, OBS_TEXT_INFO_WARNING);
+		}
+	}
+
 	obs_properties_t *adv = obs_properties_create();
 	for (const Field &f : settings_fields())
 		if (!is_main(f.key))
@@ -517,12 +664,14 @@ void *sg_create(obs_data_t *settings, obs_source_t *source)
 		const std::string id = std::string("sound_guard.preset.") + (i == 3 ? kCustom : preset_name((Preset)i));
 		g->hotkeys[i] = obs_hotkey_register_source(source, id.c_str(), obs_module_text(keys[i]), on_preset_hotkey, g);
 	}
+	register_filter(g);
 	return g;
 }
 
 void sg_destroy(void *data)
 {
 	auto *g = static_cast<SoundGuard *>(data);
+	unregister_filter(g); // d'abord : le fil de la page lit ce filtre et appelle obs_source_update
 	for (obs_hotkey_id id : g->hotkeys)
 		if (id != OBS_INVALID_HOTKEY_ID)
 			obs_hotkey_unregister(id);
@@ -559,11 +708,18 @@ struct obs_audio_data *sg_filter_audio(void *data, struct obs_audio_data *audio)
 				m.gain = std::min(m.gain, h.gain_db);
 				m.rise = std::min(m.rise, h.rise_db);
 				m.ceiling = std::min(m.ceiling, h.ceiling_db);
-				for (double c : h.band_cut_db)
-					m.highs = std::min(m.highs, c);
+				for (int b = 0; b < kHighBands; ++b) {
+					m.bands[size_t(b)] = std::min(m.bands[size_t(b)], h.band_cut_db[size_t(b)]);
+					m.highs = std::min(m.highs, h.band_cut_db[size_t(b)]);
+				}
 				m.momentary = std::max(m.momentary, h.momentary_lufs);
 				m.reference = h.reference_lufs;
 				if (h.time_s - m.t0 >= kOscPeriod) {
+					{
+						std::lock_guard<std::mutex> lock(g->mtx);
+						g->shown = m; // pour la page de contrôle
+						g->shown_valid = true;
+					}
 					publish(g, m, g->force_publish.exchange(false));
 					m = Meter(h.time_s);
 				}
@@ -577,10 +733,21 @@ struct obs_audio_data *sg_filter_audio(void *data, struct obs_audio_data *audio)
 		}
 	}
 
-	// Coupure du flux (filtre réactivé, source relancée) : la ligne à retard contient du vieux son.
+	// Coupure du flux (filtre réactivé, source relancée, pause) : après un silence, le niveau permis doit
+	// repartir du plancher. Seulement au-delà d'une seconde : les horodatages d'une source comme VLC varient de
+	// quelques dizaines de ms, et réinitialiser à chaque écart faisait baisser le son puis revenir (ligne à
+	// retard vidée, niveau permis au plancher).
 	const uint64_t block_ns = (uint64_t)((double)audio->frames * 1e9 / sr);
-	if (g->next_ts && (audio->timestamp > g->next_ts + 50000000ull || audio->timestamp + 50000000ull < g->next_ts))
-		g->proc->reset();
+	if (g->next_ts) {
+		const double gap_ms = ((double)audio->timestamp - (double)g->next_ts) / 1e6;
+		const bool reset = std::fabs(gap_ms) > 1000.0;
+		if (std::fabs(gap_ms) > 20.0 && g->gap_logs < 30) {
+			++g->gap_logs;
+			obs_log(LOG_INFO, "audio timestamp gap %.0f ms%s", gap_ms, reset ? ", reset" : "");
+		}
+		if (reset)
+			g->proc->reset(true); // le niveau habituel reste valable
+	}
 	g->next_ts = audio->timestamp + block_ns;
 
 	g->proc->process(reinterpret_cast<float *const *>(audio->data), audio->frames);
@@ -588,6 +755,31 @@ struct obs_audio_data *sg_filter_audio(void *data, struct obs_audio_data *audio)
 }
 
 } // namespace
+
+// Le serveur vit autant que le module : le dock reste joignable même sans filtre.
+extern "C" void sound_guard_startup(void)
+{
+	std::lock_guard<std::mutex> lock(g_web_mtx);
+	if (g_web.running())
+		return;
+	WebServer::Handlers h;
+	h.get_file = get_web_file;
+	h.on_message = on_web_message;
+	h.on_tick = state_json;
+	h.on_connect = state_json;
+	g_web.set_sibling_ports(gentle::kSiblingLo, gentle::kSiblingHi);
+	g_web_error = g_web.start(gentle::kSoundGuardPort, gentle::kPortTries, h, 100);
+	if (g_web_error.empty())
+		obs_log(LOG_INFO, "control page on http://127.0.0.1:%d/", g_web.port());
+	else
+		obs_log(LOG_WARNING, "control page: %s", g_web_error.c_str());
+}
+
+extern "C" void sound_guard_shutdown(void)
+{
+	std::lock_guard<std::mutex> lock(g_web_mtx);
+	g_web.stop();
+}
 
 extern "C" struct obs_source_info sound_guard_filter_info;
 

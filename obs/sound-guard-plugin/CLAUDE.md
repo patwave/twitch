@@ -5,7 +5,7 @@ direct**, puis à être donné à d'autres. **Jamais la banque, Pd ni le pont F#
 Étude : `../hyperacusis-study.md`. Usage et sources : `README.md`. Même modèle que Flash Guard
 (`../flash-guard-plugin`).
 
-État : phase 1 en cours. Le filtre OBS compile (macOS) et est installé sur ce Mac, pas encore essayé dans OBS. Gabarit obs-plugintemplate et CI (`obs-plugin-sound-guard-push.yaml`, `-pr.yaml`) en place. Page de contrôle : étape 3 de `../GENTLE-STREAM.md`.
+État : phase 1 en cours. Le filtre OBS compile (macOS) et est installé sur ce Mac, pas encore essayé dans OBS. Gabarit obs-plugintemplate et CI (`obs-plugin-sound-guard-push.yaml`, `-pr.yaml`) en place. Page de contrôle commune (`../common/web/index.html`), servie sur 127.0.0.1:9020 (dix essais) : registre des filtres sous `g_registry_mtx`, état JSON (`state_json`), commandes par `apply_command` comme l'OSC.
 
 ## Architecture
 
@@ -15,10 +15,10 @@ direct**, puis à être donné à d'autres. **Jamais la banque, Pd ni le pont F#
     tenu `rise_hold_s`, puis redescend ; cible = permis + tolérance − niveau, plancher relatif à la référence.
   - Plafond : sonie momentanée (400 ms) au-dessus de référence + `ceiling_lu`, avec un taux ; descente
     immédiate, retour à `ceiling_release_db_per_s`.
-  - Aigus : 4 passe-bandes (2,5 / 3,5 / 5 / 7 kHz, Q 2) mesurés sur 50 ms ; deux critères, le plus fort
+  - Aigus : 6 passe-bandes (2,5 / 3,5 / 5 / 7 / 10 / 14 kHz, Q 2, une demi-octave d'écart) sur 50 ms ; deux critères, le plus fort
     l'emporte : saillance (bande / reste, comparée au même rapport pour un bruit rose, intégré numériquement
     sur la réponse réelle du filtre) et niveau de la bande comparé à la référence. Le creux s'applique par
-    4 cloches en série sur le signal retardé ; les coefficients changent au pas, l'état des filtres est gardé.
+    6 cloches en série sur le signal retardé ; les coefficients changent au pas, l'état des filtres est gardé.
   - Référence : histogramme glissant (cases de 0,25 dB) de la sonie momentanée, une valeur toutes les 100 ms,
     silences exclus (porte −50 LUFS), médiane ; −18 LUFS tant qu'il y a moins de 10 s de mesures.
 - `src/settings-io.{hpp,cpp}` : fichier de réglages (JSON plat, comme les réglages OBS). La table `kFields`
@@ -33,7 +33,8 @@ direct**, puis à être donné à d'autres. **Jamais la banque, Pd ni le pont F#
   principaux aux bornes étroites (`kMain`), le reste dans « Advanced ». OSC : préfixe `/obs/sound`, sortie
   9000 (gain, rise, ceiling, highs, momentary, reference, active, toutes les 100 ms de son), entrée 9004
   (Flash Guard écoute sur 9001) ; `/query` renvoie le préréglage et les réglages principaux. Une coupure du
-  flux de plus de 50 ms vide la ligne à retard.
+  flux de plus d'une seconde réinitialise le traitement (pas le niveau habituel) ; les écarts plus courts,
+  fréquents avec VLC, sont ignorés et notés dans le journal (`audio timestamp gap`).
 - `tools/analyze.cpp` : l'outil hors ligne, en flux (un set d'une heure ne tient pas en mémoire par pas).
   `synth` écrit le WAV de démonstration. `tools/wav-io.cpp` : WAV sans dépendance, positions sur 64 bits.
 - `tools/core-test.cpp` : banc d'essai, code de retour non nul en cas d'échec.
@@ -61,6 +62,16 @@ fenêtre qui contient `u − Lt`, donc les deux extrémités, et toute l'interpo
 - Fichier de réglages : aller-retour identique pour les deux préréglages (30 champs) ; 6 cas d'erreur reconnus.
 - Démo, outil d'analyse : « unprovoked » à 0 dans les deux préréglages. La remontée lente après un passage
   est comptée à part.
+- Baisses brusques entendues dans OBS (2026-12-15) : causées par OBS, pas par le traitement. Le filtre se
+  remettait à zéro à chaque écart d'horodatage de plus de 50 ms (VLC : 186 ms relevés), ce qui vidait la
+  ligne à retard et ramenait le niveau permis au plancher ; et la référence sautait de −18 à la vraie valeur
+  à la fin du rodage. Hors ligne, Alèmyé (Mahmoud Ahmed) n'est touché que 0,5 % du temps en doux.
+  Un essai de préréglages plus doux (plafond +12 LU, aigus jugés après le plafond) a été retiré : Patrice
+  a jugé que le filtre ne protégeait plus.
+- Aigus au-dessus de 8 kHz (2026-12-15) : sur Ground Zero, autant d'énergie par octave entre 8 et 20 kHz
+  qu'entre 2 et 8 kHz (souffle, crissements), hors de portée des 4 bandes d'origine. Bandes 10 et 14 kHz
+  ajoutées. Ground Zero : creux moyens de 5,5 à 8 dB sur les six bandes entre 120 et 180 s en protégé ;
+  part du temps où le filtre agit : doux 65 %, protégé 88 %. Alèmyé : doux 0,4 %, protégé 17 %.
 
 ## Piège OBS : ordre des appels quand un réglage change
 

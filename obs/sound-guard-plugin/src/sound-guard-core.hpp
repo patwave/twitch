@@ -22,7 +22,7 @@
 
 namespace sound_guard {
 
-constexpr int kHighBands = 4;
+constexpr int kHighBands = 6;
 
 // Du moins au plus protecteur. Les noms (gentle, balanced, protect) sont ceux des fichiers et de l'OSC.
 enum class Preset { gentle, balanced, protect };
@@ -53,7 +53,7 @@ struct Settings {
 
 	// Aigus agressifs
 	bool highs_enabled = true;
-	std::array<double, kHighBands> high_freqs{2500.0, 3500.0, 5000.0, 7000.0};
+	std::array<double, kHighBands> high_freqs{2500.0, 3500.0, 5000.0, 7000.0, 10000.0, 14000.0};
 	double high_q = 2.0;
 	double high_window_ms = 50.0;
 	// Deux critères, le plus fort l'emporte :
@@ -138,7 +138,8 @@ public:
 	void set_observer(std::function<void(const HopReport &)> f) { observer_ = std::move(f); }
 	const HopReport &last_report() const { return last_; }
 
-	void reset();
+	// keep_reference : garde le niveau habituel mesuré (coupure du flux, pause, saut dans le lecteur).
+	void reset(bool keep_reference = false);
 
 	// Rapport d'énergie bande / reste d'un bruit rose (20 Hz – 20 kHz), intégré sur la réponse du filtre, en dB.
 	double pink_band_ratio_db(int band) const { return pink_ratio_db_[size_t(band)]; }
@@ -182,6 +183,7 @@ private:
 	int ref_every_hops_ = 100;
 	int ref_counter_ = 0;
 	double ref_cached_ = -18.0;
+	bool ref_trusted_ = false; // assez de mesures : le plafond et le critère de niveau des aigus agissent
 
 	// Détecteurs
 	double allowed_db_ = -200.0; // niveau permis (montées)

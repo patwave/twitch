@@ -21,6 +21,7 @@
 #include "flash-detector.hpp"
 #include "osc-receiver.hpp"
 #include "osc-sender.hpp"
+#include "gentle-web.hpp"
 #include "json-lite.hpp"
 #include "web-server.hpp"
 
@@ -310,8 +311,8 @@ void on_osc(FlashGuard *g, const OscMessage &m)
 
 // ---------- page de contrôle (serveur commun à tous les filtres du plugin) ----------
 
-constexpr int kWebPort = 9002; // puis les suivants si le port est pris
-constexpr int kWebTries = 10;
+constexpr int kWebPort = gentle::kFlashGuardPort; // puis les suivants si le port est pris
+constexpr int kWebTries = gentle::kPortTries;
 
 std::mutex g_registry_mtx; // protège g_filters ; tenu pendant qu'on lit un filtre depuis le serveur
 std::vector<FlashGuard *> g_filters;
@@ -344,7 +345,8 @@ std::string filter_json(FlashGuard *g)
 
 std::string state_json()
 {
-	std::string out = "{\"type\":\"state\",\"filters\":[";
+	std::string out = std::string("{\"type\":\"state\",\"plugin\":\"flash-guard\",\"version\":") +
+			  json::quote(PLUGIN_VERSION) + ",\"filters\":[";
 	std::lock_guard<std::mutex> lock(g_registry_mtx);
 	for (size_t i = 0; i < g_filters.size(); i++) {
 		if (i)
@@ -369,20 +371,13 @@ void on_web_message(const std::string &text)
 	}
 }
 
+// La page commune de Gentle Stream, intégrée au binaire.
 bool get_web_file(const std::string &path, WebServer::File &out)
 {
 	if (path != "/")
 		return false;
-	char *file = obs_module_file("web/index.html");
-	if (!file)
-		return false;
-	char *text = os_quick_read_utf8_file(file);
-	bfree(file);
-	if (!text)
-		return false;
-	out.content = text;
+	out.content.assign(gentle::web_page(), gentle::web_page_size());
 	out.content_type = "text/html; charset=utf-8";
-	bfree(text);
 	return true;
 }
 
@@ -410,6 +405,7 @@ void start_web()
 	h.on_message = on_web_message;
 	h.on_tick = state_json;
 	h.on_connect = state_json;
+	g_web.set_sibling_ports(gentle::kSiblingLo, gentle::kSiblingHi);
 	g_web_error = g_web.start(kWebPort, kWebTries, h, 100);
 	if (g_web_error.empty())
 		obs_log(LOG_INFO, "control page on http://127.0.0.1:%d/", g_web.port());

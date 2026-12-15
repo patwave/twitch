@@ -29,6 +29,8 @@ target_sources(
     ${GENTLE_COMMON}/web-server.cpp
 )
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${GENTLE_COMMON})
+include("${CMAKE_CURRENT_SOURCE_DIR}/../common/cmake/gentle-web.cmake")
+gentle_embed_web(${CMAKE_PROJECT_NAME})
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
 
 if(WIN32)

@@ -54,12 +54,17 @@ variés (passages calmes, denses, les plus durs).
 | | doux (`gentle`) | équilibré (`balanced`) | protégé (`protect`) |
 |---|---|---|---|
 | montée permise au-dessus du plancher | 200 dB/s | 130 dB/s | 80 dB/s |
-| saut de +20 dB étalé sur (mesuré) | 97 ms | 163 ms | 291 ms |
+| saut de +20 dB étalé sur (mesuré) | 115 ms | 179 ms | 300 ms |
 | plancher (sous la référence), tolérance | −10 LU, 3 dB | −14 LU, 2,5 dB | −18 LU, 2 dB |
 | niveau tenu après une montée | 2 s, puis −10 dB/s | 3 s, puis −7 dB/s | 4 s, puis −5 dB/s |
 | plafond relatif, taux, retour | +8 LU, 3 : 1, 3 dB/s | +6 LU, 3,5 : 1, 2 dB/s | +4 LU, 4 : 1, 1,5 dB/s |
 | aigus : saillance au-dessus du rose, niveau de bande | +8 dB, −3 LU | +5,5 dB, −6 LU | +3 dB, −9 LU |
 | aigus : taux, creux maximal | 3 : 1, 9 dB | 3,5 : 1, 12 dB | 4 : 1, 15 dB |
+
+Le plafond et le critère de niveau des aigus n'agissent qu'après dix secondes de son mesuré : avant, le
+niveau habituel n'est pas connu. Une pause ou un saut dans le lecteur ne fait pas oublier ce niveau, et
+seule une coupure de plus d'une seconde remet le traitement à zéro (les horodatages d'une source VLC
+varient de quelques centaines de ms ; une remise à zéro à chaque écart faisait baisser le son puis revenir).
 
 Dans OBS, chaque préréglage a son raccourci clavier (Réglages → Raccourcis clavier, sous le nom du
 filtre) : un Stream Deck le déclenche par l'action Raccourci d'Elgato, ou par Companion. En OSC :
@@ -100,6 +105,7 @@ Les choix du code et les études ou normes qui les fondent :
 | Déclencheurs rapportés : sons soudains et forts, aigus, bruit large bande | https://pmc.ncbi.nlm.nih.gov/articles/PMC6122267 , https://pmc.ncbi.nlm.nih.gov/articles/PMC8642094 , https://pmc.ncbi.nlm.nih.gov/articles/PMC11001428/ |
 | Limiteur de montée : un saut de 20 dB étiré sur 100 à 300 ms (200 et 80 dB/s) | Le sursaut dépend du temps de montée ; une montée de 100 à 200 ms l'évite en grande partie : https://pmc.ncbi.nlm.nih.gov/articles/PMC4393208 , https://www.taylorfrancis.com/books/9781317783299/chapters/10.4324/9781315807355-6 |
 | Bandes surveillées de 2,5 à 7 kHz | Kumar S. et al. (2008), « Mapping unpleasantness of sounds to their auditory representation », *JASA* 124(6) : la gêne se concentre entre 2,5 et 5,5 kHz : https://pubmed.ncbi.nlm.nih.gov/19206807/ |
+| Bandes à 10 et 14 kHz | Pas d'étude : mesure sur Ground Zero (2026-12-15), autant d'énergie par octave entre 8 et 20 kHz qu'entre 2 et 8 kHz, et des aigus jugés agressifs à l'écoute par Patrice en mode protégé. Mêmes critères que les autres bandes. |
 | EQ dynamique qui ne creuse une bande que lorsqu'elle dépasse | Principe des suppresseurs de résonances : https://www.musicradar.com/reviews/oeksound-soothe2 , https://www.soundonsound.com/reviews/waves-curves-equator |
 | Pondération K, sonie momentanée sur 400 ms, unité LUFS | ITU-R BS.1770 : https://www.itu.int/rec/R-REC-BS.1770 ; EBU Tech 3341 : https://tech.ebu.ch/publications/tech3341 |
 | Coefficients K recalculés pour toute fréquence d'échantillonnage | libebur128 : https://github.com/jiixyj/libebur128 |

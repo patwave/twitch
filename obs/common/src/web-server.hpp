@@ -2,8 +2,9 @@
 //
 // - N'écoute que sur 127.0.0.1.
 // - Refuse toute requête dont l'en-tête Host n'est pas 127.0.0.1:port ou localhost:port (rebinding DNS),
-//   et toute connexion WebSocket dont l'Origin n'est pas la page elle-même : une page web quelconque ouverte
-//   dans le navigateur du streamer ne peut donc pas piloter les filtres.
+//   et toute connexion WebSocket dont l'Origin n'est pas la page elle-même ou celle d'un plugin voisin de la
+//   suite (set_sibling_ports) : une page web quelconque ouverte dans le navigateur du streamer ne peut donc
+//   pas piloter les filtres.
 // - Un seul thread : accepte, lit, répond, et diffuse l'état toutes les `tick_ms` millisecondes.
 // Pas de dépendance à OBS : se teste seul.
 
@@ -42,6 +43,13 @@ public:
 	std::string start(int first_port, int tries, Handlers handlers, int tick_ms = 100);
 	void stop();
 	int port() const { return port_; }
+	// Origines acceptées en plus de la page elle-même : pages servies par les plugins voisins (127.0.0.1 ou
+	// localhost, ports lo à hi). À appeler avant start().
+	void set_sibling_ports(int lo, int hi)
+	{
+		sibling_lo_ = lo;
+		sibling_hi_ = hi;
+	}
 	bool running() const { return thread_.joinable(); }
 
 	// exposés pour les tests
@@ -61,6 +69,7 @@ private:
 	intptr_t listen_sock_ = -1;
 	int port_ = 0;
 	int tick_ms_ = 100;
+	int sibling_lo_ = 0, sibling_hi_ = -1;
 	Handlers handlers_;
 #ifdef _WIN32
 	bool wsa_ = false;

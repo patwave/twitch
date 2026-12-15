@@ -53,3 +53,15 @@ Décisions de Patrice, 2026-12-15 :
   préréglage balanced, custom conservé, un raccourci par préréglage, correction du changement de préréglage.
   Dernière version installée, pas encore réessayée.
   CI créée (`obs-plugin-sound-guard-*.yaml`). OSC : Flash Guard écoute sur 9001, Sound Guard sur 9004.
+- Étapes 1 et 2 commitées (36fd2cc, 06255e9).
+- Étape 3a écrite, installée, pas encore essayée dans OBS : page commune `obs/common/web/index.html`, intégrée
+  au binaire des deux plugins (`common/cmake/gentle-web.cmake`). Serveur de Sound Guard sur 9020 (Flash Guard
+  9002) ; la page cherche les deux plages et n'affiche que les plugins qui répondent ; le serveur accepte
+  l'Origin d'un plugin voisin (ports 9002 à 9029). État Sound Guard : préréglage, quatre curseurs principaux
+  (bornes envoyées par le plugin), trois interrupteurs, réduction par bande, sonie. Ruban des 30 dernières
+  secondes ; transitions lentes, aucun clignotant, « réduire les animations » respecté.
+- Sound Guard, après écoute de Patrice dans OBS (Ground Zero, Alèmyé) : remise à zéro seulement après une
+  coupure de plus d'une seconde (les écarts d'horodatage de VLC faisaient baisser le son puis revenir),
+  référence gardée et plafond inactif pendant le rodage, bandes aiguës à 10 et 14 kHz. Préréglages
+  d'origine gardés. Patrice : « on va distribuer comme ça et on verra avec les retours ».
+- Reste : 3b (onglet Analyze), 4, 5, 6.

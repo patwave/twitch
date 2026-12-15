@@ -22,7 +22,7 @@ using namespace sound_guard;
 
 namespace {
 
-const char *kBandNames[kHighBands] = {"2.5k", "3.5k", "5k", "7k"};
+const char *kBandNames[kHighBands] = {"2.5k", "3.5k", "5k", "7k", "10k", "14k"};
 
 void usage()
 {
@@ -54,6 +54,7 @@ struct Event {
 struct Bucket { // 100 ms de chronologie
 	double time = 0, momentary = -200, reference = 0, gain = 0, rise = 0, ceiling = 0;
 	std::array<double, kHighBands> band{};
+	std::array<double, kHighBands> excess{-200, -200, -200, -200, -200, -200}; // marge des aigus (> 0 : creusé)
 	bool used = false;
 };
 
@@ -341,8 +342,10 @@ int main(int argc, char **argv)
 		b.gain = std::min(b.gain, h.gain_db);
 		b.rise = std::min(b.rise, h.rise_db);
 		b.ceiling = std::min(b.ceiling, h.ceiling_db);
-		for (int k = 0; k < kHighBands; ++k)
+		for (int k = 0; k < kHighBands; ++k) {
 			b.band[size_t(k)] = std::min(b.band[size_t(k)], h.band_cut_db[size_t(k)]);
+			b.excess[size_t(k)] = std::max(b.excess[size_t(k)], h.band_excess_db[size_t(k)]);
+		}
 	});
 
 	// Traitement ; la sortie est réalignée sur l'entrée (les latency premières trames sont jetées).
@@ -403,6 +406,8 @@ int main(int argc, char **argv)
 		std::fprintf(f, "time_s,momentary_lufs,reference_lufs,gain_db,rise_db,ceiling_db");
 		for (const char *n : kBandNames)
 			std::fprintf(f, ",highs_%s_db", n);
+		for (const char *n : kBandNames)
+			std::fprintf(f, ",excess_%s_db", n);
 		std::fprintf(f, "\n");
 		for (const Bucket &b : timeline) {
 			if (!b.used)
@@ -411,6 +416,8 @@ int main(int argc, char **argv)
 				     b.ceiling);
 			for (double c : b.band)
 				std::fprintf(f, ",%.2f", c);
+			for (double e : b.excess)
+				std::fprintf(f, ",%.1f", e);
 			std::fprintf(f, "\n");
 		}
 		std::fclose(f);

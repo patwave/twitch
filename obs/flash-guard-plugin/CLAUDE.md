@@ -24,7 +24,7 @@ sans ONNX Runtime, donc macOS 12.0 minimum.
 - Page de contrôle : serveur unique pour le module (démarré dans `obs_module_load`, arrêté dans
   `obs_module_unload`, pour que le dock reste joignable même sans filtre) ; registre des filtres sous
   `g_registry_mtx`, tenu pendant toute lecture d'un filtre depuis le thread du serveur. `apply_command` est le
-  chemin unique des commandes OSC et de la page. `data/web/index.html` ne doit jamais clignoter.
+  chemin unique des commandes OSC et de la page. La page est la page commune (`../common/web/index.html`), intégrée au binaire ; elle ne doit jamais clignoter.
 - `data/flash-guard.effect` : les trois techniques.
 
 ## Garantie de la limitation

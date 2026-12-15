@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<!--
+  Page de contrôle commune de Gentle Stream, servie à l'identique par Flash Guard (port 9002…) et Sound Guard
+  (port 9020…). À ajouter une seule fois dans OBS : Docks → Docks de navigateur personnalisés.
+  Elle se connecte aux deux plugins (WebSocket /ws de chacun) et n'affiche que ceux qui répondent.
+  Protocole :
+    reçu  : {"type":"state","plugin":"flash-guard"|"sound-guard","version":…,"filters":[…]}
+    envoi : {"type":"set","id":"<uuid du filtre>","key":…,"value":…}
+  Cette page sert des personnes photosensibles et hyperacousiques : elle ne clignote jamais (transitions de
+  couleur lentes, aucun clignotant), n'émet aucun son, et respecte « réduire les animations ».
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gentle Stream</title>
+<style>
+  :root {
+    --night: #1e2230; --panel: #272c3d; --rule: #363c52; --mist: #e4e6ee; --dim: #9ca2b6;
+    --video: #a9a4e8; --audio: #8ccfc0; --honey: #e8c27a;
+    --radius-s: 6px; --radius-l: 12px;
+    font-family: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px; line-height: 1.45; color: var(--mist); background: var(--night);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px 14px 24px; min-width: 240px; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--mist); outline-offset: 2px; }
+
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  .mark { font-size: 17px; font-weight: 650; letter-spacing: .01em; margin: 0; }
+  .mark span { color: var(--dim); font-weight: 500; }
+  #conn { color: var(--dim); font-size: 12px; text-align: right; }
+
+  section.sense { border-left: 2px solid var(--accent); padding: 2px 0 2px 12px; margin-bottom: 22px; }
+  section.sense[data-plugin="flash-guard"] { --accent: var(--video); }
+  section.sense[data-plugin="sound-guard"] { --accent: var(--audio); }
+  .sense > h2 { font-size: 15px; font-weight: 650; margin: 0 0 2px; color: var(--accent); }
+  .sense > .what { color: var(--dim); font-size: 12px; margin: 0 0 10px; max-width: 60ch; }
+
+  .filter { padding: 10px 0 14px; border-top: 1px solid var(--rule); }
+  .filter:first-of-type { border-top: 0; padding-top: 2px; }
+  .fhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .fname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fname small { color: var(--dim); font-weight: 400; font-size: 12px; }
+  .now { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; white-space: nowrap;
+         transition: color .8s; }
+  .status { margin: 4px 0 8px; font-size: 13px; color: var(--dim); transition: color .8s; min-height: 1.45em; }
+  .filter.softening .status, .filter.softening .now { color: var(--honey); }
+
+  /* Ruban : ce que le filtre a adouci ces 30 dernières secondes, suspendu sous la ligne de repos. */
+  .ribbon { display: block; width: 100%; height: 44px; margin: 2px 0 10px; }
+
+  /* Échelle de protection : des barres de hauteur croissante, parce que c'est réellement un ordre. */
+  .scale { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 10px; }
+  .scale button { background: transparent; border: 1px solid var(--rule); border-radius: var(--radius-s);
+                  padding: 6px 4px 5px; cursor: pointer; display: flex; flex-direction: column; align-items: center;
+                  gap: 4px; font-size: 12px; transition: background-color .4s, border-color .4s, color .4s; }
+  .scale button:hover { border-color: var(--dim); }
+  .scale button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--night);
+                                       font-weight: 650; }
+  .level { display: flex; align-items: flex-end; gap: 2px; height: 10px; }
+  .level i { width: 3px; border-radius: 1px; background: currentColor; opacity: .35; }
+  .level i:nth-child(1) { height: 4px; } .level i:nth-child(2) { height: 7px; } .level i:nth-child(3) { height: 10px; }
+  .level[data-n="1"] i:nth-child(-n+1), .level[data-n="2"] i:nth-child(-n+2), .level[data-n="3"] i { opacity: 1; }
+  .level.custom { width: 13px; height: 10px; border: 1.5px solid currentColor; border-radius: 3px; }
+  .modes { grid-template-columns: repeat(3, 1fr); }
+
+  .switches { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 4px; }
+  .switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--dim); }
+  .switch input { accent-color: var(--accent); margin: 0; }
+  .switch:has(input:checked) { color: var(--mist); }
+
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--dim); font-size: 12px; width: fit-content; }
+  summary:hover { color: var(--mist); }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; margin-top: 10px; }
+  .row label { font-size: 12px; color: var(--dim); }
+  .row output { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 4px 0 0; }
+  .note { color: var(--dim); font-size: 12px; margin: 8px 0 0; max-width: 60ch; }
+
+  .empty { color: var(--dim); max-width: 46ch; }
+  .empty strong { color: var(--mist); font-weight: 600; }
+  .empty ol { padding-left: 18px; margin: 6px 0 0; }
+  .off { opacity: .55; }
+  footer { color: var(--dim); font-size: 11px; max-width: 60ch; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="mark">Gentle Stream</h1>
+  <div id="conn" role="status">Looking for OBS…</div>
+</header>
+
+<main id="senses"></main>
+
+<div id="empty" class="empty" hidden>
+  <p><strong>No Gentle Stream filter is running.</strong> Add one in OBS, and it appears here.</p>
+  <ol>
+    <li>For the video: right-click your main scene → Filters → Effect Filters → + → Flash Guard.</li>
+    <li>For the music: right-click your music source → Filters → Audio Filters → + → Sound Guard.</li>
+  </ol>
+</div>
+
+<footer>Gentle Stream reduces discomfort for photosensitive and hyperacusic viewers. It is not a medical protection.</footer>
+
+<template id="tpl-sound">
+  <div class="filter">
+    <div class="fhead"><div class="fname"><span class="n"></span> <small class="src"></small></div><span class="now"></span></div>
+    <p class="status"></p>
+    <canvas class="ribbon" aria-hidden="true"></canvas>
+    <div class="scale" role="group" aria-label="Protection">
+      <button data-preset="gentle" aria-pressed="false" title="Rarely touches the music"><span class="level" data-n="1"><i></i><i></i><i></i></span>Gentle</button>
+      <button data-preset="balanced" aria-pressed="false" title="In between"><span class="level" data-n="2"><i></i><i></i><i></i></span>Balanced</button>
+      <button data-preset="protect" aria-pressed="false" title="Stronger, for sensitive viewers"><span class="level" data-n="3"><i></i><i></i><i></i></span>Protect</button>
+      <button data-preset="custom" aria-pressed="false" title="Your own settings, kept"><span class="level custom"></span>Custom</button>
+    </div>
+    <div class="switches">
+      <label class="switch"><input type="checkbox" data-flag="rise_enabled"> Sudden attacks</label>
+      <label class="switch"><input type="checkbox" data-flag="ceiling_enabled"> Loud passages</label>
+      <label class="switch"><input type="checkbox" data-flag="highs_enabled"> Harsh highs</label>
+    </div>
+    <details><summary>Fine tuning</summary><div class="sliders"></div>
+      <p class="note">Moving a slider switches to Custom, which keeps your settings. All the other settings are in the filter's properties in OBS.</p>
+    </details>
+  </div>
+</template>
+
+<template id="tpl-flash">
+  <div class="filter">
+    <div class="fhead"><div class="fname"><span class="n"></span> <small class="src"></small></div><span class="now"></span></div>
+    <p class="status"></p>
+    <canvas class="ribbon" aria-hidden="true"></canvas>
+    <div class="scale modes" role="group" aria-label="Mode">
+      <button data-mode="0" aria-pressed="false" title="Slow down flashing areas only">Automatic</button>
+      <button data-mode="1" aria-pressed="false" title="Slow down the whole image">Always</button>
+      <button data-mode="2" aria-pressed="false" title="Measure only, no filtering">Off</button>
+    </div>
+    <details><summary>Fine tuning</summary>
+      <div class="row"><label>Most flashes per second in slowed areas</label><output data-out="max_rate"></output>
+        <input type="range" data-key="max_rate" min="0.5" max="3" step="0.5"></div>
+      <div class="row"><label>Start slowing down at (flashes per second)</label><output data-out="trigger"></output>
+        <input type="range" data-key="trigger" min="1" max="3" step="0.5"></div>
+      <div class="row"><label>Keep slowing after the last flash (seconds)</label><output data-out="hold"></output>
+        <input type="range" data-key="hold" min="0.5" max="5" step="0.5"></div>
+      <label class="switch" style="margin-top:10px"><input type="checkbox" data-key="debug"> Tint slowed areas (visible on stream)</label>
+    </details>
+  </div>
+</template>
+
+<script>
+"use strict";
+// ---------- réglages de présentation ----------
+const HISTORY_S = 30;
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const PLUGINS = {
+  "flash-guard": { title: "Video", product: "Flash Guard", what: "Slows down fast flashing for photosensitive viewers.",
+                   ports: range(9002, 10), tpl: "tpl-flash", scale: 6 },
+  "sound-guard": { title: "Audio", product: "Sound Guard", what: "Softens sudden attacks, loud passages and harsh highs for hyperacusic viewers.",
+                   ports: range(9020, 10), tpl: "tpl-sound", scale: 15 },
+};
+const SLIDER_LABELS = { // libellés pour les clés reçues de Sound Guard
+  lookahead_ms: "Look-ahead (delay added to the music)",
+  rise_db_per_s: "Fastest rise allowed",
+  ceiling_lu: "Loud passages are capped this far above the usual level",
+  high_level_lu: "A high band is softened above",
+};
+function range(a, n) { return Array.from({ length: n }, (_, i) => a + i); }
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+// ---------- connexions : un WebSocket par plugin, trouvé dans sa plage de ports ----------
+const links = {}; // plugin → { ws, port, version, filters }
+function findPlugin(plugin, i = 0) {
+  const ports = PLUGINS[plugin].ports;
+  // la page connaît le port qui l'a servie : l'essayer d'abord
+  const own = Number(location.port);
+  const order = ports.includes(own) ? [own, ...ports.filter(p => p !== own)] : ports;
+  if (i >= order.length) { setTimeout(() => findPlugin(plugin), 4000); return; }
+  let ws;
+  try { ws = new WebSocket(`ws://127.0.0.1:${order[i]}/ws`); } catch { findPlugin(plugin, i + 1); return; }
+  let mine = false;
+  ws.onmessage = ev => {
+    let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.type !== "state") return;
+    if (msg.plugin !== plugin) { ws.onclose = null; ws.close(); findPlugin(plugin, i + 1); return; }
+    if (!mine) { mine = true; links[plugin] = { ws, port: order[i] }; }
+    Object.assign(links[plugin], { version: msg.version, filters: msg.filters, sliders: msg.sliders });
+    render();
+  };
+  ws.onerror = () => {};
+  ws.onclose = () => {
+    if (mine) { delete links[plugin]; render(); setTimeout(() => findPlugin(plugin), 2000); }
+    else findPlugin(plugin, i + 1);
+  };
+}
+function send(plugin, id, key, value) {
+  const l = links[plugin];
+  if (l && l.ws.readyState === WebSocket.OPEN) l.ws.send(JSON.stringify({ type: "set", id, key, value }));
+}
+
+// ---------- rendu ----------
+const senses = document.getElementById("senses");
+const sections = {};  // plugin → section
+const views = new Map(); // uuid → { el, plugin, history }
+
+function sectionFor(plugin) {
+  if (sections[plugin]) return sections[plugin];
+  const p = PLUGINS[plugin];
+  const s = document.createElement("section");
+  s.className = "sense"; s.dataset.plugin = plugin;
+  s.innerHTML = `<h2></h2><p class="what"></p><div class="list"></div>`;
+  s.querySelector("h2").textContent = `${p.title}: ${p.product}`;
+  s.querySelector(".what").textContent = p.what;
+  // vidéo d'abord, audio ensuite
+  const before = plugin === "flash-guard" ? senses.firstChild : null;
+  senses.insertBefore(s, before);
+  return (sections[plugin] = s);
+}
+
+function render() {
+  const names = Object.keys(PLUGINS).filter(p => links[p]).map(p => `${PLUGINS[p].product} ${links[p].version}`);
+  document.getElementById("conn").textContent = names.length ? `Connected to ${names.join(" and ")}` : "Looking for OBS…";
+  let any = false;
+  for (const plugin of Object.keys(PLUGINS)) {
+    const l = links[plugin];
+    if (!l || !l.filters.length) { if (sections[plugin]) { sections[plugin].remove(); delete sections[plugin]; } continue; }
+    any = true;
+    const list = sectionFor(plugin).querySelector(".list");
+    const seen = new Set();
+    for (const f of l.filters) {
+      seen.add(f.id);
+      let v = views.get(f.id);
+      if (!v) { v = makeView(plugin, f); views.set(f.id, v); }
+      v.last = f;
+      update(v, f, l);
+    }
+    for (const [id, v] of views) if (v.plugin === plugin && !seen.has(id)) { v.el.remove(); views.delete(id); }
+    // ne déplacer que si l'ordre a changé : déplacer retire le focus d'un curseur en cours de glisser
+    const wanted = l.filters.map(f => views.get(f.id).el), current = Array.from(list.children);
+    if (wanted.length !== current.length || wanted.some((el, i) => el !== current[i])) wanted.forEach(el => list.appendChild(el));
+  }
+  for (const [id, v] of views) if (!links[v.plugin]) views.delete(id);
+  document.getElementById("empty").hidden = any || !Object.keys(links).length;
+}
+
+function makeView(plugin, f) {
+  const el = document.getElementById(PLUGINS[plugin].tpl).content.firstElementChild.cloneNode(true);
+  const v = { el, plugin, id: f.id, history: [], canvas: el.querySelector(".ribbon"), slidersBuilt: false };
+  if (plugin === "sound-guard") {
+    el.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => send(plugin, v.id, "preset", b.dataset.preset)));
+    el.querySelectorAll("[data-flag]").forEach(c => c.addEventListener("change", () => send(plugin, v.id, c.dataset.flag, c.checked ? 1 : 0)));
+  } else {
+    el.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => send(plugin, v.id, "mode", Number(b.dataset.mode))));
+    wireSliders(v, el);
+    const cb = el.querySelector('input[data-key="debug"]');
+    cb.addEventListener("change", () => send(plugin, v.id, "debug", cb.checked ? 1 : 0));
+  }
+  return v;
+}
+
+function wireSliders(v, root) {
+  root.querySelectorAll("input[type=range]").forEach(r => {
+    const out = root.querySelector(`output[data-out="${r.dataset.key}"]`);
+    r.addEventListener("input", () => { out.textContent = fmt(r.dataset.key, Number(r.value)); });
+    r.addEventListener("change", () => send(v.plugin, v.id, r.dataset.key, Number(r.value)));
+  });
+}
+
+function buildSoundSliders(v, sliders) {
+  const box = v.el.querySelector(".sliders");
+  for (const s of sliders) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const id = `${v.id}-${s.key}`;
+    row.innerHTML = `<label></label><output></output><input type="range">`;
+    const label = row.querySelector("label"), input = row.querySelector("input"), out = row.querySelector("output");
+    label.textContent = SLIDER_LABELS[s.key] || s.key; label.htmlFor = id; label.title = s.help;
+    Object.assign(input, { id, min: s.min, max: s.max, step: s.step, title: s.help });
+    input.dataset.key = s.key; input.dataset.unit = s.unit; out.dataset.out = s.key;
+    box.appendChild(row);
+  }
+  wireSliders(v, box);
+  v.slidersBuilt = true;
+}
+
+const UNITS = { lookahead_ms: " ms", rise_db_per_s: " dB/s", ceiling_lu: " LU", high_level_lu: " LU", hold: " s" };
+function fmt(key, x) {
+  const sign = key === "high_level_lu" && x > 0 ? "+" : "";
+  return sign + (Number.isInteger(x) ? x : x.toFixed(1)) + (UNITS[key] || "");
+}
+
+function setSliders(root, f) {
+  root.querySelectorAll("input[type=range]").forEach(r => {
+    if (document.activeElement === r || f[r.dataset.key] === undefined) return;
+    r.value = f[r.dataset.key];
+    root.querySelector(`output[data-out="${r.dataset.key}"]`).textContent = fmt(r.dataset.key, Number(r.value));
+  });
+}
+
+const BAND_NAMES = f => (f.band_freqs || []).map(hz => hz >= 1000 ? `${+(hz / 1000).toFixed(1)} kHz` : `${hz} Hz`);
+
+function update(v, f, link) {
+  const el = v.el, now = performance.now() / 1000;
+  el.querySelector(".n").textContent = f.name;
+  el.querySelector(".src").textContent = f.source ? `on ${f.source}` : "";
+  el.classList.toggle("off", f.enabled === false);
+  let reduction, status, nowText;
+  if (v.plugin === "sound-guard") {
+    if (!v.slidersBuilt && link.sliders) buildSoundSliders(v, link.sliders);
+    el.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === f.preset)));
+    el.querySelectorAll("[data-flag]").forEach(c => { if (document.activeElement !== c) c.checked = !!f[c.dataset.flag]; });
+    setSliders(el, f);
+    reduction = Math.max(0, -f.gain, -f.highs);
+    nowText = f.live ? `−${reduction.toFixed(1)} dB` : "";
+    status = soundStatus(f);
+  } else {
+    el.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.mode) === f.mode)));
+    setSliders(el, f);
+    const cb = el.querySelector('input[data-key="debug"]');
+    if (document.activeElement !== cb) cb.checked = !!f.debug;
+    reduction = f.rate;
+    nowText = `${f.rate.toFixed(1)} flashes/s`;
+    status = flashStatus(f);
+  }
+  const softening = f.enabled !== false && status.active;
+  el.classList.toggle("softening", softening);
+  el.querySelector(".status").textContent = status.text;
+  el.querySelector(".now").textContent = nowText;
+  v.history.push({ t: now, v: reduction });
+  while (v.history.length && now - v.history[0].t > HISTORY_S + 1) v.history.shift();
+  if (REDUCED_MOTION) drawRibbon(v, now);
+}
+
+function soundStatus(f) {
+  if (f.enabled === false) return { text: "Turned off in OBS.", active: false };
+  if (!f.live) return { text: "Waiting for sound…", active: false };
+  const parts = [];
+  if (-f.rise > 1 && -f.gain > 1 && f.rise <= f.ceiling) parts.push("softening a sudden attack");
+  else if (-f.ceiling > 1 && -f.gain > 1) parts.push("capping a loud passage");
+  if (-f.highs > 1) {
+    const names = BAND_NAMES(f);
+    let worst = 0; f.bands.forEach((c, i) => { if (c < f.bands[worst]) worst = i; });
+    parts.push(`taming harsh highs around ${names[worst] || "the treble"}`);
+  }
+  if (!parts.length) return { text: "Listening. Nothing to soften.", active: false };
+  const text = parts.join(" and ");
+  return { text: text[0].toUpperCase() + text.slice(1) + ".", active: true };
+}
+
+function flashStatus(f) {
+  if (f.enabled === false) return { text: "Turned off in OBS.", active: false };
+  if (f.mode === 2) return { text: "Measuring only, not filtering.", active: false };
+  if (f.mode === 1) return { text: "Slowing down the whole image.", active: true };
+  if (f.active) return { text: `Slowing down flashes on ${Math.max(1, Math.round(f.area * 100))} % of the image.`, active: true };
+  return { text: "Watching. No fast flashing.", active: false };
+}
+
+// ---------- ruban ----------
+function drawRibbon(v, now) {
+  const c = v.canvas, dpr = window.devicePixelRatio || 1;
+  const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+  if (!w || !h) return;
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const g = c.getContext("2d");
+  g.clearRect(0, 0, w, h);
+  const top = 2 * dpr, usable = h - top - 2 * dpr, scale = PLUGINS[v.plugin].scale;
+  const accent = css(v.plugin === "flash-guard" ? "--video" : "--audio");
+  // ligne de repos : rien n'est adouci
+  g.fillStyle = accent; g.globalAlpha = .55; g.fillRect(0, top - dpr, w, dpr); g.globalAlpha = 1;
+  if (v.plugin === "flash-guard") { // repère du seuil de danger, 3 flashes par seconde
+    const y = top + usable * 3 / scale;
+    g.fillStyle = css("--rule"); g.fillRect(0, y, w, dpr);
+  }
+  const pts = v.history;
+  if (pts.length < 2) return;
+  const x = t => w - (now - t) / HISTORY_S * w;
+  const y = val => top + Math.min(1, val / scale) * usable;
+  g.beginPath();
+  g.moveTo(x(pts[0].t), top);
+  for (const p of pts) g.lineTo(x(p.t), y(p.v));
+  g.lineTo(x(pts[pts.length - 1].t), top);
+  g.closePath();
+  g.fillStyle = css("--honey"); g.globalAlpha = .28; g.fill(); g.globalAlpha = 1;
+  g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(x(p.t), y(p.v)) : g.moveTo(x(p.t), y(p.v))));
+  g.strokeStyle = css("--honey"); g.lineWidth = 1.5 * dpr; g.stroke();
+}
+
+function frame() {
+  const now = performance.now() / 1000;
+  for (const v of views.values()) drawRibbon(v, now);
+  requestAnimationFrame(frame);
+}
+if (!REDUCED_MOTION) requestAnimationFrame(frame);
+
+for (const plugin of Object.keys(PLUGINS)) findPlugin(plugin);
+</script>
+</body>
+</html>

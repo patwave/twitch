@@ -244,7 +244,7 @@ void test_harsh_tone()
 	std::printf("       cuts at 14 s:");
 	for (double c : h.band_cut_db)
 		std::printf(" %.1f", c);
-	std::printf(" dB (2.5k 3.5k 5k 7k), broadband gain %.1f dB\n", h.gain_db);
+	std::printf(" dB (2.5k 3.5k 5k 7k 10k 14k), broadband gain %.1f dB\n", h.gain_db);
 }
 
 void test_ceiling()

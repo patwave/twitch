@@ -44,6 +44,8 @@ const std::vector<Field> kFields = {
 	NUM("high_freq_2", high_freqs[1], 500, 16000, "Hz", "Centre of high band 2."),
 	NUM("high_freq_3", high_freqs[2], 500, 16000, "Hz", "Centre of high band 3."),
 	NUM("high_freq_4", high_freqs[3], 500, 16000, "Hz", "Centre of high band 4."),
+	NUM("high_freq_5", high_freqs[4], 500, 20000, "Hz", "Centre of high band 5."),
+	NUM("high_freq_6", high_freqs[5], 500, 20000, "Hz", "Centre of high band 6."),
 	NUM("high_q", high_q, 0.5, 10, "", "Width of the high bands (higher is narrower)."),
 	NUM("high_window_ms", high_window_ms, 5, 500, "ms", "Measurement window of the high bands."),
 	NUM("high_margin_db", high_margin_db, -10, 30, "dB", "A band may stand out this much more than in pink noise."),

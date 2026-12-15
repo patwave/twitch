@@ -179,7 +179,7 @@ void Processor::rebuild()
 	reset();
 }
 
-void Processor::reset()
+void Processor::reset(bool keep_reference)
 {
 	for (auto &k : kw_) {
 		k.shelf.clear();
@@ -196,17 +196,21 @@ void Processor::reset()
 	std::fill(k_ring_.begin(), k_ring_.end(), 0.0);
 	std::fill(total_ring_.begin(), total_ring_.end(), 0.0);
 	std::fill(band_ring_.begin(), band_ring_.end(), std::array<double, kHighBands>{});
-	std::fill(ref_ring_.begin(), ref_ring_.end(), -1);
 	std::fill(target_ring_.begin(), target_ring_.end(), 0.0);
 	std::fill(min_ring_.begin(), min_ring_.end(), 0.0);
 	std::fill(snap_ring_.begin(), snap_ring_.end(), HopReport{});
-	hist_.fill(0);
-	hist_count_ = 0;
-	ref_pos_ = k_pos_ = hb_pos_ = t_pos_ = m_pos_ = snap_pos_ = delay_pos_ = 0;
+	if (!keep_reference) {
+		std::fill(ref_ring_.begin(), ref_ring_.end(), -1);
+		hist_.fill(0);
+		hist_count_ = 0;
+		ref_pos_ = 0;
+		ref_cached_ = s_.initial_reference_lufs;
+		ref_trusted_ = false;
+	}
+	k_pos_ = hb_pos_ = t_pos_ = m_pos_ = snap_pos_ = delay_pos_ = 0;
 	hop_pos_ = 0;
 	hop_index_ = 0;
 	ref_counter_ = 0;
-	ref_cached_ = s_.initial_reference_lufs;
 	hop_k_ = hop_total_ = 0;
 	hop_band_.fill(0);
 	allowed_db_ = -200.0;
@@ -253,7 +257,8 @@ void Processor::process(float *const *ch, size_t frames)
 
 double Processor::reference() const
 {
-	if (double(hist_count_) * 0.1 < s_.reference_warmup_s)
+	// une seconde de mesures suffit pour une première idée ; avant, la valeur initiale
+	if (hist_count_ < 10)
 		return s_.initial_reference_lufs;
 	const int half = (hist_count_ + 1) / 2;
 	int acc = 0;
@@ -286,6 +291,7 @@ void Processor::update_reference()
 	}
 	ref_pos_ = (ref_pos_ + 1) % ref_ring_.size();
 	ref_cached_ = reference();
+	ref_trusted_ = double(hist_count_) * 0.1 >= s_.reference_warmup_s;
 }
 
 void Processor::control_update()
@@ -329,9 +335,10 @@ void Processor::control_update()
 	allowed_db_ = std::max(allowed_db_, ref + s_.rise_floor_lu);
 	const double rise = s_.rise_enabled ? std::min(0.0, allowed_db_ + s_.rise_tolerance_db - fast) : 0.0;
 
-	// 2. Plafond relatif, avec un taux ; descente immédiate, retour lent.
+	// 2. Plafond relatif, avec un taux ; descente immédiate, retour lent. Inactif tant que le niveau habituel
+	//    n'est pas connu : sinon il jugerait « trop fort » d'après une valeur arbitraire.
 	const double excess = momentary - (ref + s_.ceiling_lu);
-	const double ceil_target = excess > 0 ? -excess * (1.0 - 1.0 / s_.ceiling_ratio) : 0.0;
+	const double ceil_target = ref_trusted_ && excess > 0 ? -excess * (1.0 - 1.0 / s_.ceiling_ratio) : 0.0;
 	ceiling_smooth_db_ = std::min(ceil_target, ceiling_smooth_db_ + s_.ceiling_release_db_per_s * dt);
 	const double ceiling = s_.ceiling_enabled ? ceiling_smooth_db_ : 0.0;
 
@@ -353,7 +360,8 @@ void Processor::control_update()
 		const double rel = band[bb] > 1e-20 ? 10.0 * std::log10(band[bb] / rest) : -200.0;
 		const double band_lufs = energy_to_lufs(band[bb] / n_hb);
 		const double salience = band_lufs > ref + s_.high_gate_lu ? rel - (pink_ratio_db_[bb] + s_.high_margin_db) : -200.0;
-		band_excess[bb] = std::max(salience, band_lufs - (ref + s_.high_level_lu));
+		const double level = ref_trusted_ ? band_lufs - (ref + s_.high_level_lu) : -200.0;
+		band_excess[bb] = std::max(salience, level);
 		double target = 0;
 		if (s_.highs_enabled && band_excess[bb] > 0)
 			target = -std::min(s_.high_max_cut_db, band_excess[bb] * (1.0 - 1.0 / s_.high_ratio));
