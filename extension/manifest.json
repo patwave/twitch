@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "Gentle Stream (audio probe)",
-  "version": "0.0.1",
-  "description": "Probe: routes the Twitch and YouTube players through an AudioWorklet with a test gain and shows the levels.",
+  "name": "Gentle Stream",
+  "version": "0.1.0",
+  "description": "Sound Guard for viewers: softens sudden loud passages and harsh highs in Twitch and YouTube players.",
   "browser_specific_settings": {
     "gecko": {
       "id": "gentle-stream@patwave",
@@ -16,7 +16,8 @@
   },
   "browser_action": {
     "default_icon": "icons/gentle-stream.svg",
-    "default_title": "Gentle Stream: open Twitch or YouTube (reload the tab if it was open before)"
+    "default_title": "Gentle Stream",
+    "default_popup": "popup.html"
   },
   "content_scripts": [
     {
@@ -33,10 +34,15 @@
   ],
   "web_accessible_resources": [
     "engine.js",
-    "gain-processor.js"
+    "sound-guard-processor.js",
+    "sound-guard.wasm"
   ],
   "icons": {
     "48": "icons/gentle-stream.svg",
     "96": "icons/gentle-stream.svg"
-  }
+  },
+  "permissions": [
+    "activeTab",
+    "clipboardWrite"
+  ]
 }

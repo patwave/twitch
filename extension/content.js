@@ -2,12 +2,13 @@
 // Script de contenu, lancé dès le début du chargement (document_start) : essaie l'AudioWorklet ici ; sinon injecte le moteur dans la page.
 (() => {
   const TAG = '[gentle-stream]';
-  const processorUrl = browser.runtime.getURL('gain-processor.js');
+  const processorUrl = browser.runtime.getURL('sound-guard-processor.js');
+  const wasmUrl = browser.runtime.getURL('sound-guard.wasm');
   let inPage = false;
 
   browser.runtime.sendMessage({ type: 'status', badge: '…', color: '#666666', text: 'starting' }).catch(() => {});
 
-  GentleStream.start(processorUrl)
+  GentleStream.start(processorUrl, wasmUrl)
     .then(() => console.info(TAG, 'running in the content script'))
     .catch(e => {
       console.warn(TAG, 'AudioWorklet failed in the content script, trying the page:', e);
@@ -15,6 +16,7 @@
       const script = document.createElement('script');
       script.src = browser.runtime.getURL('engine.js');
       script.dataset.gentleProcessor = processorUrl;
+      script.dataset.gentleWasm = wasmUrl;
       // au démarrage (document_start), la page peut encore être vide
       const inject = () => (document.head || document.documentElement).append(script);
       if (document.documentElement) inject();
@@ -28,8 +30,8 @@
   });
 
   browser.runtime.onMessage.addListener(message => {
-    if (message.type !== 'toggle') return;
-    if (inPage) window.postMessage({ gentleStream: 'toggle' }, '*');
-    else GentleStream.toggle();
+    if (message.type !== 'mode') return;
+    if (inPage) window.postMessage({ gentleStreamMode: message.mode }, '*');
+    else GentleStream.setMode(message.mode);
   });
 })();

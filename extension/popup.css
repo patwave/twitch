@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Panneau calme : pas d'animation, pas de transition, contrastes suffisants dans les deux thèmes. */
+:root {
+  color-scheme: light dark;
+  --accent: #2f6f73;
+  --text: #1d2a2b;
+  --muted: #5a6b6c;
+  --surface: #f3f7f4;
+  --line: #c9d6d3;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --accent: #7fbfc2; --text: #e6eeec; --muted: #a9bab8; --surface: #1f2b2c; --line: #3b4c4d; }
+}
+* { transition: none !important; animation: none !important; }
+body {
+  width: 22rem;
+  margin: 0;
+  padding: 0.75rem 1rem 1rem;
+  font: 0.875rem/1.4 system-ui, sans-serif;
+  color: var(--text);
+  background: var(--surface);
+}
+header { display: flex; align-items: center; gap: 0.5rem; }
+h1 { font-size: 1rem; margin: 0; }
+h2 { font-size: 0.875rem; margin: 0.75rem 0 0.25rem; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0.75rem 0 0; padding: 0.25rem 0.75rem 0.5rem; }
+legend { font-weight: 600; padding: 0 0.25rem; }
+label { display: block; padding: 0.3rem 0; cursor: pointer; }
+fieldset:disabled label { cursor: default; color: var(--muted); }
+small { display: block; margin-left: 1.6rem; color: var(--muted); }
+input[type=radio] { accent-color: var(--accent); margin-right: 0.4rem; }
+pre {
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 0.75rem/1.4 ui-monospace, monospace;
+  white-space: pre-wrap;
+  user-select: text;
+}
+button {
+  margin-top: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#copied { margin-left: 0.5rem; color: var(--muted); }

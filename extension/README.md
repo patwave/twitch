@@ -1,25 +1,36 @@
 # Extension Gentle Stream (Firefox)
 
-Phase 2 de Gentle Stream : la protection côté spectateur, réglable par chacun. Firefox seulement (pas de
-Chrome ni de Safari). Ce dossier contient pour l'instant une **sonde** : elle vérifie qu'un AudioWorklet
-reçoit le son des lecteurs Twitch et YouTube, avant d'y brancher le cœur de Sound Guard compilé en WASM.
+Phase 2 de Gentle Stream : la protection côté spectateur. Firefox seulement (pas de Chrome ni de Safari).
+L'extension fait passer le son des lecteurs Twitch et YouTube par Sound Guard : le même cœur C++ que le filtre
+OBS (`obs/sound-guard-plugin/src/sound-guard-core.cpp`), compilé en WASM et exécuté dans un AudioWorklet.
 
 Une extension de navigateur s'écrit forcément en JavaScript : c'est l'exception à la règle « F# pour les
-outils ». Le traitement, lui, viendra des cœurs C++ des plugins (`obs/sound-guard-plugin`), compilés en WASM.
+outils ». Le traitement, lui, est le C++ des plugins ; le script de construction est en F#.
 
-## Essayer la sonde
+## Construire
+
+```
+EMSDK=<dossier d'emsdk> dotnet fsi extension/wasm/build.fsx
+```
+
+Produit `extension/sound-guard.wasm` (ignoré par git). `em++` est cherché dans `$EMSDK`, puis dans le `PATH`,
+ou passé en argument.
+
+## Essayer
 
 1. Firefox → `about:debugging#/runtime/this-firefox` → « Charger un module complémentaire temporaire… »,
    choisir `extension/manifest.json`. Le module reste chargé jusqu'à la fermeture de Firefox.
 2. Ouvrir (ou **recharger**, s'il était déjà ouvert) un onglet Twitch ou YouTube qui joue, et cliquer
    une fois dans la page : Firefox ne démarre pas le son sans geste de l'utilisateur.
 3. Le bouton de l'extension (menu Extensions, la pièce de puzzle ; l'épingler pour le garder visible) porte
-   un badge d'état, et son infobulle donne le détail :
-   - `…` gris : en attente d'un lecteur ; `skip` gris : lecteur laissé intact par le garde-fou ; `!` orange : cliquer dans la page ; `ERR` rouge : échec (cause dans
-     l'infobulle) ;
-   - `-12` ou `off` : branché sur le lecteur ; vert si le son passe bien par l'extension, orange sinon.
-4. Un clic sur le bouton bascule le gain de test de −12 dB, nettement audible. La console web
-   (Cmd+Option+K, filtre `gentle-stream`) donne les niveaux à chaque seconde.
+   un badge d'état : `…` gris, en attente d'un lecteur ; `skip` gris, lecteur laissé intact par le
+   garde-fou ; `!` orange, cliquer dans la page ; `ERR` rouge, échec ; `bal`, `prot`, `gent` ou `off`, le
+   mode en cours, en vert si le son passe bien par l'extension, en orange sinon.
+4. Un clic sur le bouton ouvre le panneau : choix du mode (équilibré, protection, doux, sans traitement) et
+   état de l'onglet, mis à jour chaque seconde (niveaux, référence, ce que Sound Guard a retiré), avec un
+   bouton pour le copier.
+
+Sound Guard retarde le son de 20 ms pour anticiper les attaques : l'image a donc 20 ms d'avance.
 
 ## Limites
 
@@ -37,10 +48,12 @@ outils ». Le traitement, lui, viendra des cœurs C++ des plugins (`obs/sound-gu
 
 ## Fichiers
 
-- `engine.js` : branche chaque `<video>` sur l'AudioWorklet (`createMediaElementSource`).
-- `gain-processor.js` : le processeur de test (gain et mesure des niveaux).
+- `engine.js` : branche chaque lecteur sur l'AudioWorklet (`createMediaElementSource`), avec le garde-fou.
+- `sound-guard-processor.js` : le processeur de l'AudioWorklet, qui fait tourner le WASM.
+- `wasm/sound-guard-wasm.cpp` : le raccord C du cœur ; `wasm/build.fsx` : la construction.
 - `content.js` : lance le moteur dans le script de contenu, ou dans la page si l'AudioWorklet y échoue.
-- `background.js` : le bouton de la barre d'outils et son badge d'état.
+- `background.js` : garde l'état de chaque onglet, pour le badge et le panneau.
+- `popup.html`, `popup.css`, `popup.js` : le panneau.
 - `icons/gentle-stream.svg` : l'icône.
 
 ## Licence

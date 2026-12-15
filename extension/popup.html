@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Panneau de l'extension : choix du mode et état de l'onglet, à recopier. Rien n'y clignote ni ne bouge. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/gentle-stream.svg" alt="" width="24" height="24">
+    <h1>Gentle Stream</h1>
+  </header>
+
+  <fieldset id="modes" disabled>
+    <legend>Sound Guard</legend>
+    <label><input type="radio" name="mode" value="balanced"> Balanced
+      <small>Softens sudden jumps and loud passages.</small></label>
+    <label><input type="radio" name="mode" value="protect"> Protect
+      <small>Stronger: for sensitive hearing.</small></label>
+    <label><input type="radio" name="mode" value="gentle"> Gentle
+      <small>Only the most sudden jumps.</small></label>
+    <label><input type="radio" name="mode" value="off"> Off
+      <small>Sound passes untouched.</small></label>
+  </fieldset>
+
+  <section>
+    <h2>Status</h2>
+    <pre id="status">Not active on this page. Open Twitch or YouTube (reload the tab if it was already open).</pre>
+    <button id="copy" type="button">Copy status</button>
+    <span id="copied" role="status"></span>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>
