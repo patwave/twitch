@@ -17,7 +17,9 @@ Download the file for your system from the release page: `…-macos-universal.pk
 
 ### macOS
 
-The installer is not signed with a paid Apple developer certificate, so macOS blocks it the first time.
+Flash Guard is free, and its author earns no money from his software, so he does not pay for the yearly
+code-signing licences (Apple Developer Program, Windows code-signing certificate). That is the only reason
+macOS and Windows warn you about it: the installer is not signed, so macOS blocks it the first time.
 This is expected; here is how to open it anyway:
 
 1. Double-click the `.pkg`. macOS says it cannot verify the developer. Click **Done** (or **OK**).
