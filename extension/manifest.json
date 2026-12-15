@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Gentle Stream (audio probe)",
   "version": "0.0.1",
-  "description": "Probe: routes the Twitch player through an AudioWorklet with a test gain and logs the levels.",
+  "description": "Probe: routes the Twitch and YouTube players through an AudioWorklet with a test gain and shows the levels.",
   "browser_specific_settings": {
     "gecko": {
       "id": "gentle-stream@patwave",
@@ -16,12 +16,13 @@
   },
   "browser_action": {
     "default_icon": "icons/gentle-stream.svg",
-    "default_title": "Gentle Stream: open a Twitch tab (reload it if it was open before)"
+    "default_title": "Gentle Stream: open Twitch or YouTube (reload the tab if it was open before)"
   },
   "content_scripts": [
     {
       "matches": [
-        "*://*.twitch.tv/*"
+        "*://*.twitch.tv/*",
+        "*://*.youtube.com/*"
       ],
       "js": [
         "engine.js",

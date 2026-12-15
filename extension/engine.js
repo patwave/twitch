@@ -7,6 +7,8 @@ var GentleStream = (() => {
   const TAG = '[gentle-stream]';
   const TEST_GAIN = Math.pow(10, -12 / 20);
   const handled = new WeakSet();
+  const waiting = new WeakSet();
+  const skipped = []; // { media, reason } : lecteurs laissés intacts par le garde-fou
   const nodes = []; // { node, media, lastSignal, level }
   let ctx = null;
   let enabled = true;
@@ -23,14 +25,18 @@ var GentleStream = (() => {
 
   function status() {
     if (error) return emit({ badge: 'ERR', color: '#c62828', text: error });
-    if (!ctx || nodes.length === 0)
-      return emit({ badge: '…', color: '#666666', text: 'waiting for the Twitch player' });
+    const left = skipped.filter(s => s.media.isConnected)
+      .map(s => `${s.media.localName} left untouched (${s.reason})`);
+    if (!ctx || nodes.length === 0) {
+      if (left.length) return emit({ badge: 'skip', color: '#666666', text: left.join('\n') });
+      return emit({ badge: '…', color: '#666666', text: 'waiting for a player' });
+    }
     if (ctx.state !== 'running')
       return emit({ badge: '!', color: '#b26a00', text: 'click in the page: Firefox keeps the sound paused until then' });
     const now = Date.now();
     const receiving = nodes.some(n => now - n.lastSignal < 2500);
-    // une ligne par élément branché : on voit lequel porte vraiment le son
-    const lines = nodes.map((n, i) => {
+    // une ligne par élément branché encore dans la page : on voit lequel porte vraiment le son
+    const lines = nodes.filter(n => n.media.isConnected || now - n.lastSignal < 2500).map((n, i) => {
       const tag = n.media.localName;
       const flags = [n.media.isConnected ? '' : 'detached', n.media.paused ? 'paused' : '',
         n.media.muted ? 'muted' : ''].filter(Boolean).join(', ');
@@ -42,7 +48,7 @@ var GentleStream = (() => {
       badge: enabled ? '-12' : 'off',
       color: receiving ? '#2e7d32' : '#b26a00',
       text: `test gain ${enabled ? '-12 dB' : 'off'} (click to toggle)\n`
-        + `${nodes.length} attached, ${present} in the page\n` + lines.join('\n'),
+        + `${nodes.length} attached, ${present} in the page\n` + lines.concat(left).join('\n'),
     });
   }
 
@@ -78,9 +84,37 @@ var GentleStream = (() => {
     for (const video of document.querySelectorAll('video, audio')) attach(video);
   }
 
+  // Garde-fou : un lecteur branché sur Web Audio ne se débranche plus, et une source d'une autre origine
+  // sans CORS, ou protégée (DRM), y donnerait du silence : le son serait perdu. On ne branche donc que les
+  // flux construits par la page elle-même (blob: de Media Source, comme Twitch et YouTube) ou de même origine.
+  function safety(media) {
+    if (media.mediaKeys) return 'protected';
+    if (media.srcObject) return 'safe';
+    const src = media.currentSrc || media.src;
+    if (!src) return 'unknown';
+    const url = new URL(src, location.href);
+    if (url.protocol === 'blob:' || url.origin === location.origin) return 'safe';
+    return 'cross-origin';
+  }
+
   function attach(video) {
     if (handled.has(video)) return;
+    const verdict = safety(video);
+    if (verdict === 'unknown') {
+      // pas encore de source : on décide quand le chargement commence
+      if (!waiting.has(video)) {
+        waiting.add(video);
+        video.addEventListener('loadstart', () => attach(video));
+      }
+      return;
+    }
     handled.add(video);
+    if (verdict !== 'safe') {
+      skipped.push({ media: video, reason: verdict });
+      console.info(TAG, 'left a', video.localName, 'element untouched:', verdict);
+      status();
+      return;
+    }
     try {
       const source = ctx.createMediaElementSource(video);
       const node = new AudioWorkletNode(ctx, 'gentle-gain', { outputChannelCount: [2] });

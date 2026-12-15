@@ -7,7 +7,7 @@ Monorepo des outils Twitch. Chaque sous-projet a son propre CLAUDE.md : le lire 
 - `obs/face-props-plugin/` — filtre OBS C++. Importé avec son historique depuis patwave/obs-face-props-plugin. Voir `obs/face-props-plugin/CLAUDE.md`.
 - `obs/flash-guard-plugin/` — filtre OBS C++ qui ralentit les clignotements (photosensibilité) et publie son état en OSC. Voir `obs/flash-guard-plugin/CLAUDE.md`.
 - `obs/sound-guard-plugin/` — filtre audio OBS pour les personnes hyperacousiques (phase 0 : cœur C++ et outil d'analyse hors ligne). Voir `obs/sound-guard-plugin/CLAUDE.md`.
-- `extension/` — extension Firefox de Gentle Stream (phase 2, côté spectateur) : pour l'instant une sonde AudioWorklet sur le lecteur Twitch. Voir `extension/README.md`.
+- `extension/` — extension Firefox de Gentle Stream (phase 2, côté spectateur) : pour l'instant une sonde AudioWorklet sur les lecteurs Twitch et YouTube. Voir `extension/README.md`.
 - `emotes/` — emotes du chat ; sources lourdes en Git LFS (`.gitattributes` à la racine), exports PNG via `emotes/export.sh`.
 - `bank/` — outils F# de la banque musicale (acquisition Mutopia, LilyPond en bac à sable, écoute, analyse MIDI). Voir `bank/README.md`.
 - `pd/` — moteur audio Pure Data (`stream.pd`), commandé en OSC par le F#. Voir `pd/README.md`.
