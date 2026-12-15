@@ -1,10 +1,21 @@
 # Gentle Stream — plan de la suite
 
+## Téléchargements
+
+- **Windows**, installeur unique (Flash Guard + Sound Guard + runtime Visual C++) :
+  [gentle-stream-0.1.0-windows-x64-setup.exe](https://github.com/patwave/twitch/releases/download/gentle-stream/0.1.0/gentle-stream-0.1.0-windows-x64-setup.exe),
+  page de la release [Gentle Stream 0.1.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.1.0).
+- **macOS**, un `.pkg` par plugin : [Flash Guard 0.2.0](https://github.com/patwave/twitch/releases/tag/flash-guard-plugin/0.2.0),
+  [Sound Guard 0.1.0](https://github.com/patwave/twitch/releases/tag/sound-guard-plugin/0.1.0).
+- Guides du streamer : [anglais](GUIDE.md), [français](GUIDE.fr.md).
+
+Les liens ne marchent qu'une fois les releases publiées (elles sont créées en brouillon).
+
 Décisions de Patrice, 2026-12-15 :
 
 - **Deux plugins OBS séparés** : Flash Guard (vidéo, photosensibilité) et Sound Guard (audio, hyperacousie).
   Chacun reste un module OBS à part, qu'on peut distribuer seul.
-- **Un seul installeur, « Gentle Stream »** (`.pkg` macOS, `.zip` Windows), qui installe les deux : une seule
+- **Un seul installeur, « Gentle Stream »** (`.pkg` macOS, installeur `.exe` Windows), qui installe les deux : une seule
   alerte de sécurité à passer, un seul guide.
 - **Une page de contrôle commune**, un seul dock Gentle Stream : une section Vidéo, une section Audio, un
   onglet Analyze. Chaque plugin a son serveur ; la page parle aux deux et n'affiche que les sections des
