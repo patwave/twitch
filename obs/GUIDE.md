@@ -53,6 +53,8 @@ On macOS 14 and older, you can instead right-click the `.pkg`, choose **Open**, 
    into the OBS folder shared by all users, which needs this permission.
 2. Pick a language, then the filters: both are ticked, untick one to install only the other.
 3. Click **Install**. If OBS is open, the installer asks you to close it first.
+   It also installs the Microsoft Visual C++ runtime that OBS and the filters need, if your computer does
+   not have it yet (useful on a computer that is not connected to the internet).
 
 To remove Gentle Stream: **Settings → Apps → Installed apps → Gentle Stream (OBS filters) → Uninstall**.
 

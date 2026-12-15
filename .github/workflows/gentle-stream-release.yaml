@@ -77,6 +77,25 @@ jobs:
           "sound=$Sound" >> $Env:GITHUB_OUTPUT
           "prerelease=$(($App -match '-').ToString().ToLower())" >> $Env:GITHUB_OUTPUT
 
+      - name: Visual C++ Runtime 📥
+        id: redist
+        run: |
+          # Visual C++ Runtime 📥
+          # Redistribuable 2015–2022 x64 de Microsoft, inclus dans l'installeur : OBS et les plugins en ont
+          # besoin, et une machine hors ligne ne peut pas le télécharger.
+          $Redist = Join-Path $Env:RUNNER_TEMP 'vc_redist.x64.exe'
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $Redist
+          $Signature = Get-AuthenticodeSignature -FilePath $Redist
+          if ($Signature.Status -ne 'Valid' -or $Signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw "vc_redist.x64.exe is not signed by Microsoft: $($Signature.Status) $($Signature.SignerCertificate.Subject)"
+          }
+          $Version = [Version](Get-Item $Redist).VersionInfo.ProductVersion
+          Write-Output "vc_redist.x64.exe $Version"
+          "path=$Redist" >> $Env:GITHUB_OUTPUT
+          "major=$($Version.Major)" >> $Env:GITHUB_OUTPUT
+          "minor=$($Version.Minor)" >> $Env:GITHUB_OUTPUT
+          "build=$($Version.Build)" >> $Env:GITHUB_OUTPUT
+
       - name: Build Installer 🎁
         run: |
           # Build Installer 🎁
@@ -91,6 +110,10 @@ jobs:
             "/DSoundVersion=${{ steps.versions.outputs.sound }}" `
             "/DStaging=${{ steps.unpack.outputs.staging }}" `
             "/DOutputDir=$Out" `
+            "/DRedist=${{ steps.redist.outputs.path }}" `
+            "/DRedistMajor=${{ steps.redist.outputs.major }}" `
+            "/DRedistMinor=${{ steps.redist.outputs.minor }}" `
+            "/DRedistBuild=${{ steps.redist.outputs.build }}" `
             obs/installer/gentle-stream.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with code $LASTEXITCODE" }
           Get-ChildItem $Out
@@ -126,6 +149,7 @@ jobs:
             echo ""
             echo "- Flash Guard ${{ needs.windows-installer.outputs.flash }} (video, photosensitivity)"
             echo "- Sound Guard ${{ needs.windows-installer.outputs.sound }} (audio, hyperacusis)"
+            echo "- the Microsoft Visual C++ 2015–2022 runtime (x64), only if missing or older"
             echo ""
             echo "Streamer guide: https://github.com/patwave/twitch/blob/main/obs/GUIDE.md"
             echo "Guide en français : https://github.com/patwave/twitch/blob/main/obs/GUIDE.fr.md"

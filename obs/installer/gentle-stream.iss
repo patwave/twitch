@@ -20,6 +20,13 @@
 #ifndef OutputDir
   #define OutputDir "output"
 #endif
+; Redistribuable Visual C++ 2015–2022 x64 (facultatif) : chemin du vc_redist.x64.exe et sa version, lus par le
+; workflow. Installé seulement s'il manque ou si celui de la machine est plus ancien.
+#ifndef RedistMajor
+  #define RedistMajor "0"
+  #define RedistMinor "0"
+  #define RedistBuild "0"
+#endif
 
 [Setup]
 AppId={{7C3F9A52-6E1B-4D8A-9F27-3B5E0C4D81A6}
@@ -64,6 +71,8 @@ en.CloseObs=OBS Studio is running. Close it, then click OK to continue.%n%nClick
 fr.CloseObs=OBS Studio est ouvert. Fermez-le, puis cliquez sur OK pour continuer.%n%nCliquez sur Annuler pour arrêter l'installation.
 en.OpenGuide=Open the streamer guide
 fr.OpenGuide=Ouvrir le guide du streamer
+en.InstallingRedist=Installing the Microsoft Visual C++ runtime…
+fr.InstallingRedist=Installation du runtime Microsoft Visual C++…
 
 [Types]
 Name: "full"; Description: "{cm:TypeFull}"
@@ -81,15 +90,41 @@ Type: filesandordirs; Name: "{app}\obs-sound-guard"; Components: sound
 [Files]
 Source: "{#Staging}\obs-flash-guard\*"; DestDir: "{app}\obs-flash-guard"; Components: flash; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Staging}\obs-sound-guard\*"; DestDir: "{app}\obs-sound-guard"; Components: sound; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef Redist
+Source: "{#Redist}"; DestDir: "{tmp}"; DestName: "vc_redist.x64.exe"; Flags: deleteafterinstall; Check: RedistNeeded
+#endif
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\obs-flash-guard"
 Type: filesandordirs; Name: "{app}\obs-sound-guard"
 
 [Run]
+#ifdef Redist
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "{cm:InstallingRedist}"; Flags: waituntilterminated; Check: RedistNeeded
+#endif
 Filename: "{code:GuideUrl}"; Description: "{cm:OpenGuide}"; Flags: postinstall shellexec skipifsilent nowait unchecked
 
 [Code]
+// Runtime Visual C++ 2015–2022 déjà présent et au moins aussi récent que celui fourni ?
+function RedistOk(Root: Integer): Boolean;
+var
+  Key: String;
+  Installed, Major, Minor, Bld: Cardinal;
+begin
+  Key := 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64';
+  Result := RegQueryDWordValue(Root, Key, 'Installed', Installed) and (Installed = 1) and
+    RegQueryDWordValue(Root, Key, 'Major', Major) and RegQueryDWordValue(Root, Key, 'Minor', Minor) and
+    RegQueryDWordValue(Root, Key, 'Bld', Bld);
+  if Result then
+    Result := (Major > {#RedistMajor}) or ((Major = {#RedistMajor}) and ((Minor > {#RedistMinor}) or
+      ((Minor = {#RedistMinor}) and (Bld >= {#RedistBuild}))));
+end;
+
+function RedistNeeded(): Boolean;
+begin
+  Result := not (RedistOk(HKLM64) or RedistOk(HKLM32));
+end;
+
 function ObsRunning(): Boolean;
 var
   Locator, Service, Found: Variant;
