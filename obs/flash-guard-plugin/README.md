@@ -7,7 +7,7 @@ pour protéger toute la sortie quelle que soit la source.
 **Il réduit le risque ; il ne remplace pas un test de photosensibilité** (WCAG 2.3.1, ITU-R BT.1702,
 analyseur Harding).
 
-Installation et usage pour les streamers : **[GUIDE.md](GUIDE.md)** (en anglais), avec le passage des
+Installation et usage pour les streamers : **[GUIDE.md](../GUIDE.md)** (en anglais, commun à Gentle Stream), avec le passage des
 protections de macOS (Gatekeeper) et de Windows, puisque le plugin n'est pas signé.
 
 ## Page de contrôle
@@ -87,7 +87,7 @@ Les valeurs hors bornes sont ramenées dans les bornes ; les adresses inconnues 
 sont acceptés et appliqués tout de suite, sans tenir compte de leur étiquette de temps.
 
 **Stream Deck :** via Bitfocus Companion et son module Generic OSC. Procédure et tableau des touches dans
-[GUIDE.md](GUIDE.md), section 6 (actions « Send integer », retours « Listen for OSC messages (Integer) »). Page prête à importer :
+[GUIDE.md](../GUIDE.md), section 5 (actions « Send integer », retours « Listen for OSC messages (Integer) »). Page prête à importer :
 `companion/flash-guard.companionconfig`, produite par `companion/build-profile.fsx` à partir d'un Companion
 lancé sur le poste (Companion 5.1.4, Generic OSC 3.0.0 ; le script vide la page qu'il remplit).
 

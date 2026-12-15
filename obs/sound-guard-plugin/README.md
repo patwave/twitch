@@ -1,9 +1,10 @@
 # Sound Guard — filtre OBS pour les personnes hyperacousiques
 
-Filtre audio OBS (à venir) qui atténue les passages difficiles d'un live musical (attaques brutales,
+Filtre audio OBS qui atténue les passages difficiles d'un live musical (attaques brutales,
 excursions de niveau, aigus agressifs) sans toucher au reste. Il est pensé pour un streamer qui joue
 sa propre musique en direct : rien n'est connu d'avance, tout se décide sur le son entendu, avec 20 ms
 d'anticipation. Étude préalable : [`../hyperacusis-study.md`](../hyperacusis-study.md).
+Installation et usage pour les streamers : **[GUIDE.md](../GUIDE.md)** (en anglais, commun à Gentle Stream).
 
 **Il réduit l'inconfort ; il ne promet aucune protection médicale.**
 
