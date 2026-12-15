@@ -25,7 +25,21 @@ int at_least(int v, int lo)
 Settings Settings::from_preset(Preset p)
 {
 	Settings s;
-	if (p == Preset::protect) {
+	if (p == Preset::balanced) { // à mi-chemin entre doux et protégé
+		s.rise_db_per_s = 130.0;
+		s.rise_floor_lu = -14.0;
+		s.rise_tolerance_db = 2.5;
+		s.rise_hold_s = 3.0;
+		s.rise_fall_db_per_s = 7.0;
+		s.ceiling_lu = 6.0;
+		s.ceiling_ratio = 3.5;
+		s.ceiling_release_db_per_s = 2.0;
+		s.high_margin_db = 5.5;
+		s.high_gate_lu = -13.0;
+		s.high_level_lu = -6.0;
+		s.high_ratio = 3.5;
+		s.high_max_cut_db = 12.0;
+	} else if (p == Preset::protect) {
 		s.rise_db_per_s = 80.0;
 		s.rise_floor_lu = -18.0;
 		s.rise_tolerance_db = 2.0;

@@ -1,0 +1,55 @@
+# Gentle Stream — plan de la suite
+
+Décisions de Patrice, 2026-12-15 :
+
+- **Deux plugins OBS séparés** : Flash Guard (vidéo, photosensibilité) et Sound Guard (audio, hyperacousie).
+  Chacun reste un module OBS à part, qu'on peut distribuer seul.
+- **Un seul installeur, « Gentle Stream »** (`.pkg` macOS, `.zip` Windows), qui installe les deux : une seule
+  alerte de sécurité à passer, un seul guide.
+- **Une page de contrôle commune**, un seul dock Gentle Stream : une section Vidéo, une section Audio, un
+  onglet Analyze. Chaque plugin a son serveur ; la page parle aux deux et n'affiche que les sections des
+  plugins installés.
+- **L'analyse hors ligne tourne dans le plugin audio**, via l'onglet Analyze : rien d'autre à installer, pas
+  d'exécutable non signé de plus. La ligne de commande `sound-guard-analyze` reste pour le développement et
+  les tests.
+- **Un profil Stream Deck (Bitfocus Companion) commun**, aux boutons et aux couleurs cohérents.
+- Présentation propre, facile, agréable, soignée graphiquement. La page ne doit jamais clignoter : elle sert
+  aussi des personnes photosensibles et hyperacousiques (aucun son non plus).
+
+## Étapes
+
+1. **Code commun** dans `obs/common/` au lieu de copies : OSC (envoi, réception), serveur HTTP + WebSocket,
+   JSON minimal, page web. Les deux plugins le compilent depuis leur propre CMake.
+2. **Filtre OBS Sound Guard** (phase 1 de l'étude), sur le gabarit de Flash Guard :
+   - `filter_audio` sur la source musique ;
+   - propriétés tirées de la table des réglages (`settings-io.cpp`) : préréglage, quelques curseurs bornés,
+     mode avancé replié ;
+   - OSC sous `/obs/sound/…` ;
+   - publication de ce qu'il atténue.
+3. **Page commune** : servie à l'identique par chaque plugin (Flash Guard sur 9002, Sound Guard sur 9003, ou
+   le port libre suivant). Elle se connecte aux deux, et le serveur doit accepter l'origine de l'autre plugin
+   (127.0.0.1, autre port). Onglet Analyze :
+   - envoyer un WAV au plugin, qui le traite dans un fil à part ;
+   - chronologie des atténuations ;
+   - écoute avant / après ;
+   - curseurs ;
+   - export, import et application des réglages au filtre.
+4. **Profil Companion commun**, généré par le script F# (extension de `flash-guard-plugin/companion/build-profile.fsx`).
+5. **Installeur unique et CI** : un paquet avec les deux modules, tag `gentle-stream/X.Y.Z`. Migration depuis
+   Flash Guard 0.1.0 (publiée) : garder le nom du module `obs-flash-guard` et l'identifiant du filtre, pour
+   que l'installation remplace l'ancien plugin et que les scènes existantes se rechargent.
+6. **Guide en anglais unique**, contenant :
+   - l'installation : la raison des alertes de sécurité (aucun revenu, donc pas de licence de signature) et
+     la marche à suivre ;
+   - la vidéo, l'audio, la page de contrôle, l'analyse, OSC et Companion ;
+   - les sources.
+
+## État
+
+- Flash Guard 0.1.0 publiée ; 0.2.0 commitée en local (ce14fc5, b1dab95), pas poussée.
+- Sound Guard : phase 0 (f8c3db7) et fichier de réglages (ef15a64), en local.
+- Étape 1 faite : `obs/common/` (OSC, serveur web, JSON), Flash Guard le compile.
+- Étape 2 presque faite : filtre Sound Guard essayé par Patrice dans OBS (le son passe) ; ajoutés depuis :
+  préréglage balanced, custom conservé, un raccourci par préréglage, correction du changement de préréglage.
+  Dernière version installée, pas encore réessayée.
+  CI créée (`obs-plugin-sound-guard-*.yaml`). OSC : Flash Guard écoute sur 9001, Sound Guard sur 9004.

@@ -263,10 +263,47 @@ void test_ceiling()
 	      h.gain_db, expected);
 }
 
+// Chaque réglage doit protéger autant ou plus, de gentle à balanced puis à protect.
+void test_preset_order()
+{
+	const Settings g = Settings::from_preset(Preset::gentle), b = Settings::from_preset(Preset::balanced),
+		       p = Settings::from_preset(Preset::protect);
+	// +1 : plus grand protège plus ; -1 : plus petit protège plus
+	struct Rule {
+		const char *name;
+		double Settings::*m;
+		int dir;
+	};
+	const Rule rules[] = {
+		{"rise_db_per_s", &Settings::rise_db_per_s, -1},
+		{"rise_floor_lu", &Settings::rise_floor_lu, -1},
+		{"rise_tolerance_db", &Settings::rise_tolerance_db, -1},
+		{"rise_hold_s", &Settings::rise_hold_s, +1},
+		{"rise_fall_db_per_s", &Settings::rise_fall_db_per_s, -1},
+		{"ceiling_lu", &Settings::ceiling_lu, -1},
+		{"ceiling_ratio", &Settings::ceiling_ratio, +1},
+		{"ceiling_release_db_per_s", &Settings::ceiling_release_db_per_s, -1},
+		{"high_margin_db", &Settings::high_margin_db, -1},
+		{"high_gate_lu", &Settings::high_gate_lu, -1},
+		{"high_level_lu", &Settings::high_level_lu, -1},
+		{"high_ratio", &Settings::high_ratio, +1},
+		{"high_max_cut_db", &Settings::high_max_cut_db, +1},
+	};
+	int bad = 0;
+	for (const Rule &r : rules) {
+		const double a = g.*r.m * r.dir, m = b.*r.m * r.dir, c = p.*r.m * r.dir;
+		if (!(a < m && m < c)) {
+			++bad;
+			std::printf("       %s: %g, %g, %g\n", r.name, g.*r.m, b.*r.m, p.*r.m);
+		}
+	}
+	check(bad == 0, "presets ordered gentle < balanced < protect", "%.0f settings out of order", bad);
+}
+
 void test_settings_file()
 {
 	bool ok = true;
-	for (Preset p : {Preset::gentle, Preset::protect}) {
+	for (Preset p : {Preset::gentle, Preset::balanced, Preset::protect}) {
 		Settings back;
 		Preset pb;
 		std::string err;
@@ -274,7 +311,7 @@ void test_settings_file()
 		const std::string text = settings_to_json(s, p);
 		ok = ok && settings_from_json(text, back, pb, err) && pb == p && settings_to_json(back, pb) == text;
 	}
-	check(ok, "settings file round trip", "both presets, %.0f fields", double(settings_fields().size()));
+	check(ok, "settings file round trip", "three presets, %.0f fields", double(settings_fields().size()));
 	struct Case {
 		const char *json, *expect;
 	};
@@ -310,10 +347,12 @@ int main()
 	test_latency();
 	test_pink_untouched();
 	test_startle(Preset::gentle, "startle, gentle preset");
+	test_startle(Preset::balanced, "startle, balanced preset");
 	test_startle(Preset::protect, "startle, protect preset");
 	test_repeated_hits();
 	test_harsh_tone();
 	test_ceiling();
+	test_preset_order();
 	test_settings_file();
 	std::printf("%s\n", failures ? "SOME TESTS FAILED" : "all tests passed");
 	return failures ? 1 : 0;

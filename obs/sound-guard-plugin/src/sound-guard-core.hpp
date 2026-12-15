@@ -24,7 +24,8 @@ namespace sound_guard {
 
 constexpr int kHighBands = 4;
 
-enum class Preset { gentle, protect };
+// Du moins au plus protecteur. Les noms (gentle, balanced, protect) sont ceux des fichiers et de l'OSC.
+enum class Preset { gentle, balanced, protect };
 
 struct Settings {
 	double lookahead_ms = 20.0; // latence ajoutée ; au moins 2 pas de contrôle

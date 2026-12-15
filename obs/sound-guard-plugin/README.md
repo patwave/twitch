@@ -49,16 +49,24 @@ liste des clés, leurs bornes et leur aide sont dans `src/settings-io.cpp`.
 Ce qu'il faut du streamer : quelques enregistrements de ses sets, en WAV, sans la voix si possible, et
 variés (passages calmes, denses, les plus durs).
 
-## Deux préréglages
+## Trois préréglages
 
-| | doux (`gentle`) | protégé (`protect`) |
-|---|---|---|
-| montée permise au-dessus du plancher | 200 dB/s | 80 dB/s |
-| plancher (sous la référence), tolérance | −10 LU, 3 dB | −18 LU, 2 dB |
-| niveau tenu après une montée | 2 s, puis −10 dB/s | 4 s, puis −5 dB/s |
-| plafond relatif, taux, retour | +8 LU, 3 : 1, 3 dB/s | +4 LU, 4 : 1, 1,5 dB/s |
-| aigus : saillance au-dessus du rose, niveau de bande | +8 dB, −3 LU | +3 dB, −9 LU |
-| aigus : taux, creux maximal | 3 : 1, 9 dB | 4 : 1, 15 dB |
+| | doux (`gentle`) | équilibré (`balanced`) | protégé (`protect`) |
+|---|---|---|---|
+| montée permise au-dessus du plancher | 200 dB/s | 130 dB/s | 80 dB/s |
+| saut de +20 dB étalé sur (mesuré) | 97 ms | 163 ms | 291 ms |
+| plancher (sous la référence), tolérance | −10 LU, 3 dB | −14 LU, 2,5 dB | −18 LU, 2 dB |
+| niveau tenu après une montée | 2 s, puis −10 dB/s | 3 s, puis −7 dB/s | 4 s, puis −5 dB/s |
+| plafond relatif, taux, retour | +8 LU, 3 : 1, 3 dB/s | +6 LU, 3,5 : 1, 2 dB/s | +4 LU, 4 : 1, 1,5 dB/s |
+| aigus : saillance au-dessus du rose, niveau de bande | +8 dB, −3 LU | +5,5 dB, −6 LU | +3 dB, −9 LU |
+| aigus : taux, creux maximal | 3 : 1, 9 dB | 3,5 : 1, 12 dB | 4 : 1, 15 dB |
+
+Dans OBS, chaque préréglage a son raccourci clavier (Réglages → Raccourcis clavier, sous le nom du
+filtre) : un Stream Deck le déclenche par l'action Raccourci d'Elgato, ou par Companion. En OSC :
+`/obs/sound/preset` avec `gentle`, `balanced`, `protect`, `custom` (ou 0, 1, 2, 3).
+
+Le quatrième, **personnalisé** (`custom`), garde les derniers réglages faits à la main : toucher un
+curseur y fait passer, et le choisir (liste, raccourci, OSC) rappelle ces réglages.
 
 Ces valeurs sont des points de départ, pas des réglages validés. Elles seront revues sur les enregistrements
 du streamer et avec des personnes hyperacousiques.

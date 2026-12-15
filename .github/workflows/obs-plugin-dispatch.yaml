@@ -10,6 +10,7 @@ on:
         options:
           - face-props-plugin
           - flash-guard-plugin
+          - sound-guard-plugin
 permissions:
   contents: write
 jobs:

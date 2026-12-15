@@ -5,7 +5,7 @@ direct**, puis à être donné à d'autres. **Jamais la banque, Pd ni le pont F#
 Étude : `../hyperacusis-study.md`. Usage et sources : `README.md`. Même modèle que Flash Guard
 (`../flash-guard-plugin`).
 
-État : phase 0 (cœur + outil d'analyse). Pas encore de gabarit obs-plugintemplate ni de CI.
+État : phase 1 en cours. Le filtre OBS compile (macOS) et est installé sur ce Mac, pas encore essayé dans OBS. Gabarit obs-plugintemplate et CI (`obs-plugin-sound-guard-push.yaml`, `-pr.yaml`) en place. Page de contrôle : étape 3 de `../GENTLE-STREAM.md`.
 
 ## Architecture
 
@@ -23,8 +23,17 @@ direct**, puis à être donné à d'autres. **Jamais la banque, Pd ni le pont F#
     silences exclus (porte −50 LUFS), médiane ; −18 LUFS tant qu'il y a moins de 10 s de mesures.
 - `src/settings-io.{hpp,cpp}` : fichier de réglages (JSON plat, comme les réglages OBS). La table `kFields`
   est l'unique description des réglages (clé, bornes, unité, aide en anglais) : le filtre et l'interface la
-  reprendront. Ajouter un champ à `Settings` = ajouter sa ligne dans la table. `src/json-lite.hpp` : copie de
-  celui de Flash Guard.
+  reprendront. Ajouter un champ à `Settings` = ajouter sa ligne dans la table. JSON minimal : `../common/src/json-lite.hpp`.
+- `src/sound-guard-filter.cpp` : filtre OBS (`sound_guard_filter`, `filter_audio`). Le `Processor` ne vit que dans
+  le fil audio ; `update` prépare les réglages sous `mtx`, repris au bloc suivant. Les clés OBS sont celles de
+  la table des réglages ; liste Préréglage (gentle, balanced, protect, custom ; custom garde ses valeurs dans `custom_values`,
+  au format du fichier de réglages), un raccourci clavier OBS par préréglage
+  (`sound_guard.preset.<nom>`) : choisir un préréglage recopie ses
+  valeurs, toucher un champ qui s'en écarte fait passer en custom (rappels `modified`). Quatre curseurs
+  principaux aux bornes étroites (`kMain`), le reste dans « Advanced ». OSC : préfixe `/obs/sound`, sortie
+  9000 (gain, rise, ceiling, highs, momentary, reference, active, toutes les 100 ms de son), entrée 9004
+  (Flash Guard écoute sur 9001) ; `/query` renvoie le préréglage et les réglages principaux. Une coupure du
+  flux de plus de 50 ms vide la ligne à retard.
 - `tools/analyze.cpp` : l'outil hors ligne, en flux (un set d'une heure ne tient pas en mémoire par pas).
   `synth` écrit le WAV de démonstration. `tools/wav-io.cpp` : WAV sans dépendance, positions sur 64 bits.
 - `tools/core-test.cpp` : banc d'essai, code de retour non nul en cas d'échec.
@@ -53,7 +62,28 @@ fenêtre qui contient `u − Lt`, donc les deux extrémités, et toute l'interpo
 - Démo, outil d'analyse : « unprovoked » à 0 dans les deux préréglages. La remontée lente après un passage
   est comptée à part.
 
+## Piège OBS : ordre des appels quand un réglage change
+
+La fenêtre des propriétés (OBS 31, `properties-view.cpp`, `WidgetInfo::ControlChanged`) appelle `update`
+**tout de suite** (rappel « visuel » du dialogue des filtres), **puis** le rappel `modified`, puis un second
+`update` 500 ms plus tard, perdu si `modified` a demandé un rafraîchissement (le widget qui porte le minuteur
+est détruit). Résultat observé par Patrice : choisir « protect » n'agissait qu'après avoir désactivé puis
+réactivé le filtre. D'où : `sg_update` tranche seul entre préréglage et champs (`last_preset`), les rappels
+`modified` ne servent qu'à l'affichage. Au chargement, OBS appelle aussi les rappels mais ignore leur réponse.
+
 ## Construire et tester
+
+Filtre OBS sur ce Mac :
+
+```sh
+printf 0 > cmake/.CMakeBuildNumber   # build local hors CI
+cmake --preset macos && cmake --build --preset macos
+rm -rf ~/Library/Application\ Support/obs-studio/plugins/obs-sound-guard.plugin
+cp -R build_macos/RelWithDebInfo/obs-sound-guard.plugin ~/Library/Application\ Support/obs-studio/plugins/
+```
+Journal : chercher `[obs-sound-guard]`.
+
+Cœur et outil :
 
 ```sh
 cmake -S tools -B build_tools -DCMAKE_BUILD_TYPE=Release && cmake --build build_tools
@@ -63,6 +93,5 @@ build_tools/sound-guard-test
 ## Reste à faire
 
 Phase 0 : régler les seuils sur des enregistrements du streamer (aucun pour l'instant) ; tester à 44,1 kHz
-et en mono dans l'outil. Phase 1 : filtre OBS (gabarit de Flash Guard), modes doux / protégé / analyse,
-OSC, guide en anglais avec la raison des alertes de sécurité (logiciel non signé) et la marche à suivre.
+et en mono dans l'outil. Phase 1 : essayer le filtre dans OBS, build Windows (CI), guide en anglais avec la raison des alertes de sécurité (logiciel non signé) et la marche à suivre.
 Phase 3 : sons purs (creux étroits), rugosité, dose.

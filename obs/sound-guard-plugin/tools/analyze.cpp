@@ -30,11 +30,11 @@ void usage()
 		     "usage:\n"
 		     "  sound-guard-analyze <input.wav> <output-dir> [options]\n"
 		     "  sound-guard-analyze synth <output.wav>\n"
-		     "  sound-guard-analyze settings <output.json> [--preset gentle|protect]\n"
+		     "  sound-guard-analyze settings <output.json> [--preset gentle|balanced|protect]\n"
 		     "      write a settings file with every value, to edit and pass to --settings\n"
 		     "\n"
 		     "options:\n"
-		     "  --preset gentle|protect   processing preset (default: gentle)\n"
+		     "  --preset <name>           gentle, balanced or protect (default: gentle)\n"
 		     "  --settings <file.json>    settings file (its own preset replaces --preset)\n"
 		     "  --lookahead-ms <ms>       added latency, overrides the settings (default: 20)\n"
 		     "  --event-threshold-db <dB> reduction that marks a passage (default: 1)\n"
@@ -190,12 +190,8 @@ int main(int argc, char **argv)
 		};
 		if (a == "--preset") {
 			const std::string p = next();
-			if (p == "gentle")
-				preset = Preset::gentle;
-			else if (p == "protect")
-				preset = Preset::protect;
-			else {
-				std::fprintf(stderr, "error: unknown preset '%s' (gentle or protect)\n", p.c_str());
+			if (!preset_from_name(p, preset)) {
+				std::fprintf(stderr, "error: unknown preset '%s' (gentle, balanced or protect)\n", p.c_str());
 				return 2;
 			}
 		} else if (a == "--settings")

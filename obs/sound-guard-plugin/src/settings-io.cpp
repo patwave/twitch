@@ -74,13 +74,15 @@ const std::vector<Field> &settings_fields()
 
 const char *preset_name(Preset p)
 {
-	return p == Preset::protect ? "protect" : "gentle";
+	return p == Preset::protect ? "protect" : p == Preset::balanced ? "balanced" : "gentle";
 }
 
 bool preset_from_name(const std::string &name, Preset &out)
 {
 	if (name == "gentle")
 		out = Preset::gentle;
+	else if (name == "balanced")
+		out = Preset::balanced;
 	else if (name == "protect")
 		out = Preset::protect;
 	else
@@ -122,7 +124,7 @@ bool settings_from_json(const std::string &text, Settings &out, Preset &preset, 
 	preset = Preset::gentle;
 	it = obj.find("preset");
 	if (it != obj.end() && (it->second.type != json::Value::String || !preset_from_name(it->second.s, preset))) {
-		error = "\"preset\" must be \"gentle\" or \"protect\"";
+		error = "\"preset\" must be \"gentle\", \"balanced\" or \"protect\"";
 		return false;
 	}
 	Settings s = Settings::from_preset(preset);
