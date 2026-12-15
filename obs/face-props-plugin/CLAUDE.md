@@ -26,7 +26,7 @@ quelqu'un (Mac et Windows) qui installe simplement le `.pkg` / `.zip` de la page
   Un tag `face-props-plugin/X.Y.Z` crée une release **brouillon** avec les binaires ; une release faite à la main ne contient que les sources.
   Depuis le 2026-12-09, le plugin vit dans le monorepo `twitch` (dossier `obs/face-props-plugin/`) ; workflows à la racine du dépôt
   (`.github/workflows/obs-plugin-*.yaml`). Les releases 0.1.0 à 0.2.1 restent sur patwave/obs-face-props-plugin.
-- **gh** : le compte GitHub s'appelle `patwave` (ex-`patricecolet`) ; le jeton a le scope `workflow`.
+- **gh** : le compte GitHub s'appelle `patwave` ; le jeton a le scope `workflow`.
 
 ## Tester sur ce Mac
 

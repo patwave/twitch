@@ -66,8 +66,8 @@ fenêtre qui contient `u − Lt`, donc les deux extrémités, et toute l'interpo
   remettait à zéro à chaque écart d'horodatage de plus de 50 ms (VLC : 186 ms relevés), ce qui vidait la
   ligne à retard et ramenait le niveau permis au plancher ; et la référence sautait de −18 à la vraie valeur
   à la fin du rodage. Hors ligne, Alèmyé (Mahmoud Ahmed) n'est touché que 0,5 % du temps en doux.
-  Un essai de préréglages plus doux (plafond +12 LU, aigus jugés après le plafond) a été retiré : Patrice
-  a jugé que le filtre ne protégeait plus.
+  Un essai de préréglages plus doux (plafond +12 LU, aigus jugés après le plafond) a été retiré : à
+  l'écoute, le filtre ne protégeait plus.
 - Aigus au-dessus de 8 kHz (2026-12-15) : sur Ground Zero, autant d'énergie par octave entre 8 et 20 kHz
   qu'entre 2 et 8 kHz (souffle, crissements), hors de portée des 4 bandes d'origine. Bandes 10 et 14 kHz
   ajoutées. Ground Zero : creux moyens de 5,5 à 8 dB sur les six bandes entre 120 et 180 s en protégé ;
@@ -78,7 +78,7 @@ fenêtre qui contient `u − Lt`, donc les deux extrémités, et toute l'interpo
 La fenêtre des propriétés (OBS 31, `properties-view.cpp`, `WidgetInfo::ControlChanged`) appelle `update`
 **tout de suite** (rappel « visuel » du dialogue des filtres), **puis** le rappel `modified`, puis un second
 `update` 500 ms plus tard, perdu si `modified` a demandé un rafraîchissement (le widget qui porte le minuteur
-est détruit). Résultat observé par Patrice : choisir « protect » n'agissait qu'après avoir désactivé puis
+est détruit). Résultat observé : choisir « protect » n'agissait qu'après avoir désactivé puis
 réactivé le filtre. D'où : `sg_update` tranche seul entre préréglage et champs (`last_preset`), les rappels
 `modified` ne servent qu'à l'affichage. Au chargement, OBS appelle aussi les rappels mais ignore leur réponse.
 

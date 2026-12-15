@@ -2,7 +2,7 @@
 
 Pour un agent qui exécute les tâches courantes de la banque sans connaître tout le projet. Chaque recette
 dit quoi lancer, à quoi on reconnaît que c'est bon, et les pièges connus. **Quand une recette dit « rendre
-la main », on s'arrête et on demande à Patrice** : ce sont des choix musicaux ou du code nouveau.
+la main », on s'arrête et on demande** : ce sont des choix musicaux ou du code nouveau.
 
 ## 0. Règles qui valent pour tout
 
@@ -104,7 +104,7 @@ En tête :
   montre le résultat). Sans indication dans la partition, ou avec un métronome écrit : `[[tempo]] bar = 1,
   bpm = N`, et **`bpm` se compte dans la battue de la mesure** (3/8 battu à un temps : la mesure ; 6/8 : la
   noire pointée), pas toujours en noires. Un terme absent de la table s'y ajoute, avec un commentaire daté.
-  Un tempo choisi sans indication écrite : le dire en commentaire, et le signaler à Patrice.
+  Un tempo choisi sans indication écrite : le dire en commentaire, et le signaler.
 - **Nuance** : si la partition n'écrit rien au début, `[[dynamics]] bar = 1, level = "piano"` (niveaux :
   `[dynamics]` de `interpretation.toml`).
 

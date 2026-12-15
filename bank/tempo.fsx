@@ -415,7 +415,7 @@ let carte =
         | Some(a, b) ->
             let longueur = b - a
             // retenue au départ d'une section seulement : une phrase qui en suit une autre repart à tempo (sinon,
-            // élargissement puis retenue : un double frein, « un trou de mémoire » — Patrice, Gnossienne 1) ;
+            // élargissement puis retenue : un double frein, « un trou de mémoire » (Gnossienne 1) ;
             // l'élargissement de fin ne prend pas plus du tiers de la phrase
             let fd = if List.contains a bornesSections then min fenDebut (longueur / 2) else 0
             let ff = min fenFin (longueur / 3)

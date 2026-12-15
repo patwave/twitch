@@ -20,7 +20,7 @@
 // la plus haute qui sonne à son attaque passe devant ([dynamics] voicing_lead), les autres reculent
 // (voicing_under) : la mélodie chante au-dessus de l'accompagnement. Une de ces voix qui accompagne (role =
 // "harmony" ou "bass" : la main gauche) recule en plus de voicing_accompaniment : la basse et l'accord joués entre
-// deux notes de la mélodie sont sinon « la note du dessus » (main gauche trop forte — Patrice, Satie).
+// deux notes de la mélodie sont sinon « la note du dessus » (main gauche trop forte, Satie).
 // Le descriptif peut ajouter une nuance que la partition n'écrit pas : [[dynamics]] bar = N, level = "piano"
 // (un nom de [dynamics] : pianissimo, piano, mezzo-piano…), pour toutes les portées de l'orchestre.
 // Les vélocités d'origine (celles de LilyPond) sont remplacées.

@@ -199,7 +199,7 @@ plutôt des passages variés (calmes, denses, les plus durs).
 | 2 | Avertissements : raccourci du streamer → bandeau ; indicateur de ce que le filtre atténue | forme « peur » couverte en partie |
 | 3 | Sons purs et rugosité, dose ; extension navigateur (WASM) si la demande est là | réglage par spectateur |
 
-## 8. Questions pour Patrice
+## 8. Questions ouvertes
 
 1. Y a-t-il **une personne précise** à l'origine de l'idée ? Connaître sa forme d'hyperacousie (niveau,
    douleur, aigus, sursaut) orienterait les priorités. Et pourrait-elle tester ?

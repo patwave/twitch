@@ -1,7 +1,7 @@
 # CLAUDE.md — obs-flash-guard-plugin
 
 Filtre vidéo OBS « Flash Guard » : ralentit les clignotements dangereux (photosensibilité) et publie son
-état en OSC. Plugin distinct de Face Props, choix de Patrice. Même gabarit de build (obs-plugintemplate),
+état en OSC. Plugin distinct de Face Props. Même gabarit de build (obs-plugintemplate),
 sans ONNX Runtime, donc macOS 12.0 minimum.
 
 ## Architecture

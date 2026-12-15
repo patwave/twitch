@@ -11,7 +11,7 @@
 
 Les liens ne marchent qu'une fois les releases publiées (elles sont créées en brouillon).
 
-Décisions de Patrice, 2026-12-15 :
+Décisions du 2026-12-15 :
 
 - **Deux plugins OBS séparés** : Flash Guard (vidéo, photosensibilité) et Sound Guard (audio, hyperacousie).
   Chacun reste un module OBS à part, qu'on peut distribuer seul.
@@ -60,7 +60,7 @@ Décisions de Patrice, 2026-12-15 :
 - Flash Guard 0.1.0 publiée ; 0.2.0 commitée en local (ce14fc5, b1dab95), pas poussée.
 - Sound Guard : phase 0 (f8c3db7) et fichier de réglages (ef15a64), en local.
 - Étape 1 faite : `obs/common/` (OSC, serveur web, JSON), Flash Guard le compile.
-- Étape 2 presque faite : filtre Sound Guard essayé par Patrice dans OBS (le son passe) ; ajoutés depuis :
+- Étape 2 presque faite : filtre Sound Guard essayé dans OBS (le son passe) ; ajoutés depuis :
   préréglage balanced, custom conservé, un raccourci par préréglage, correction du changement de préréglage.
   Dernière version installée, pas encore réessayée.
   CI créée (`obs-plugin-sound-guard-*.yaml`). OSC : Flash Guard écoute sur 9001, Sound Guard sur 9004.
@@ -71,10 +71,10 @@ Décisions de Patrice, 2026-12-15 :
   l'Origin d'un plugin voisin (ports 9002 à 9029). État Sound Guard : préréglage, quatre curseurs principaux
   (bornes envoyées par le plugin), trois interrupteurs, réduction par bande, sonie. Ruban des 30 dernières
   secondes ; transitions lentes, aucun clignotant, « réduire les animations » respecté.
-- Sound Guard, après écoute de Patrice dans OBS (Ground Zero, Alèmyé) : remise à zéro seulement après une
+- Sound Guard, après écoute dans OBS (Ground Zero, Alèmyé) : remise à zéro seulement après une
   coupure de plus d'une seconde (les écarts d'horodatage de VLC faisaient baisser le son puis revenir),
   référence gardée et plafond inactif pendant le rodage, bandes aiguës à 10 et 14 kHz. Préréglages
-  d'origine gardés. Patrice : « on va distribuer comme ça et on verra avec les retours ».
+  d'origine gardés. Distribué tel quel ; la suite dépendra des retours.
 - Étape 6 : guides `obs/GUIDE.md` et `obs/GUIDE.fr.md`. Étape 5, Windows : installeur Inno Setup
   (`obs/installer/gentle-stream.iss`, workflow `gentle-stream-release.yaml`, tag `gentle-stream/X.Y.Z`),
   pas encore essayé sur la CI. macOS : un .pkg par plugin pour l'instant.

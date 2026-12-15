@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Monorepo des outils Twitch de Patrice. Chaque sous-projet a son propre CLAUDE.md : le lire avant d'y travailler.
+Monorepo des outils Twitch. Chaque sous-projet a son propre CLAUDE.md : le lire avant d'y travailler.
 
 - `osc/` — pont Twitch → OSC vers Pure Data, en F# (.NET 10). Voir `osc/CLAUDE.md`.
 - `obs/face-props/` — source Navigateur OBS (JS, MediaPipe). Importé avec son historique (git subtree) depuis patwave/obs-face-props.
