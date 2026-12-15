@@ -9,7 +9,7 @@ Aucune dépendance à OBS : tout se teste seul.
 - `src/web-server.{hpp,cpp}` : HTTP + WebSocket sans dépendance, n'écoute que sur 127.0.0.1, vérifie `Host`
   et `Origin`.
 - `src/json-lite.hpp` : JSON minimal (objet plat).
-- `web/index.html` : la page de contrôle commune (dock Gentle Stream), intégrée au binaire de chaque plugin
+- `web/index.html` : la page de contrôle commune (dock Gentle Stream ; phrase d'état résumée sur 5 s et tenue 3 s, ligne « Earlier » des actions des 3 dernières minutes), intégrée au binaire de chaque plugin
   par `cmake/gentle-web.cmake` (`gentle_embed_web(cible)`) ; `src/gentle-web.hpp` : accès à la page et plages
   de ports (Flash Guard 9002, Sound Guard 9020, dix essais chacun). La page ne clignote jamais et n'émet aucun son.
 
