@@ -6,6 +6,11 @@ on:
         description: Dossier du plugin sous obs/ (ex. face-props-plugin)
         required: true
         type: string
+      macos:
+        description: Construire aussi pour macOS (l'installeur Windows n'en a pas besoin)
+        required: false
+        type: boolean
+        default: true
     outputs:
       pluginName:
         description: Project name detected by parsing build spec file
@@ -80,6 +85,7 @@ jobs:
     name: Build for macOS 🍏
     runs-on: macos-15
     needs: check-event
+    if: inputs.macos
     defaults:
       run:
         shell: zsh --no-rcs --errexit --pipefail {0}

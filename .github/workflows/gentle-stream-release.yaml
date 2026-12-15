@@ -1,7 +1,7 @@
 name: Gentle Stream — Release
 run-name: ${{ github.ref_name }} installer 🎁
 # Installeur Windows unique de Gentle Stream (Flash Guard + Sound Guard), sur un tag gentle-stream/X.Y.Z.
-# Reconstruit les deux plugins avec le workflow commun, puis compile obs/installer/gentle-stream.iss avec
+# Reconstruit les deux plugins pour Windows seulement (pas d'attente d'une machine Mac), puis compile obs/installer/gentle-stream.iss avec
 # Inno Setup, et crée une release brouillon. Les versions des plugins sont celles de leur buildspec.json.
 on:
   push:
@@ -15,6 +15,7 @@ jobs:
     uses: ./.github/workflows/obs-plugin-build-project.yaml
     with:
       plugin: flash-guard-plugin
+      macos: false
     secrets: inherit
     permissions:
       contents: read
@@ -24,6 +25,7 @@ jobs:
     uses: ./.github/workflows/obs-plugin-build-project.yaml
     with:
       plugin: sound-guard-plugin
+      macos: false
     secrets: inherit
     permissions:
       contents: read
