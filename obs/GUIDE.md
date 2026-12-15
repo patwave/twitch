@@ -1,5 +1,7 @@
 # Gentle Stream — streamer guide
 
+*[Version française](GUIDE.fr.md)*
+
 Gentle Stream is two free OBS filters that make your stream easier to watch and listen to for people with
 sensory sensitivities:
 
