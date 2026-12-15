@@ -14,6 +14,16 @@ sans ONNX Runtime, donc macOS 12.0 minimum.
   RGBA16F linéaire (ping-pong), passe `Output` (retour en sRGB, teinte de diagnostic).
   Une seule mise à jour par trame (`obs_get_video_frame_time`), même si la source est dessinée plusieurs fois.
 - `src/osc-sender.cpp` : OSC 1.0 à la main (f, i), UDP, POSIX et Winsock.
+- `src/osc-receiver.cpp` : décodage OSC (messages, bundles ; i, f, s, T, F) et écoute UDP dans un thread
+  (`select` à 200 ms pour voir l'arrêt). Le rappel ne touche jamais au filtre directement : il passe par
+  `obs_source_update`, appliqué par OBS au tick vidéo. Les sockets ne sont rouvertes que si le port ou l'hôte
+  change. `fg_destroy` arrête l'écoute avant tout le reste.
+- `src/web-server.cpp` : HTTP + WebSocket sans dépendance (SHA-1 et base64 inclus), un thread `select` ;
+  vérifie `Host` et `Origin`. Indépendant d'OBS, testable seul. `src/json-lite.hpp` : JSON minimal.
+- Page de contrôle : serveur unique pour le module (démarré dans `obs_module_load`, arrêté dans
+  `obs_module_unload`, pour que le dock reste joignable même sans filtre) ; registre des filtres sous
+  `g_registry_mtx`, tenu pendant toute lecture d'un filtre depuis le thread du serveur. `apply_command` est le
+  chemin unique des commandes OSC et de la page. `data/web/index.html` ne doit jamais clignoter.
 - `data/flash-guard.effect` : les trois techniques.
 
 ## Garantie de la limitation

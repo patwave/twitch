@@ -23,15 +23,19 @@ OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
 extern struct obs_source_info flash_guard_filter_info;
+extern void flash_guard_startup(void);
+extern void flash_guard_shutdown(void);
 
 bool obs_module_load(void)
 {
 	obs_register_source(&flash_guard_filter_info);
+	flash_guard_startup();
 	obs_log(LOG_INFO, "plugin loaded successfully (version %s)", PLUGIN_VERSION);
 	return true;
 }
 
 void obs_module_unload(void)
 {
+	flash_guard_shutdown();
 	obs_log(LOG_INFO, "plugin unloaded");
 }

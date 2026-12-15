@@ -7,7 +7,23 @@ pour protéger toute la sortie quelle que soit la source.
 **Il réduit le risque ; il ne remplace pas un test de photosensibilité** (WCAG 2.3.1, ITU-R BT.1702,
 analyseur Harding).
 
-Installation : le `.pkg` (Mac) ou le `.zip` (Windows) de la release `flash-guard-plugin/X.Y.Z`, puis relancer OBS.
+Installation et usage pour les streamers : **[GUIDE.md](GUIDE.md)** (en anglais), avec le passage des
+protections de macOS (Gatekeeper) et de Windows, puisque le plugin n'est pas signé.
+
+## Page de contrôle
+
+Le plugin sert lui-même une page de contrôle sur `http://127.0.0.1:9002/` (ou le port libre suivant, affiché
+dans les réglages du filtre). Le streamer l'ajoute comme dock dans OBS (Docks → Docks de navigateur
+personnalisés). Elle liste tous les filtres Flash Guard : mode, réglages, jauges en direct.
+
+- Serveur HTTP + WebSocket écrit à la main (`src/web-server.cpp`), un thread, démarré avec le plugin.
+- **Sécurité :** écoute sur 127.0.0.1 seulement ; refuse un en-tête `Host` étranger (rebinding DNS) et un
+  WebSocket dont l'`Origin` n'est pas la page elle-même. Sans ça, n'importe quel site ouvert dans le
+  navigateur du streamer pourrait couper la protection.
+- Protocole (WebSocket `/ws`) : le plugin diffuse toutes les 100 ms
+  `{"type":"state","filters":[{id, name, source, mode, max_rate, trigger, hold, debug, rate, danger, area, active}]}` ;
+  la page envoie `{"type":"set","id":"<uuid du filtre>","key":"mode","value":1}`. Mêmes clés et mêmes bornes
+  que l'OSC.
 
 ## Ce qu'il fait
 
@@ -34,8 +50,13 @@ Installation : le `.pkg` (Mac) ou le `.zip` (Windows) de la release `flash-guard
 
 ## OSC
 
-Envoyé en UDP (par défaut à `127.0.0.1:9000`, préfixe `/obs/flash`), toutes les 100 ms, et aussitôt
-quand l'atténuation s'enclenche ou s'arrête :
+Le préfixe d'adresse (par défaut `/obs/flash`) est commun à l'entrée et à la sortie. Avec plusieurs filtres,
+donner un préfixe différent à chacun.
+
+### Sortie (état du filtre)
+
+Envoyée en UDP (par défaut à `127.0.0.1:9000`), toutes les 100 ms, et aussitôt quand l'atténuation
+s'enclenche ou s'arrête :
 
 | Adresse | Type | Valeur |
 |---|---|---|
@@ -43,6 +64,27 @@ quand l'atténuation s'enclenche ou s'arrête :
 | `/obs/flash/danger` | f | part de l'image (0–1) au-delà de 3 flashes par seconde |
 | `/obs/flash/area` | f | part de l'image (0–1) en cours d'atténuation |
 | `/obs/flash/active` | i | 1 si l'atténuation est en place quelque part |
+
+Après chaque changement de réglage, d'où qu'il vienne (OBS ou OSC), et en réponse à `query`, le filtre
+renvoie aussi ses réglages sur les mêmes adresses que l'entrée (`mode`, `max_rate`, `trigger`, `hold`,
+`debug`). Un client affiche ainsi toujours l'état réel.
+
+### Entrée (commandes)
+
+Écoutée en UDP sur le port 9001 par défaut, **sur 127.0.0.1 seulement** sauf si « Accepter les commandes
+d'autres ordinateurs » est coché. Les changements sont enregistrés comme s'ils étaient faits dans OBS.
+
+| Adresse | Argument | Effet |
+|---|---|---|
+| `/obs/flash/mode` | i (0, 1, 2) ou s (`auto`, `always`, `off`) | mode |
+| `/obs/flash/max_rate` | f, 0,5 à 3 | flashes par seconde au plus |
+| `/obs/flash/trigger` | f, 1 à 3 | seuil de détection |
+| `/obs/flash/hold` | f, 0,5 à 5 | maintien en secondes |
+| `/obs/flash/debug` | i ou f (0 ou non nul) | teinte de diagnostic |
+| `/obs/flash/query` | aucun | renvoie réglages et état |
+
+Les valeurs hors bornes sont ramenées dans les bornes ; les adresses inconnues sont ignorées. Les bundles
+sont acceptés et appliqués tout de suite, sans tenir compte de leur étiquette de temps.
 
 Ces messages permettent à Pd ou au pont F# de calmer les visuels à la source, ou d'afficher un avertissement.
 

@@ -7,6 +7,9 @@
 // 3. dans les zones masquées, l'image affichée ne peut varier que lentement : une transition de 0,1 en
 //    luminance prend au moins 1 / (2 × flashes max) seconde, ce qui borne le rythme des flashes ;
 // 4. l'état est publié en OSC (rythme, surfaces) pour que le reste du stream puisse réagir.
+//
+// Les réglages se pilotent aussi en OSC (client, Pd, TouchOSC, Companion…) : chaque message reçu passe par
+// obs_source_update, qu'OBS applique au tick vidéo ; les réglages sont renvoyés après chaque changement.
 
 #include <obs-module.h>
 #include <graphics/vec2.h>
@@ -16,10 +19,15 @@
 #include <plugin-support.h>
 
 #include "flash-detector.hpp"
+#include "osc-receiver.hpp"
 #include "osc-sender.hpp"
+#include "json-lite.hpp"
+#include "web-server.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -71,10 +79,21 @@ struct FlashGuard {
 	std::mutex settings_mtx;
 	Settings settings;
 
+	// sortie OSC : rouverte seulement si l'hôte ou le port change
 	OscSender osc;
-	std::string osc_error;
+	std::string tx_host;
+	int tx_port = 0; // 0 : fermée
 	double last_osc_t = 0;
 	int last_active = -1;
+	std::atomic<bool> force_publish{false};
+
+	// entrée OSC : relancée seulement si le port ou l'interface change
+	OscReceiver rx;
+	int rx_port = 0; // 0 : arrêtée
+	bool rx_any = false;
+
+	std::string osc_error, rx_error; // protégés par settings_mtx (lus par l'interface)
+	FlashReport report;             // dernier rapport du détecteur, protégé par settings_mtx (page de contrôle)
 };
 
 // ---------- ressources graphiques ----------
@@ -208,7 +227,8 @@ void publish(FlashGuard *g, const Settings &s, double t)
 		return;
 	const FlashReport &r = g->detector.report();
 	const int active = (s.mode == Mode::Always || (s.mode == Mode::Auto && r.active_area > 0)) ? 1 : 0;
-	if (active == g->last_active && t - g->last_osc_t < kOscPeriod)
+	const bool forced = g->force_publish.exchange(false);
+	if (!forced && active == g->last_active && t - g->last_osc_t < kOscPeriod)
 		return;
 	g->last_osc_t = t;
 	g->last_active = active;
@@ -216,6 +236,185 @@ void publish(FlashGuard *g, const Settings &s, double t)
 	g->osc.send_float(s.osc_prefix + "/danger", r.danger_area);
 	g->osc.send_float(s.osc_prefix + "/area", r.active_area);
 	g->osc.send_int(s.osc_prefix + "/active", active);
+}
+
+// Renvoie les réglages courants : un client affiche ainsi l'état réel, quelle que soit l'origine du changement.
+void send_settings(FlashGuard *g, const Settings &s)
+{
+	if (!s.osc)
+		return;
+	g->osc.send_int(s.osc_prefix + "/mode", (int)s.mode);
+	g->osc.send_float(s.osc_prefix + "/max_rate", s.max_flash_rate);
+	g->osc.send_float(s.osc_prefix + "/trigger", s.params.trigger_rate / 2.f);
+	g->osc.send_float(s.osc_prefix + "/hold", s.params.hold_s);
+	g->osc.send_int(s.osc_prefix + "/debug", s.debug ? 1 : 0);
+}
+
+// Applique une commande venue de l'OSC ou de la page de contrôle. Appelée depuis leurs threads : ne touche
+// à rien directement, passe par obs_source_update (appliqué par OBS au tick vidéo). str est non nul quand la
+// valeur reçue est une chaîne (mode « auto », « always », « off »). Renvoie false si la clé est inconnue.
+bool apply_command(FlashGuard *g, const std::string &key, const std::string *str, double num)
+{
+	obs_data_t *d = obs_data_create();
+	bool ok = true;
+	if (key == "mode") {
+		int mode = -1;
+		if (str)
+			mode = *str == "auto" ? 0 : *str == "always" ? 1 : *str == "off" ? 2 : -1;
+		else
+			mode = (int)std::lround(num);
+		ok = mode >= 0 && mode <= 2;
+		if (ok)
+			obs_data_set_int(d, "mode", mode);
+	} else if (key == "max_rate") {
+		obs_data_set_double(d, "max_rate", std::clamp(num, 0.5, 3.0));
+	} else if (key == "trigger") {
+		obs_data_set_double(d, "trigger", std::clamp(num, 1.0, 3.0));
+	} else if (key == "hold") {
+		obs_data_set_double(d, "hold", std::clamp(num, 0.5, 5.0));
+	} else if (key == "debug") {
+		obs_data_set_bool(d, "debug", num != 0.0);
+	} else {
+		ok = false; // clé inconnue, ou l'une de nos propres sorties (rate, area…) : ignorée
+	}
+	if (ok)
+		obs_source_update(g->source, d);
+	obs_data_release(d);
+	return ok;
+}
+
+// Appelé depuis le thread d'écoute OSC.
+void on_osc(FlashGuard *g, const OscMessage &m)
+{
+	Settings s;
+	{
+		std::lock_guard<std::mutex> lock(g->settings_mtx);
+		s = g->settings;
+	}
+	const std::string &prefix = s.osc_prefix;
+	if (m.address.size() <= prefix.size() + 1 || m.address.compare(0, prefix.size(), prefix) != 0 ||
+	    m.address[prefix.size()] != '/')
+		return;
+	const std::string key = m.address.substr(prefix.size() + 1);
+
+	if (key == "query") {
+		send_settings(g, s);
+		g->force_publish = true;
+		return;
+	}
+	if (m.args.empty())
+		return;
+	const OscArg &a = m.args[0];
+	apply_command(g, key, a.type == 's' ? &a.s : nullptr, a.number());
+}
+
+// ---------- page de contrôle (serveur commun à tous les filtres du plugin) ----------
+
+constexpr int kWebPort = 9002; // puis les suivants si le port est pris
+constexpr int kWebTries = 10;
+
+std::mutex g_registry_mtx; // protège g_filters ; tenu pendant qu'on lit un filtre depuis le serveur
+std::vector<FlashGuard *> g_filters;
+std::mutex g_web_mtx; // démarrage et arrêt du serveur
+WebServer g_web;
+std::string g_web_error;
+
+std::string filter_json(FlashGuard *g)
+{
+	Settings s;
+	FlashReport r;
+	{
+		std::lock_guard<std::mutex> lock(g->settings_mtx);
+		s = g->settings;
+		r = g->report;
+	}
+	const int active = (s.mode == Mode::Always || (s.mode == Mode::Auto && r.active_area > 0)) ? 1 : 0;
+	obs_source_t *parent = obs_filter_get_parent(g->source);
+	const char *uuid = obs_source_get_uuid(g->source);
+	const char *name = obs_source_get_name(g->source);
+	const char *pname = parent ? obs_source_get_name(parent) : nullptr;
+	return "{\"id\":" + json::quote(uuid ? uuid : "") + ",\"name\":" + json::quote(name ? name : "") +
+	       ",\"source\":" + json::quote(pname ? pname : "") + ",\"mode\":" + std::to_string((int)s.mode) +
+	       ",\"max_rate\":" + json::number(s.max_flash_rate) +
+	       ",\"trigger\":" + json::number(s.params.trigger_rate / 2.f) + ",\"hold\":" + json::number(s.params.hold_s) +
+	       ",\"debug\":" + (s.debug ? "true" : "false") + ",\"rate\":" + json::number(r.max_flash_rate) +
+	       ",\"danger\":" + json::number(r.danger_area) + ",\"area\":" + json::number(r.active_area) +
+	       ",\"active\":" + std::to_string(active) + "}";
+}
+
+std::string state_json()
+{
+	std::string out = "{\"type\":\"state\",\"filters\":[";
+	std::lock_guard<std::mutex> lock(g_registry_mtx);
+	for (size_t i = 0; i < g_filters.size(); i++) {
+		if (i)
+			out += ',';
+		out += filter_json(g_filters[i]);
+	}
+	return out + "]}";
+}
+
+// {"type":"set","id":"<uuid du filtre>","key":"mode","value":1}
+void on_web_message(const std::string &text)
+{
+	std::map<std::string, json::Value> msg;
+	if (!json::parse_flat(text, msg) || msg["type"].s != "set")
+		return;
+	const json::Value &v = msg["value"];
+	std::lock_guard<std::mutex> lock(g_registry_mtx);
+	for (FlashGuard *g : g_filters) {
+		const char *uuid = obs_source_get_uuid(g->source);
+		if (uuid && msg["id"].s == uuid)
+			apply_command(g, msg["key"].s, v.type == json::Value::String ? &v.s : nullptr, v.n);
+	}
+}
+
+bool get_web_file(const std::string &path, WebServer::File &out)
+{
+	if (path != "/")
+		return false;
+	char *file = obs_module_file("web/index.html");
+	if (!file)
+		return false;
+	char *text = os_quick_read_utf8_file(file);
+	bfree(file);
+	if (!text)
+		return false;
+	out.content = text;
+	out.content_type = "text/html; charset=utf-8";
+	bfree(text);
+	return true;
+}
+
+void register_filter(FlashGuard *g)
+{
+	std::lock_guard<std::mutex> lock(g_registry_mtx);
+	g_filters.push_back(g);
+}
+
+void unregister_filter(FlashGuard *g)
+{
+	std::lock_guard<std::mutex> lock(g_registry_mtx);
+	g_filters.erase(std::remove(g_filters.begin(), g_filters.end(), g), g_filters.end());
+}
+
+// Le serveur vit autant que le plugin : la page reste joignable même sans filtre (elle affiche alors comment
+// en ajouter un), sinon le dock afficherait une erreur et ne réessaierait jamais.
+void start_web()
+{
+	std::lock_guard<std::mutex> lock(g_web_mtx);
+	if (g_web.running())
+		return;
+	WebServer::Handlers h;
+	h.get_file = get_web_file;
+	h.on_message = on_web_message;
+	h.on_tick = state_json;
+	h.on_connect = state_json;
+	g_web_error = g_web.start(kWebPort, kWebTries, h, 100);
+	if (g_web_error.empty())
+		obs_log(LOG_INFO, "control page on http://127.0.0.1:%d/", g_web.port());
+	else
+		obs_log(LOG_WARNING, "control page: %s", g_web_error.c_str());
 }
 
 // ---------- callbacks OBS ----------
@@ -241,20 +440,50 @@ void fg_update(void *data, obs_data_t *settings)
 	if (s.osc_prefix.empty() || s.osc_prefix[0] != '/')
 		s.osc_prefix = "/" + s.osc_prefix;
 
-	g->osc_error.clear();
-	if (s.osc) {
-		const std::string host = obs_data_get_string(settings, "osc_host");
-		const int port = (int)obs_data_get_int(settings, "osc_port");
-		g->osc_error = g->osc.open(host, port);
-		if (!g->osc_error.empty())
-			obs_log(LOG_WARNING, "OSC: %s", g->osc_error.c_str());
-	} else {
-		g->osc.close();
+	// sortie
+	const std::string host = obs_data_get_string(settings, "osc_host");
+	const int port = s.osc ? (int)obs_data_get_int(settings, "osc_port") : 0;
+	if (port != g->tx_port || host != g->tx_host) {
+		std::string error;
+		if (port) {
+			error = g->osc.open(host, port);
+			if (!error.empty())
+				obs_log(LOG_WARNING, "OSC output: %s", error.c_str());
+		} else {
+			g->osc.close();
+		}
+		g->tx_host = host;
+		g->tx_port = error.empty() ? port : 0;
+		std::lock_guard<std::mutex> lock(g->settings_mtx);
+		g->osc_error = error;
 	}
 
-	std::lock_guard<std::mutex> lock(g->settings_mtx);
-	g->settings = s;
-	g->last_active = -1; // renvoie l'état au prochain rendu
+	// entrée
+	const bool rx_on = obs_data_get_bool(settings, "osc_in");
+	const int rx_port = rx_on ? (int)obs_data_get_int(settings, "osc_in_port") : 0;
+	const bool rx_any = obs_data_get_bool(settings, "osc_in_any");
+	if (rx_port != g->rx_port || rx_any != g->rx_any) {
+		std::string error;
+		g->rx.stop();
+		if (rx_port) {
+			error = g->rx.start(rx_port, rx_any, [g](const OscMessage &m) { on_osc(g, m); });
+			if (error.empty())
+				obs_log(LOG_INFO, "OSC input on %s:%d", rx_any ? "*" : "127.0.0.1", rx_port);
+			else
+				obs_log(LOG_WARNING, "OSC input: %s", error.c_str());
+		}
+		g->rx_port = error.empty() ? rx_port : 0;
+		g->rx_any = rx_any;
+		std::lock_guard<std::mutex> lock(g->settings_mtx);
+		g->rx_error = error;
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(g->settings_mtx);
+		g->settings = s;
+	}
+	send_settings(g, s);
+	g->force_publish = true; // renvoie aussi l'état au prochain rendu
 }
 
 void fg_defaults(obs_data_t *settings)
@@ -268,6 +497,9 @@ void fg_defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, "osc_host", "127.0.0.1");
 	obs_data_set_default_int(settings, "osc_port", 9000);
 	obs_data_set_default_string(settings, "osc_address", "/obs/flash");
+	obs_data_set_default_bool(settings, "osc_in", false);
+	obs_data_set_default_int(settings, "osc_in_port", 9001);
+	obs_data_set_default_bool(settings, "osc_in_any", false);
 }
 
 obs_properties_t *fg_properties(void *data)
@@ -284,6 +516,20 @@ obs_properties_t *fg_properties(void *data)
 						       OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(mode, obs_module_text("Mode.Auto"), (int)Mode::Auto);
 	obs_property_list_add_int(mode, obs_module_text("Mode.Always"), (int)Mode::Always);
+	// adresse de la page de contrôle, à ajouter comme dock dans OBS
+	{
+		std::lock_guard<std::mutex> lock(g_web_mtx);
+		if (g_web.running()) {
+			const std::string url = "http://127.0.0.1:" + std::to_string(g_web.port()) + "/";
+			const std::string info = std::string(obs_module_text("ControlPage")) + " " + url;
+			obs_properties_add_text(props, "control_page", info.c_str(), OBS_TEXT_INFO);
+		} else if (!g_web_error.empty()) {
+			const std::string info = std::string(obs_module_text("ControlPageError")) + " " + g_web_error;
+			obs_property_t *p = obs_properties_add_text(props, "control_page", info.c_str(), OBS_TEXT_INFO);
+			obs_property_text_set_info_type(p, OBS_TEXT_INFO_WARNING);
+		}
+	}
+
 	obs_property_list_add_int(mode, obs_module_text("Mode.Off"), (int)Mode::Off);
 
 	obs_properties_add_float_slider(props, "max_rate", obs_module_text("MaxRate"), 0.5, 3.0, 0.5);
@@ -291,15 +537,32 @@ obs_properties_t *fg_properties(void *data)
 	obs_properties_add_float_slider(props, "hold", obs_module_text("Hold"), 0.5, 5.0, 0.5);
 	obs_properties_add_bool(props, "debug", obs_module_text("Debug"));
 
+	std::string osc_error, rx_error;
+	if (g) {
+		std::lock_guard<std::mutex> lock(g->settings_mtx);
+		osc_error = g->osc_error;
+		rx_error = g->rx_error;
+	}
+
+	obs_properties_add_text(props, "osc_address", obs_module_text("OscAddress"), OBS_TEXT_DEFAULT);
+
 	obs_properties_t *osc = obs_properties_create();
-	if (g && !g->osc_error.empty()) {
-		obs_property_t *p = obs_properties_add_text(osc, "osc_error", g->osc_error.c_str(), OBS_TEXT_INFO);
+	if (!osc_error.empty()) {
+		obs_property_t *p = obs_properties_add_text(osc, "osc_error", osc_error.c_str(), OBS_TEXT_INFO);
 		obs_property_text_set_info_type(p, OBS_TEXT_INFO_ERROR);
 	}
 	obs_properties_add_text(osc, "osc_host", obs_module_text("OscHost"), OBS_TEXT_DEFAULT);
 	obs_properties_add_int(osc, "osc_port", obs_module_text("OscPort"), 1, 65535, 1);
-	obs_properties_add_text(osc, "osc_address", obs_module_text("OscAddress"), OBS_TEXT_DEFAULT);
 	obs_properties_add_group(props, "osc", obs_module_text("Osc"), OBS_GROUP_CHECKABLE, osc);
+
+	obs_properties_t *in = obs_properties_create();
+	if (!rx_error.empty()) {
+		obs_property_t *p = obs_properties_add_text(in, "osc_in_error", rx_error.c_str(), OBS_TEXT_INFO);
+		obs_property_text_set_info_type(p, OBS_TEXT_INFO_ERROR);
+	}
+	obs_properties_add_int(in, "osc_in_port", obs_module_text("OscPort"), 1, 65535, 1);
+	obs_properties_add_bool(in, "osc_in_any", obs_module_text("OscInAny"));
+	obs_properties_add_group(props, "osc_in", obs_module_text("OscIn"), OBS_GROUP_CHECKABLE, in);
 
 	obs_properties_add_text(props, "notice", obs_module_text("Notice"), OBS_TEXT_INFO);
 	return props;
@@ -336,12 +599,16 @@ void *fg_create(obs_data_t *settings, obs_source_t *source)
 	bfree(path);
 
 	fg_update(g, settings);
+	register_filter(g);
 	return g;
 }
 
 void fg_destroy(void *data)
 {
 	auto *g = static_cast<FlashGuard *>(data);
+	// d'abord : les threads de la page et de l'OSC appellent obs_source_update sur cette source
+	unregister_filter(g);
+	g->rx.stop();
 	obs_enter_graphics();
 	free_buffers(g);
 	gs_texrender_destroy(g->input_tr);
@@ -396,6 +663,10 @@ void fg_render(void *data, gs_effect_t *)
 			mitigate(g, in_tex, s, dt);
 		}
 		gs_enable_framebuffer_srgb(prev_srgb);
+		{
+			std::lock_guard<std::mutex> lock(g->settings_mtx);
+			g->report = g->detector.report();
+		}
 		publish(g, s, t);
 	}
 
@@ -430,6 +701,18 @@ uint32_t fg_height(void *data)
 }
 
 } // namespace
+
+// Appelé au déchargement du module : le serveur ne doit pas survivre au code qu'il exécute.
+extern "C" void flash_guard_startup(void)
+{
+	start_web();
+}
+
+extern "C" void flash_guard_shutdown(void)
+{
+	std::lock_guard<std::mutex> lock(g_web_mtx);
+	g_web.stop();
+}
 
 extern "C" struct obs_source_info flash_guard_filter_info;
 

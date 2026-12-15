@@ -18,7 +18,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
 
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/plugin-main.c src/flash-guard-filter.cpp src/flash-detector.cpp src/osc-sender.cpp
+  PRIVATE src/plugin-main.c src/flash-guard-filter.cpp src/flash-detector.cpp src/osc-sender.cpp src/osc-receiver.cpp src/web-server.cpp
 )
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
 
