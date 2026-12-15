@@ -151,7 +151,7 @@ jobs:
       - name: Collect macOS Packages 📦
         run: |
           : Collect macOS Packages 📦
-          find mac -name '*.pkg' -exec cp {} out/ ;
+          find mac -name '*.pkg' -exec cp {} out/ \;
           ls -la out
           ls out/*.pkg > /dev/null
 
