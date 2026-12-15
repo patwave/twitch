@@ -1,0 +1,148 @@
+name: Gentle Stream — Release
+run-name: ${{ github.ref_name }} installer 🎁
+# Installeur Windows unique de Gentle Stream (Flash Guard + Sound Guard), sur un tag gentle-stream/X.Y.Z.
+# Reconstruit les deux plugins avec le workflow commun, puis compile obs/installer/gentle-stream.iss avec
+# Inno Setup, et crée une release brouillon. Les versions des plugins sont celles de leur buildspec.json.
+on:
+  push:
+    tags:
+      - 'gentle-stream/*'
+permissions:
+  contents: write
+jobs:
+  build-flash-guard:
+    name: Flash Guard 🧱
+    uses: ./.github/workflows/obs-plugin-build-project.yaml
+    with:
+      plugin: flash-guard-plugin
+    secrets: inherit
+    permissions:
+      contents: read
+
+  build-sound-guard:
+    name: Sound Guard 🧱
+    uses: ./.github/workflows/obs-plugin-build-project.yaml
+    with:
+      plugin: sound-guard-plugin
+    secrets: inherit
+    permissions:
+      contents: read
+
+  windows-installer:
+    name: Windows installer 🪟
+    needs: [build-flash-guard, build-sound-guard]
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download Windows Builds 📥
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*-windows-x64-*'
+          path: ${{ runner.temp }}/zips
+          merge-multiple: true
+
+      - name: Unpack 📦
+        id: unpack
+        run: |
+          # Unpack 📦
+          $Staging = Join-Path $Env:RUNNER_TEMP 'staging'
+          New-Item -ItemType Directory -Force -Path $Staging | Out-Null
+          $Zips = Get-ChildItem -Path (Join-Path $Env:RUNNER_TEMP 'zips') -Filter '*-windows-x64.zip'
+          foreach ($Zip in $Zips) {
+            Write-Output "Unpacking $($Zip.Name)"
+            Expand-Archive -Path $Zip.FullName -DestinationPath $Staging -Force
+          }
+          foreach ($Module in 'obs-flash-guard', 'obs-sound-guard') {
+            if (-not (Test-Path (Join-Path $Staging "$Module\bin\64bit\$Module.dll"))) {
+              throw "missing $Module in the Windows builds"
+            }
+          }
+          Get-ChildItem -Path $Staging -Recurse | Select-Object -ExpandProperty FullName
+          "staging=$Staging" >> $Env:GITHUB_OUTPUT
+
+      - name: Versions 🏷️
+        id: versions
+        run: |
+          # Versions 🏷️
+          $App = $Env:GITHUB_REF_NAME -replace '^gentle-stream/', ''
+          if ($App -notmatch '^\d+\.\d+\.\d+(-(beta|rc)\d*)?$') { throw "tag $Env:GITHUB_REF_NAME is not gentle-stream/X.Y.Z" }
+          $Flash = (Get-Content obs/flash-guard-plugin/buildspec.json -Raw | ConvertFrom-Json).version
+          $Sound = (Get-Content obs/sound-guard-plugin/buildspec.json -Raw | ConvertFrom-Json).version
+          "app=$App" >> $Env:GITHUB_OUTPUT
+          "flash=$Flash" >> $Env:GITHUB_OUTPUT
+          "sound=$Sound" >> $Env:GITHUB_OUTPUT
+          "prerelease=$(($App -match '-').ToString().ToLower())" >> $Env:GITHUB_OUTPUT
+
+      - name: Build Installer 🎁
+        run: |
+          # Build Installer 🎁
+          $Iscc = Join-Path ${Env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $Iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          $Out = Join-Path $Env:RUNNER_TEMP 'installer'
+          & $Iscc `
+            "/DAppVersion=${{ steps.versions.outputs.app }}" `
+            "/DFlashVersion=${{ steps.versions.outputs.flash }}" `
+            "/DSoundVersion=${{ steps.versions.outputs.sound }}" `
+            "/DStaging=${{ steps.unpack.outputs.staging }}" `
+            "/DOutputDir=$Out" `
+            obs/installer/gentle-stream.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with code $LASTEXITCODE" }
+          Get-ChildItem $Out
+
+      - name: Upload Installer 📡
+        uses: actions/upload-artifact@v7
+        with:
+          name: gentle-stream-${{ steps.versions.outputs.app }}-windows-x64-setup
+          path: ${{ runner.temp }}/installer/*.exe
+
+    outputs:
+      app: ${{ steps.versions.outputs.app }}
+      flash: ${{ steps.versions.outputs.flash }}
+      sound: ${{ steps.versions.outputs.sound }}
+      prerelease: ${{ steps.versions.outputs.prerelease }}
+
+  create-release:
+    name: Release 🛫
+    needs: windows-installer
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download Installer 📥
+        uses: actions/download-artifact@v8
+        with:
+          name: gentle-stream-${{ needs.windows-installer.outputs.app }}-windows-x64-setup
+          path: ${{ github.workspace }}/out
+
+      - name: Release Notes 📝
+        run: |
+          : Release Notes 📝
+          {
+            echo "Gentle Stream ${{ needs.windows-installer.outputs.app }} for Windows installs:"
+            echo ""
+            echo "- Flash Guard ${{ needs.windows-installer.outputs.flash }} (video, photosensitivity)"
+            echo "- Sound Guard ${{ needs.windows-installer.outputs.sound }} (audio, hyperacusis)"
+            echo ""
+            echo "Streamer guide: https://github.com/patwave/twitch/blob/main/obs/GUIDE.md"
+            echo "Guide en français : https://github.com/patwave/twitch/blob/main/obs/GUIDE.fr.md"
+            echo ""
+            echo "### Checksums"
+            for file in out/*.exe; do
+              echo "    ${file##*/}: $(sha256sum "${file}" | cut -d " " -f 1)"
+            done
+          } > NOTES.md
+          cat NOTES.md
+
+      - name: Create Release 🛫
+        uses: softprops/action-gh-release@9d7c94cfd0a1f3ed45544c887983e9fa900f0564
+        with:
+          draft: true
+          prerelease: ${{ fromJSON(needs.windows-installer.outputs.prerelease) }}
+          tag_name: ${{ github.ref_name }}
+          name: Gentle Stream ${{ needs.windows-installer.outputs.app }}
+          body_path: ${{ github.workspace }}/NOTES.md
+          files: ${{ github.workspace }}/out/*.exe

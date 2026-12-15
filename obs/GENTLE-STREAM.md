@@ -64,4 +64,7 @@ Décisions de Patrice, 2026-12-15 :
   coupure de plus d'une seconde (les écarts d'horodatage de VLC faisaient baisser le son puis revenir),
   référence gardée et plafond inactif pendant le rodage, bandes aiguës à 10 et 14 kHz. Préréglages
   d'origine gardés. Patrice : « on va distribuer comme ça et on verra avec les retours ».
-- Reste : 3b (onglet Analyze), 4, 5, 6.
+- Étape 6 : guides `obs/GUIDE.md` et `obs/GUIDE.fr.md`. Étape 5, Windows : installeur Inno Setup
+  (`obs/installer/gentle-stream.iss`, workflow `gentle-stream-release.yaml`, tag `gentle-stream/X.Y.Z`),
+  pas encore essayé sur la CI. macOS : un .pkg par plugin pour l'instant.
+- Reste : 3b (onglet Analyze), 4 (Companion commun), 5 côté macOS (.pkg commun).

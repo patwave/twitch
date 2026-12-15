@@ -23,14 +23,13 @@ Il faut OBS Studio 31 ou plus récent, sur macOS (12 ou plus récent, Intel ou A
 
 ## 1. Installer
 
-Téléchargez le fichier pour votre système sur la page de release de chaque filtre voulu :
-
-- **Flash Guard** (vidéo) : [Flash Guard 0.2.0](https://github.com/patwave/twitch/releases/tag/flash-guard-plugin/0.2.0)
-- **Sound Guard** (audio) : [Sound Guard 0.1.0](https://github.com/patwave/twitch/releases/tag/sound-guard-plugin/0.1.0)
+- **Windows :** un seul installeur pour les deux filtres, `gentle-stream-…-windows-x64-setup.exe`, sur
+  la page de la release [Gentle Stream 0.1.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.1.0).
+- **macOS :** un `…-macos-universal.pkg` par filtre, sur les pages des releases
+  [Flash Guard 0.2.0](https://github.com/patwave/twitch/releases/tag/flash-guard-plugin/0.2.0) et [Sound Guard 0.1.0](https://github.com/patwave/twitch/releases/tag/sound-guard-plugin/0.1.0).
 
 Les versions suivantes, quand il y en aura, sont sur la [page des releases](https://github.com/patwave/twitch/releases).
-Prenez `…-macos-universal.pkg` pour un Mac, `…-windows-x64.zip` pour Windows. **Fermez OBS avant
-d'installer.**
+**Fermez OBS avant d'installer.**
 
 ### Pourquoi votre ordinateur affiche une alerte
 
@@ -52,12 +51,21 @@ Sur macOS 14 et plus ancien, vous pouvez aussi faire un clic droit sur le `.pkg`
 
 ### Windows
 
-1. Si Windows a marqué le téléchargement comme venant d'internet : clic droit sur le `.zip` →
-   **Propriétés** → cochez **Débloquer** → **OK**. S'il n'y a pas de case Débloquer, passez cette étape.
-2. Décompressez le zip. Vous obtenez un dossier `obs-flash-guard` ou `obs-sound-guard`.
-3. Déplacez ce dossier dans `C:\ProgramData\obs-studio\plugins\`. Créez le dossier `plugins` s'il n'existe
-   pas. Vous devez obtenir, par exemple,
-   `C:\ProgramData\obs-studio\plugins\obs-sound-guard\bin\64bit\obs-sound-guard.dll`.
+1. Double-cliquez sur `gentle-stream-…-setup.exe`. Windows affiche **Windows a protégé votre ordinateur** :
+   cliquez sur **Informations complémentaires**, puis **Exécuter quand même**. Windows demande ensuite
+   d'autoriser les modifications : cliquez sur **Oui**. Les filtres vont dans le dossier d'OBS commun à
+   tous les utilisateurs, ce qui demande cette autorisation.
+2. Choisissez la langue, puis les filtres : les deux sont cochés, décochez-en un pour n'installer que
+   l'autre.
+3. Cliquez sur **Installer**. Si OBS est ouvert, l'installeur vous demande d'abord de le fermer.
+
+Pour retirer Gentle Stream : **Paramètres → Applications → Applications installées → Gentle Stream (OBS
+filters) → Désinstaller**.
+
+Sans l'installeur, la page de release de chaque filtre propose aussi un `…-windows-x64.zip` :
+décompressez-le et déplacez le dossier `obs-flash-guard` ou `obs-sound-guard` dans
+`C:\ProgramData\obs-studio\plugins\` (créez le dossier `plugins` s'il n'existe pas). Si Windows a
+marqué le zip comme venant d'internet, faites d'abord clic droit → **Propriétés** → cochez **Débloquer**.
 
 Puis lancez OBS.
 

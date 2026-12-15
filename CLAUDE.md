@@ -32,3 +32,6 @@ Workflows à la racine (`.github/workflows/obs-plugin-*.yaml`) : `obs-plugin-bui
 dans `obs/face-props-plugin/.github/actions/` (un `uses:` local n'accepte pas d'expression) ; chaque plugin garde
 ses propres `.github/scripts/`, que l'action lance depuis `workingDirectory`. Release : tag `<plugin>/X.Y.Z`
 (ex. `flash-guard-plugin/0.1.0`), qui crée une release brouillon avec les binaires.
+Installeur Windows unique Gentle Stream (Flash Guard + Sound Guard) : `gentle-stream-release.yaml` sur un tag
+`gentle-stream/X.Y.Z`, qui reconstruit les deux plugins et compile `obs/installer/gentle-stream.iss` (Inno Setup).
+Ce script commence par un BOM UTF-8 : Inno Setup ne lit pas l'UTF-8 sans BOM.
