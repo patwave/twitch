@@ -1,8 +1,10 @@
 name: Gentle Stream — Release
 run-name: ${{ github.ref_name }} installer 🎁
 # Installeur Windows unique de Gentle Stream (Flash Guard + Sound Guard), sur un tag gentle-stream/X.Y.Z.
-# Reconstruit les deux plugins (macOS et Windows) avec le workflow commun, puis compile obs/installer/gentle-stream.iss avec
-# Inno Setup, et crée une release brouillon avec l'installeur Windows et les .pkg macOS des deux plugins. Les versions des plugins sont celles de leur buildspec.json.
+# Reconstruit les deux plugins pour Windows avec le workflow commun, puis compile obs/installer/gentle-stream.iss avec
+# Inno Setup, et crée une release brouillon avec l'installeur Windows et les .pkg macOS des deux plugins, repris sur leurs
+# releases publiées (flash-guard-plugin/X, sound-guard-plugin/Y) : deux builds macOS en parallèle n'obtenaient
+# pas de machine. Les versions des plugins sont celles de leur buildspec.json.
 on:
   push:
     tags:
@@ -15,6 +17,7 @@ jobs:
     uses: ./.github/workflows/obs-plugin-build-project.yaml
     with:
       plugin: flash-guard-plugin
+      macos: false
     secrets: inherit
     permissions:
       contents: read
@@ -24,6 +27,7 @@ jobs:
     uses: ./.github/workflows/obs-plugin-build-project.yaml
     with:
       plugin: sound-guard-plugin
+      macos: false
     secrets: inherit
     permissions:
       contents: read
@@ -142,18 +146,15 @@ jobs:
           path: ${{ github.workspace }}/out
 
       - name: Download macOS Packages 📥
-        uses: actions/download-artifact@v8
-        with:
-          pattern: '*-macos-universal-*'
-          path: ${{ github.workspace }}/mac
-          merge-multiple: true
-
-      - name: Collect macOS Packages 📦
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          : Collect macOS Packages 📦
-          find mac -name '*.pkg' -exec cp {} out/ \;
+          : Download macOS Packages 📥
+          gh release download "flash-guard-plugin/${{ needs.windows-installer.outputs.flash }}" \
+            --repo "${{ github.repository }}" --pattern '*-macos-universal.pkg' --dir out
+          gh release download "sound-guard-plugin/${{ needs.windows-installer.outputs.sound }}" \
+            --repo "${{ github.repository }}" --pattern '*-macos-universal.pkg' --dir out
           ls -la out
-          ls out/*.pkg > /dev/null
 
       - name: Release Notes 📝
         run: |
