@@ -1,8 +1,8 @@
 name: Gentle Stream — Release
 run-name: ${{ github.ref_name }} installer 🎁
 # Installeur Windows unique de Gentle Stream (Flash Guard + Sound Guard), sur un tag gentle-stream/X.Y.Z.
-# Reconstruit les deux plugins pour Windows seulement (pas d'attente d'une machine Mac), puis compile obs/installer/gentle-stream.iss avec
-# Inno Setup, et crée une release brouillon. Les versions des plugins sont celles de leur buildspec.json.
+# Reconstruit les deux plugins (macOS et Windows) avec le workflow commun, puis compile obs/installer/gentle-stream.iss avec
+# Inno Setup, et crée une release brouillon avec l'installeur Windows et les .pkg macOS des deux plugins. Les versions des plugins sont celles de leur buildspec.json.
 on:
   push:
     tags:
@@ -15,7 +15,6 @@ jobs:
     uses: ./.github/workflows/obs-plugin-build-project.yaml
     with:
       plugin: flash-guard-plugin
-      macos: false
     secrets: inherit
     permissions:
       contents: read
@@ -25,7 +24,6 @@ jobs:
     uses: ./.github/workflows/obs-plugin-build-project.yaml
     with:
       plugin: sound-guard-plugin
-      macos: false
     secrets: inherit
     permissions:
       contents: read
@@ -143,6 +141,20 @@ jobs:
           name: gentle-stream-${{ needs.windows-installer.outputs.app }}-windows-x64-setup
           path: ${{ github.workspace }}/out
 
+      - name: Download macOS Packages 📥
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*-macos-universal-*'
+          path: ${{ github.workspace }}/mac
+          merge-multiple: true
+
+      - name: Collect macOS Packages 📦
+        run: |
+          : Collect macOS Packages 📦
+          find mac -name '*.pkg' -exec cp {} out/ ;
+          ls -la out
+          ls out/*.pkg > /dev/null
+
       - name: Release Notes 📝
         run: |
           : Release Notes 📝
@@ -153,11 +165,13 @@ jobs:
             echo "- Sound Guard ${{ needs.windows-installer.outputs.sound }} (audio, hyperacusis)"
             echo "- the Microsoft Visual C++ 2015–2022 runtime (x64), only if missing or older"
             echo ""
+            echo "On macOS, install the two .pkg files (one per filter)."
+            echo ""
             echo "Streamer guide: https://github.com/patwave/twitch/blob/main/obs/GUIDE.md"
             echo "Guide en français : https://github.com/patwave/twitch/blob/main/obs/GUIDE.fr.md"
             echo ""
             echo "### Checksums"
-            for file in out/*.exe; do
+            for file in out/*.exe out/*.pkg; do
               echo "    ${file##*/}: $(sha256sum "${file}" | cut -d " " -f 1)"
             done
           } > NOTES.md
@@ -171,4 +185,6 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Gentle Stream ${{ needs.windows-installer.outputs.app }}
           body_path: ${{ github.workspace }}/NOTES.md
-          files: ${{ github.workspace }}/out/*.exe
+          files: |
+            ${{ github.workspace }}/out/*.exe
+            ${{ github.workspace }}/out/*.pkg
