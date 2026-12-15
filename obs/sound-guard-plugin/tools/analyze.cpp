@@ -2,6 +2,7 @@
 // le WAV traité (aligné sur l'original), un rapport, la liste des passages atténués, une chronologie,
 // et des extraits avant / après pour l'écoute A/B. Tout ce qu'il affiche est en anglais.
 
+#include "settings-io.hpp"
 #include "sound-guard-core.hpp"
 #include "signals.hpp"
 #include "wav-io.hpp"
@@ -11,6 +12,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -27,10 +30,13 @@ void usage()
 		     "usage:\n"
 		     "  sound-guard-analyze <input.wav> <output-dir> [options]\n"
 		     "  sound-guard-analyze synth <output.wav>\n"
+		     "  sound-guard-analyze settings <output.json> [--preset gentle|protect]\n"
+		     "      write a settings file with every value, to edit and pass to --settings\n"
 		     "\n"
 		     "options:\n"
 		     "  --preset gentle|protect   processing preset (default: gentle)\n"
-		     "  --lookahead-ms <ms>       added latency (default: 20)\n"
+		     "  --settings <file.json>    settings file (its own preset replaces --preset)\n"
+		     "  --lookahead-ms <ms>       added latency, overrides the settings (default: 20)\n"
 		     "  --event-threshold-db <dB> reduction that marks a passage (default: 1)\n"
 		     "  --clip-pre-s <s>          clip context before a passage (default: 2)\n"
 		     "  --clip-post-s <s>         clip context after a passage (default: 3)\n"
@@ -147,6 +153,22 @@ int main(int argc, char **argv)
 {
 	if (argc >= 3 && std::strcmp(argv[1], "synth") == 0)
 		return synth(argv[2]);
+	if (argc >= 3 && std::strcmp(argv[1], "settings") == 0) {
+		Preset p = Preset::gentle;
+		if (argc == 5 && std::strcmp(argv[3], "--preset") == 0 && preset_from_name(argv[4], p)) {
+		} else if (argc != 3) {
+			usage();
+			return 2;
+		}
+		std::ofstream f(argv[2]);
+		f << settings_to_json(Settings::from_preset(p), p);
+		if (!f) {
+			std::fprintf(stderr, "error: cannot write %s\n", argv[2]);
+			return 1;
+		}
+		std::printf("wrote %s (%s preset)\n", argv[2], preset_name(p));
+		return 0;
+	}
 	if (argc < 3) {
 		usage();
 		return 2;
@@ -154,7 +176,8 @@ int main(int argc, char **argv)
 	const std::string in_path = argv[1];
 	const fs::path out_dir = argv[2];
 	Preset preset = Preset::gentle;
-	double lookahead = 20, thr = 1.0, pre = 2.0, post = 3.0;
+	double lookahead = -1, thr = 1.0, pre = 2.0, post = 3.0;
+	std::string settings_path;
 	int max_clips = 50;
 	for (int i = 3; i < argc; ++i) {
 		const std::string a = argv[i];
@@ -175,7 +198,9 @@ int main(int argc, char **argv)
 				std::fprintf(stderr, "error: unknown preset '%s' (gentle or protect)\n", p.c_str());
 				return 2;
 			}
-		} else if (a == "--lookahead-ms")
+		} else if (a == "--settings")
+			settings_path = next();
+		else if (a == "--lookahead-ms")
 			lookahead = std::atof(next());
 		else if (a == "--event-threshold-db")
 			thr = std::atof(next());
@@ -194,7 +219,26 @@ int main(int argc, char **argv)
 		}
 	}
 
+	// Réglages d'abord : une erreur ne laisse rien derrière elle.
 	std::string err;
+	Settings settings = Settings::from_preset(preset);
+	if (!settings_path.empty()) {
+		std::ifstream f(settings_path);
+		std::stringstream ss;
+		ss << f.rdbuf();
+		if (!f || !settings_from_json(ss.str(), settings, preset, err)) {
+			std::fprintf(stderr, "error: %s: %s\n", settings_path.c_str(), f ? err.c_str() : "cannot read");
+			return 1;
+		}
+	}
+	if (lookahead >= 0) {
+		if (lookahead < 2 || lookahead > 100) {
+			std::fprintf(stderr, "error: --lookahead-ms must be between 2 and 100\n");
+			return 2;
+		}
+		settings.lookahead_ms = lookahead;
+	}
+
 	WavReader reader;
 	if (!reader.open(in_path, err)) {
 		std::fprintf(stderr, "error: %s: %s\n", in_path.c_str(), err.c_str());
@@ -208,8 +252,10 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	Settings settings = Settings::from_preset(preset);
-	settings.lookahead_ms = lookahead;
+	{
+		std::ofstream f(out_dir / "settings.json");
+		f << settings_to_json(settings, preset);
+	}
 	Processor proc(reader.sample_rate(), reader.channels(), settings);
 
 	// Passages et statistiques, calculés au fil de l'eau : un set d'une heure ne tient pas en mémoire par pas.
@@ -419,9 +465,11 @@ int main(int argc, char **argv)
 			     "Sound Guard analysis\n"
 			     "input:     %s\n"
 			     "format:    %d ch, %.0f Hz, %s\n"
-			     "preset:    %s, lookahead %.0f ms, event threshold %.1f dB\n\n",
+			     "settings:  %s (base preset %s), lookahead %.0f ms, event threshold %.1f dB\n"
+			     "           every value used is in settings.json\n\n",
 			     in_path.c_str(), reader.channels(), reader.sample_rate(), clock(t_total).c_str(),
-			     preset == Preset::gentle ? "gentle" : "protect", lookahead, thr);
+			     settings_path.empty() ? "preset" : settings_path.c_str(), preset_name(preset),
+			     settings.lookahead_ms, thr);
 		std::fprintf(f,
 			     "time with any reduction > %.1f dB: %s (%.1f %%)\n"
 			     "  rise limiter:     %s (%.1f %%)\n"

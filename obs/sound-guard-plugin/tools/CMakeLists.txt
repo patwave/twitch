@@ -6,7 +6,7 @@ project(sound-guard-tools CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_library(sound-guard-core STATIC ../src/sound-guard-core.cpp)
+add_library(sound-guard-core STATIC ../src/sound-guard-core.cpp ../src/settings-io.cpp)
 target_include_directories(sound-guard-core PUBLIC ../src)
 
 add_executable(sound-guard-test core-test.cpp)

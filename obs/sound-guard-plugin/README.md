@@ -15,6 +15,7 @@ viendra en phase 1, une fois les seuils réglés sur de vrais enregistrements.
 Il passe un WAV dans le même code que le filtre et écrit, dans un dossier :
 
 - `processed.wav` : le son traité, aligné sur l'original (la latence est retirée) ;
+- `settings.json` : toutes les valeurs de réglage utilisées ;
 - `report.txt` : le temps passé sous atténuation, détecteur par détecteur, et la liste des passages ;
 - `events.csv` : les passages atténués, avec la réduction de chaque détecteur ;
 - `timeline.csv` : un point toutes les 100 ms (sonie, référence, gains), pour tracer une courbe ;
@@ -30,6 +31,20 @@ build_tools/sound-guard-analyze demo.wav out --preset gentle    # ou --preset pr
 
 Options : `--lookahead-ms`, `--event-threshold-db`, `--clip-pre-s`, `--clip-post-s`, `--max-clips`,
 `--no-clips`. Sans argument, l'outil affiche son aide.
+
+### Fichier de réglages
+
+Tous les seuils se règlent dans un fichier JSON plat, le même que reprendra le filtre OBS :
+
+```sh
+build_tools/sound-guard-analyze settings mine.json --preset protect   # modèle avec toutes les valeurs
+build_tools/sound-guard-analyze set.wav out --settings mine.json
+```
+
+Le fichier part du préréglage nommé par `"preset"`, puis chaque clé présente remplace la valeur : on peut
+n'y garder que les clés changées. Une clé inconnue, un mauvais type ou une valeur hors bornes est refusé,
+avec un message qui le nomme. Chaque analyse recopie dans `settings.json` toutes les valeurs utilisées. La
+liste des clés, leurs bornes et leur aide sont dans `src/settings-io.cpp`.
 
 Ce qu'il faut du streamer : quelques enregistrements de ses sets, en WAV, sans la voix si possible, et
 variés (passages calmes, denses, les plus durs).

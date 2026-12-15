@@ -1,6 +1,7 @@
 // Banc d'essai du cœur : mesure le comportement sur des signaux de synthèse et vérifie les garanties.
 // Sortie en anglais ; code de retour non nul si un test échoue.
 
+#include "../src/settings-io.hpp"
 #include "../src/sound-guard-core.hpp"
 #include "signals.hpp"
 
@@ -262,6 +263,45 @@ void test_ceiling()
 	      h.gain_db, expected);
 }
 
+void test_settings_file()
+{
+	bool ok = true;
+	for (Preset p : {Preset::gentle, Preset::protect}) {
+		Settings back;
+		Preset pb;
+		std::string err;
+		Settings s = Settings::from_preset(p);
+		const std::string text = settings_to_json(s, p);
+		ok = ok && settings_from_json(text, back, pb, err) && pb == p && settings_to_json(back, pb) == text;
+	}
+	check(ok, "settings file round trip", "both presets, %.0f fields", double(settings_fields().size()));
+	struct Case {
+		const char *json, *expect;
+	};
+	const Case cases[] = {
+		{"{\"preset\": \"protect\", \"ceiling_lu\": 6}", ""},
+		{"{\"ceilling_lu\": 6}", "unknown setting"},
+		{"{\"ceiling_ratio\": 0.5}", "out of range"},
+		{"{\"rise_enabled\": 1}", "true or false"},
+		{"{\"preset\": \"loud\"}", "\"preset\""},
+		{"[1, 2]", "flat JSON"},
+	};
+	int bad = 0;
+	for (const Case &c : cases) {
+		Settings s;
+		Preset p;
+		std::string err;
+		const bool r = settings_from_json(c.json, s, p, err);
+		const bool good = *c.expect ? (!r && err.find(c.expect) != std::string::npos)
+					    : (r && p == Preset::protect && s.ceiling_lu == 6 && s.ceiling_ratio == 4);
+		if (!good) {
+			++bad;
+			std::printf("       %s -> %s\n", c.json, r ? "accepted" : err.c_str());
+		}
+	}
+	check(bad == 0, "settings file errors", "%.0f of 6 cases wrong", bad);
+}
+
 } // namespace
 
 int main()
@@ -274,6 +314,7 @@ int main()
 	test_repeated_hits();
 	test_harsh_tone();
 	test_ceiling();
+	test_settings_file();
 	std::printf("%s\n", failures ? "SOME TESTS FAILED" : "all tests passed");
 	return failures ? 1 : 0;
 }

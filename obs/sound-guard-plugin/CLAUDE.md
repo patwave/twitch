@@ -21,6 +21,10 @@ direct**, puis à être donné à d'autres. **Jamais la banque, Pd ni le pont F#
     4 cloches en série sur le signal retardé ; les coefficients changent au pas, l'état des filtres est gardé.
   - Référence : histogramme glissant (cases de 0,25 dB) de la sonie momentanée, une valeur toutes les 100 ms,
     silences exclus (porte −50 LUFS), médiane ; −18 LUFS tant qu'il y a moins de 10 s de mesures.
+- `src/settings-io.{hpp,cpp}` : fichier de réglages (JSON plat, comme les réglages OBS). La table `kFields`
+  est l'unique description des réglages (clé, bornes, unité, aide en anglais) : le filtre et l'interface la
+  reprendront. Ajouter un champ à `Settings` = ajouter sa ligne dans la table. `src/json-lite.hpp` : copie de
+  celui de Flash Guard.
 - `tools/analyze.cpp` : l'outil hors ligne, en flux (un set d'une heure ne tient pas en mémoire par pas).
   `synth` écrit le WAV de démonstration. `tools/wav-io.cpp` : WAV sans dépendance, positions sur 64 bits.
 - `tools/core-test.cpp` : banc d'essai, code de retour non nul en cas d'échec.
@@ -45,6 +49,7 @@ fenêtre qui contient `u − Lt`, donc les deux extrémités, et toute l'interpo
 - Sinus à 4 kHz aussi fort qu'une nappe : creux de 5,7 dB à 3,5 kHz. Le critère de saillance seul n'y
   suffisait pas (un sinus ne domine pas le reste du spectre) : d'où le critère de niveau.
 - Passage à +16 LU : gain −5,35 dB (attendu −5,33).
+- Fichier de réglages : aller-retour identique pour les deux préréglages (30 champs) ; 6 cas d'erreur reconnus.
 - Démo, outil d'analyse : « unprovoked » à 0 dans les deux préréglages. La remontée lente après un passage
   est comptée à part.
 
