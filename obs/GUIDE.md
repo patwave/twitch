@@ -20,8 +20,13 @@ You can install one filter, or both.
 
 ## 1. Install
 
-From the release pages, download the file for your system, once for each filter you want:
-`…-macos-universal.pkg` for a Mac, `…-windows-x64.zip` for Windows. **Close OBS before installing.**
+Download the file for your system from the release page of each filter you want:
+
+- **Flash Guard** (video): [Flash Guard 0.2.0](https://github.com/patwave/twitch/releases/tag/flash-guard-plugin/0.2.0)
+- **Sound Guard** (audio): [Sound Guard 0.1.0](https://github.com/patwave/twitch/releases/tag/sound-guard-plugin/0.1.0)
+
+Newer versions, when there are some, are listed on the [releases page](https://github.com/patwave/twitch/releases).
+Take `…-macos-universal.pkg` for a Mac, `…-windows-x64.zip` for Windows. **Close OBS before installing.**
 
 ### Why your computer warns you
 
