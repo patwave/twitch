@@ -2,11 +2,10 @@
 
 ## Téléchargements
 
-- **Windows**, installeur unique (Flash Guard + Sound Guard + runtime Visual C++) :
-  [gentle-stream-0.1.0-windows-x64-setup.exe](https://github.com/patwave/twitch/releases/download/gentle-stream/0.1.0/gentle-stream-0.1.0-windows-x64-setup.exe),
-  page de la release [Gentle Stream 0.1.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.1.0).
-- **macOS**, un `.pkg` par plugin : [Flash Guard 0.2.0](https://github.com/patwave/twitch/releases/tag/flash-guard-plugin/0.2.0),
-  [Sound Guard 0.1.0](https://github.com/patwave/twitch/releases/tag/sound-guard-plugin/0.1.0).
+- Page de la release [Gentle Stream 0.2.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.2.0) :
+  - **Windows**, installeur unique (Flash Guard + Sound Guard + runtime Visual C++) :
+    [gentle-stream-0.2.0-windows-x64-setup.exe](https://github.com/patwave/twitch/releases/download/gentle-stream/0.2.0/gentle-stream-0.2.0-windows-x64-setup.exe) ;
+  - **macOS**, un `.pkg` par plugin (Flash Guard 0.3.0, Sound Guard 0.1.0).
 - Guides du streamer : [anglais](GUIDE.md), [français](GUIDE.fr.md).
 
 Les liens ne marchent qu'une fois les releases publiées (elles sont créées en brouillon).

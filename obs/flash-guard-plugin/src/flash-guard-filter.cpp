@@ -57,13 +57,17 @@ struct FlashGuard {
 	gs_effect_t *effect = nullptr;
 	gs_eparam_t *p_image = nullptr, *p_prev = nullptr, *p_mask = nullptr, *p_cell = nullptr;
 	gs_eparam_t *p_luma_step = nullptr, *p_red_step = nullptr, *p_mask_amount = nullptr;
-	gs_eparam_t *p_global = nullptr, *p_debug = nullptr;
+	gs_eparam_t *p_global = nullptr, *p_debug = nullptr, *p_hold = nullptr;
 
 	gs_texrender_t *input_tr = nullptr;
 	gs_texrender_t *grid_tr = nullptr;
 	gs_texrender_t *hist[2] = {nullptr, nullptr};
 	int cur = 0;
 	bool hist_valid = false;
+	// luminance moyenne tenue par cellule (r) et gain (g), en ping-pong sur la grille
+	gs_texrender_t *hold[2] = {nullptr, nullptr};
+	int hold_cur = 0;
+	bool hold_valid = false;
 	gs_stagesurf_t *stage = nullptr;
 	bool staged = false;
 	double staged_t = 0;
@@ -107,6 +111,7 @@ void free_buffers(FlashGuard *g)
 	g->mask_tex = nullptr;
 	g->staged = false;
 	g->hist_valid = false;
+	g->hold_valid = false;
 }
 
 void resize(FlashGuard *g, uint32_t W, uint32_t H)
@@ -193,6 +198,37 @@ void analyze(FlashGuard *g, gs_texture_t *in_tex, double t)
 	g->staged_t = t;
 }
 
+// Passe Hold, sur la grille : met à jour la luminance moyenne tenue de chaque cellule et son gain.
+void hold_means(FlashGuard *g, const Settings &s, double dt)
+{
+	gs_texrender_t *dst = g->hold[1 - g->hold_cur];
+	gs_texrender_reset(dst);
+	if (!gs_texrender_begin(dst, g->gw, g->gh))
+		return;
+	gs_ortho(0.f, (float)g->gw, 0.f, (float)g->gh, -100.f, 100.f);
+	gs_blend_state_push();
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+
+	// seules les montées sont ralenties : une transition montante de kLumaRange prend 1 / flashes max
+	// seconde, donc au plus flashes max cycles par seconde
+	const float rise = kLumaRange * s.max_flash_rate * (float)dt;
+	gs_texture_t *grid = gs_texrender_get_texture(g->grid_tr);
+	const bool first = !g->hold_valid;
+	gs_effect_set_texture(g->p_image, grid);
+	gs_effect_set_texture(g->p_prev, first ? grid : gs_texrender_get_texture(g->hold[g->hold_cur]));
+	gs_effect_set_texture(g->p_mask, g->mask_tex);
+	gs_effect_set_float(g->p_luma_step, first ? 1e6f : rise);
+	gs_effect_set_float(g->p_mask_amount, s.mode == Mode::Auto ? 1.f : 0.f);
+	gs_effect_set_float(g->p_global, s.mode == Mode::Always ? 1.f : 0.f);
+	while (gs_effect_loop(g->effect, "Hold"))
+		gs_draw_sprite(grid, 0, g->gw, g->gh);
+
+	gs_blend_state_pop();
+	gs_texrender_end(dst);
+	g->hold_cur = 1 - g->hold_cur;
+	g->hold_valid = true;
+}
+
 void mitigate(FlashGuard *g, gs_texture_t *in_tex, const Settings &s, double dt)
 {
 	gs_texrender_t *dst = g->hist[1 - g->cur];
@@ -209,6 +245,7 @@ void mitigate(FlashGuard *g, gs_texture_t *in_tex, const Settings &s, double dt)
 	gs_effect_set_texture(g->p_image, in_tex);
 	gs_effect_set_texture(g->p_prev, first ? in_tex : gs_texrender_get_texture(g->hist[g->cur]));
 	gs_effect_set_texture(g->p_mask, g->mask_tex);
+	gs_effect_set_texture(g->p_hold, gs_texrender_get_texture(g->hold[g->hold_cur]));
 	gs_effect_set_float(g->p_luma_step, first ? 1e6f : kLumaRange * per_second);
 	gs_effect_set_float(g->p_red_step, first ? 1e6f : kRedRange * per_second);
 	gs_effect_set_float(g->p_mask_amount, s.mode == Mode::Auto ? 1.f : 0.f);
@@ -249,6 +286,7 @@ void send_settings(FlashGuard *g, const Settings &s)
 	g->osc.send_float(s.osc_prefix + "/trigger", s.params.trigger_rate / 2.f);
 	g->osc.send_float(s.osc_prefix + "/hold", s.params.hold_s);
 	g->osc.send_int(s.osc_prefix + "/debug", s.debug ? 1 : 0);
+	g->osc.send_int(s.osc_prefix + "/small_spots", s.params.min_area <= 0.f ? 1 : 0);
 }
 
 // Applique une commande venue de l'OSC ou de la page de contrôle. Appelée depuis leurs threads : ne touche
@@ -273,6 +311,8 @@ bool apply_command(FlashGuard *g, const std::string &key, const std::string *str
 		obs_data_set_double(d, "trigger", std::clamp(num, 1.0, 3.0));
 	} else if (key == "hold") {
 		obs_data_set_double(d, "hold", std::clamp(num, 0.5, 5.0));
+	} else if (key == "small_spots") {
+		obs_data_set_bool(d, "small_spots", num != 0.0);
 	} else if (key == "debug") {
 		obs_data_set_bool(d, "debug", num != 0.0);
 	} else {
@@ -338,6 +378,7 @@ std::string filter_json(FlashGuard *g)
 	       ",\"source\":" + json::quote(pname ? pname : "") + ",\"mode\":" + std::to_string((int)s.mode) +
 	       ",\"max_rate\":" + json::number(s.max_flash_rate) +
 	       ",\"trigger\":" + json::number(s.params.trigger_rate / 2.f) + ",\"hold\":" + json::number(s.params.hold_s) +
+	       ",\"small_spots\":" + (s.params.min_area <= 0.f ? "true" : "false") +
 	       ",\"debug\":" + (s.debug ? "true" : "false") + ",\"rate\":" + json::number(r.max_flash_rate) +
 	       ",\"danger\":" + json::number(r.danger_area) + ",\"area\":" + json::number(r.active_area) +
 	       ",\"active\":" + std::to_string(active) + "}";
@@ -428,6 +469,8 @@ void fg_update(void *data, obs_data_t *settings)
 	s.max_flash_rate = (float)obs_data_get_double(settings, "max_rate");
 	s.params.trigger_rate = 2.f * (float)obs_data_get_double(settings, "trigger");
 	s.params.hold_s = (float)obs_data_get_double(settings, "hold");
+	// par défaut, critère de surface de la WCAG ; « small_spots » atténue aussi les petites zones
+	s.params.min_area = obs_data_get_bool(settings, "small_spots") ? 0.f : 0.25f;
 	s.debug = obs_data_get_bool(settings, "debug");
 	s.osc = obs_data_get_bool(settings, "osc");
 	s.osc_prefix = obs_data_get_string(settings, "osc_address");
@@ -488,6 +531,7 @@ void fg_defaults(obs_data_t *settings)
 	obs_data_set_default_double(settings, "max_rate", 2.0);
 	obs_data_set_default_double(settings, "trigger", 2.0);
 	obs_data_set_default_double(settings, "hold", 1.5);
+	obs_data_set_default_bool(settings, "small_spots", false);
 	obs_data_set_default_bool(settings, "debug", false);
 	obs_data_set_default_bool(settings, "osc", false);
 	obs_data_set_default_string(settings, "osc_host", "127.0.0.1");
@@ -531,6 +575,7 @@ obs_properties_t *fg_properties(void *data)
 	obs_properties_add_float_slider(props, "max_rate", obs_module_text("MaxRate"), 0.5, 3.0, 0.5);
 	obs_properties_add_float_slider(props, "trigger", obs_module_text("Trigger"), 1.0, 3.0, 0.5);
 	obs_properties_add_float_slider(props, "hold", obs_module_text("Hold"), 0.5, 5.0, 0.5);
+	obs_properties_add_bool(props, "small_spots", obs_module_text("SmallSpots"));
 	obs_properties_add_bool(props, "debug", obs_module_text("Debug"));
 
 	std::string osc_error, rx_error;
@@ -586,11 +631,14 @@ void *fg_create(obs_data_t *settings, obs_source_t *source)
 		g->p_mask_amount = gs_effect_get_param_by_name(g->effect, "mask_amount");
 		g->p_global = gs_effect_get_param_by_name(g->effect, "global_amount");
 		g->p_debug = gs_effect_get_param_by_name(g->effect, "debug_overlay");
+		g->p_hold = gs_effect_get_param_by_name(g->effect, "hold_image");
 	}
 	g->input_tr = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	g->grid_tr = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	g->hist[0] = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
 	g->hist[1] = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
+	g->hold[0] = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
+	g->hold[1] = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
 	obs_leave_graphics();
 	bfree(path);
 
@@ -611,6 +659,8 @@ void fg_destroy(void *data)
 	gs_texrender_destroy(g->grid_tr);
 	gs_texrender_destroy(g->hist[0]);
 	gs_texrender_destroy(g->hist[1]);
+	gs_texrender_destroy(g->hold[0]);
+	gs_texrender_destroy(g->hold[1]);
 	gs_effect_destroy(g->effect);
 	obs_leave_graphics();
 	g->osc.close();
@@ -656,6 +706,7 @@ void fg_render(void *data, gs_effect_t *)
 			gs_texture_t *in_tex = gs_texrender_get_texture(g->input_tr);
 			read_grid(g, s);
 			analyze(g, in_tex, t);
+			hold_means(g, s, dt);
 			mitigate(g, in_tex, s, dt);
 		}
 		gs_enable_framebuffer_srgb(prev_srgb);

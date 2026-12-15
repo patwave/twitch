@@ -5,6 +5,7 @@ uniform float4x4 ViewProj;
 uniform texture2d image;      // Analyze, Mitigate : image source ; Output : historique
 uniform texture2d prev_image; // Mitigate : image affichée à la trame précédente (linéaire)
 uniform texture2d mask_image; // niveau d'atténuation par cellule (R8)
+uniform texture2d hold_image; // Mitigate : luminance moyenne tenue (r) et gain (g) par cellule
 uniform float2 cell_size;     // Analyze : taille d'une cellule en coordonnées de texture
 uniform float luma_step;      // Mitigate : variation de luminance permise pour cette trame
 uniform float red_step;       // Mitigate : variation de (R − G − B) permise pour cette trame
@@ -86,20 +87,33 @@ float4 PSAnalyze(VertData v_in) : TARGET
 	return float4(lum / 64.0, red / 64.0, 0.0, 1.0);
 }
 
-// Rapproche l'image affichée de l'image source, sans dépasser la variation permise là où le masque est actif.
+// Hold (sur la grille) : la luminance moyenne de chaque cellule ne peut monter que d'un pas par trame là où
+// le masque est actif ; elle descend librement. Un flash demande une montée : la sortie ne peut donc pas
+// clignoter plus vite que permis, et le détail (le mouvement) n'est pas touché. image : grille de la trame
+// (luminance en r) ; prev_image : grille tenue de la trame précédente.
+float4 PSHold(VertData v_in) : TARGET
+{
+	float lin = image.Sample(point_sampler, v_in.uv).r;
+	float held = prev_image.Sample(point_sampler, v_in.uv).r;
+	float m = max(mask_image.Sample(point_sampler, v_in.uv).r * mask_amount, global_amount);
+	float h = m > 0.0 ? min(lin, held + luma_step) : lin;
+	float g = lin > 1e-5 ? h / lin : 1.0;
+	return float4(h, g, 0.0, 1.0);
+}
+
+// Applique le gain de la cellule (≤ 1, lissé entre cellules) ; le rouge saturé garde un pas par pixel.
 float4 PSMitigate(VertData v_in) : TARGET
 {
 	float4 src = image.Sample(point_sampler, v_in.uv);
 	float3 cur = to_linear(src.rgb);
 	float3 prv = prev_image.Sample(point_sampler, v_in.uv).rgb;
 	float m = max(mask_image.Sample(linear_sampler, v_in.uv).r * mask_amount, global_amount);
+	float g = hold_image.Sample(linear_sampler, v_in.uv).g;
 
-	float3 d = cur - prv;
-	float dy = abs(luminance(d));
-	float dr = abs(max(0.0, cur.r - cur.g - cur.b) - max(0.0, prv.r - prv.g - prv.b));
-	float s = min(1.0, min(luma_step / max(dy, 1e-6), red_step / max(dr, 1e-6)));
-	float k = lerp(1.0, s, m);
-	return float4(prv + d * k, src.a);
+	float3 o = cur * lerp(1.0, g, m);
+	float dr = abs(max(0.0, o.r - o.g - o.b) - max(0.0, prv.r - prv.g - prv.b));
+	float sr = min(1.0, red_step / max(dr, 1e-6));
+	return float4(prv + (o - prv) * lerp(1.0, sr, m), src.a);
 }
 
 float4 PSOutput(VertData v_in) : TARGET
@@ -117,6 +131,15 @@ technique Analyze
 	{
 		vertex_shader = VSDefault(v_in);
 		pixel_shader  = PSAnalyze(v_in);
+	}
+}
+
+technique Hold
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSHold(v_in);
 	}
 }
 

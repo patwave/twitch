@@ -24,9 +24,9 @@ Il faut OBS Studio 31 ou plus récent, sur macOS (12 ou plus récent, Intel ou A
 ## 1. Installer
 
 - **Windows :** un seul installeur pour les deux filtres, `gentle-stream-…-windows-x64-setup.exe`, sur
-  la page de la release [Gentle Stream 0.1.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.1.0).
-- **macOS :** un `…-macos-universal.pkg` par filtre, sur les pages des releases
-  [Flash Guard 0.2.0](https://github.com/patwave/twitch/releases/tag/flash-guard-plugin/0.2.0) et [Sound Guard 0.1.0](https://github.com/patwave/twitch/releases/tag/sound-guard-plugin/0.1.0).
+  la page de la release [Gentle Stream 0.2.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.2.0).
+- **macOS :** un `…-macos-universal.pkg` par filtre, sur la même page
+  [Gentle Stream 0.2.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.2.0).
 
 Les versions suivantes, quand il y en aura, sont sur la [page des releases](https://github.com/patwave/twitch/releases).
 **Fermez OBS avant d'installer.**
@@ -85,12 +85,18 @@ qui contient vos autres scènes comme sources, avec Flash Guard dessus.
 
 | Mode | Ce qu'il fait |
 |---|---|
-| **Automatique** (par défaut) | Ralentit seulement les zones qui clignotent, et seulement pendant qu'elles clignotent. |
-| **Toujours** | Ralentit les changements de toute l'image, en permanence. Le plus sûr, mais les mouvements rapides paraissent plus fluides. |
+| **Automatique** (par défaut) | Ralentit seulement les zones qui clignotent, et seulement pendant qu'elles clignotent. Le mouvement reste net : seule la luminosité de la zone est ralentie. |
+| **Toujours** | Ralentit les changements de luminosité de toute l'image, en permanence. Le plus sûr, mais les scènes claires et les changements de plan apparaissent plus lentement. |
 | **Analyse seule** | Mesure sans rien changer. Utile pour vérifier vos contenus. |
 
 Pour voir ce que fait Flash Guard, cochez **Teinter les zones filtrées** : les zones ralenties prennent une
 teinte bleue. **Cette teinte est visible par vos spectateurs** : décochez-la avant de passer en direct.
+
+Par défaut, Flash Guard suit la règle de taille de la WCAG : une zone qui clignote ne compte que si elle
+couvre au moins un quart d'un champ visuel de 10°, soit environ 3 % de l'écran. Les petites zones,
+comme le grain ou le scintillement d'un vieux film en noir et blanc, sont laissées telles quelles. Cochez
+**Atténuer aussi les petites zones qui clignotent** pour les ralentir aussi : plus strict, mais les vieux
+films et les images chargées sont plus souvent brouillés.
 
 ## 3. Audio : Sound Guard
 
@@ -251,6 +257,7 @@ d'adresse dans ses réglages ; avec plusieurs filtres du même type, donnez à c
 | `/obs/flash/trigger` | entrée et sortie | seuil de détection, 1 à 3 |
 | `/obs/flash/hold` | entrée et sortie | secondes, 0,5 à 5 |
 | `/obs/flash/debug` | entrée et sortie | `0` ou `1` : teinte des zones filtrées |
+| `/obs/flash/small_spots` | entrée et sortie | `0` ou `1` : atténuer aussi les petites zones |
 | `/obs/flash/query` | entrée | sans argument : renvoie réglages et état |
 | `/obs/flash/rate` | sortie | flashes par seconde, zone la plus touchée |
 | `/obs/flash/danger` | sortie | part de l'image (0–1) au-delà de 3 flashes par seconde |

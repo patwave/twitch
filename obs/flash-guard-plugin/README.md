@@ -21,7 +21,7 @@ personnalisés). Elle liste tous les filtres Flash Guard : mode, réglages, jaug
   WebSocket dont l'`Origin` n'est pas la page elle-même. Sans ça, n'importe quel site ouvert dans le
   navigateur du streamer pourrait couper la protection.
 - Protocole (WebSocket `/ws`) : le plugin diffuse toutes les 100 ms
-  `{"type":"state","filters":[{id, name, source, mode, max_rate, trigger, hold, debug, rate, danger, area, active}]}` ;
+  `{"type":"state","filters":[{id, name, source, mode, max_rate, trigger, hold, small_spots, debug, rate, danger, area, active}]}` ;
   la page envoie `{"type":"set","id":"<uuid du filtre>","key":"mode","value":1}`. Mêmes clés et mêmes bornes
   que l'OSC.
 
@@ -32,9 +32,20 @@ personnalisés). Elle liste tous les filtres Flash Guard : mode, réglages, jaug
 2. Il compte les **transitions**, au sens de WCAG : une variation de luminance d'au moins 0,1 dans un sens
    puis dans l'autre, avec l'état sombre sous 0,8, ou une variation de rouge saturé d'au moins 20/320.
    Un flash, c'est deux transitions. Le seuil de danger est à plus de 3 flashes par seconde.
-3. Là où le rythme dépasse le seuil de détection, il **limite la vitesse de variation** de chaque pixel :
-   une transition de 0,1 prend au moins 1 / (2 × flashes max) seconde. Le rythme de sortie est donc
-   borné, quelle que soit la cadence d'entrée. Le reste de l'image n'est pas touché.
+   Comme dans WCAG, seules comptent les zones assez grandes : les cellules qui clignotent doivent couvrir
+   ensemble au moins 25 % d'un champ visuel de 10° (un tiers de l'image dans chaque sens, comme
+   341 × 256 sur un écran 1024 × 768), soit environ 3 % de l'image. Sans ce critère, le grain et le
+   scintillement des vieux films en noir et blanc déclenchaient le filtre presque en continu.
+   Comme dans WCAG, seules comptent les zones assez grandes : les cellules qui clignotent doivent couvrir
+   ensemble au moins 25 % d'un champ visuel de 10° (un tiers de l'image dans chaque sens, comme
+   341 × 256 sur un écran 1024 × 768), soit environ 3 % de l'image. Sans ce critère, le grain et le
+   scintillement des vieux films en noir et blanc déclenchaient le filtre presque en continu.
+3. Là où le rythme dépasse le seuil de détection, il **limite la vitesse à laquelle la luminosité moyenne
+   de chaque cellule peut monter** : une montée de 0,1 prend au moins 1 / flashes max seconde. Elle peut
+   redescendre librement, mais un flash demande une montée : le rythme de sortie est donc borné, quelle que
+   soit la cadence d'entrée. La correction est un gain (≤ 1), lissé entre les cellules : le détail et le
+   mouvement restent nets, seule la luminosité de la zone est freinée. Le rouge saturé garde une limite par
+   pixel. Le reste de l'image n'est pas touché.
 4. L'atténuation reste en place un moment après le dernier flash (maintien), puis s'efface.
 
 ## Réglages
@@ -45,6 +56,7 @@ personnalisés). Elle liste tous les filtres Flash Guard : mode, réglages, jaug
 | Flashes par seconde au plus | 2 | Rythme maximal en sortie dans les zones filtrées |
 | Seuil de détection | 2 flashes/s | Rythme qui déclenche le filtrage (sous le seuil de danger, par prudence) |
 | Maintien | 1,5 s | Durée de filtrage après le dernier flash |
+| Atténuer aussi les petites zones | non | Ignore le critère de surface : toute cellule qui clignote est ralentie (plus strict que WCAG) |
 | Teinter les zones filtrées | non | Diagnostic : teinte bleue, **visible dans le stream** |
 | OSC | non | Publie l'état (voir plus bas) |
 
@@ -67,7 +79,7 @@ s'enclenche ou s'arrête :
 
 Après chaque changement de réglage, d'où qu'il vienne (OBS ou OSC), et en réponse à `query`, le filtre
 renvoie aussi ses réglages sur les mêmes adresses que l'entrée (`mode`, `max_rate`, `trigger`, `hold`,
-`debug`). Un client affiche ainsi toujours l'état réel.
+`small_spots`, `debug`). Un client affiche ainsi toujours l'état réel.
 
 ### Entrée (commandes)
 
@@ -81,6 +93,7 @@ d'autres ordinateurs » est coché. Les changements sont enregistrés comme s'il
 | `/obs/flash/trigger` | f, 1 à 3 | seuil de détection |
 | `/obs/flash/hold` | f, 0,5 à 5 | maintien en secondes |
 | `/obs/flash/debug` | i ou f (0 ou non nul) | teinte de diagnostic |
+| `/obs/flash/small_spots` | i ou f (0 ou non nul) | atténuer aussi les petites zones |
 | `/obs/flash/query` | aucun | renvoie réglages et état |
 
 Les valeurs hors bornes sont ramenées dans les bornes ; les adresses inconnues sont ignorées. Les bundles

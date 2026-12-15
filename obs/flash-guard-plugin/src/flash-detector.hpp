@@ -5,6 +5,7 @@
 //   l'état le plus sombre restant sous 0,8 ; un flash est une paire de transitions opposées ;
 // - flash rouge : variation de (R − G − B) ≥ 20/320 sur des pixels de rouge saturé (R/(R+G+B) ≥ 0,8) ;
 // - danger au-delà de 3 flashes par seconde (donc plus de 6 transitions sur une seconde).
+// - seules comptent les zones qui couvrent au moins 25 % d'un champ visuel de 10° (critère de surface).
 // Pas de dépendance à OBS : ce fichier se teste seul.
 
 #pragma once
@@ -21,6 +22,7 @@ struct FlashParams {
 	float danger_rate = 7.f;            // transitions par seconde comptées comme dangereuses (> 3 flashes/s)
 	float hold_s = 1.5f;                // l'atténuation reste en place après le dernier flash
 	float release_s = 0.5f;             // puis s'efface sur cette durée
+	float min_area = 0.25f;             // part d'un champ visuel de 10° qui doit clignoter (WCAG) ; 0 : toute taille
 };
 
 struct FlashReport {
@@ -49,6 +51,8 @@ private:
 		float lo = 0, hi = 0, ext = 0;
 		bool step(float v, float threshold, float dark_limit);
 	};
+	void keep_large(const std::vector<uint8_t> &in, float share, std::vector<uint8_t> &out) const;
+
 	struct Cell {
 		Track luma, red;
 		std::deque<double> luma_times, red_times; // instants des transitions de la dernière seconde

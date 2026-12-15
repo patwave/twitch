@@ -8,6 +8,7 @@
 !/data
 !/src
 !/test
+!/tools
 !/companion
 !.clang-format
 !.gersemirc

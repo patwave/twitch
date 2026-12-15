@@ -23,9 +23,9 @@ You can install one filter, or both.
 ## 1. Install
 
 - **Windows:** one installer for both filters, `gentle-stream-…-windows-x64-setup.exe`, on the
-  [Gentle Stream 0.1.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.1.0) release page.
-- **macOS:** one `…-macos-universal.pkg` per filter, on the
-  [Flash Guard 0.2.0](https://github.com/patwave/twitch/releases/tag/flash-guard-plugin/0.2.0) and [Sound Guard 0.1.0](https://github.com/patwave/twitch/releases/tag/sound-guard-plugin/0.1.0) release pages.
+  [Gentle Stream 0.2.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.2.0) release page.
+- **macOS:** one `…-macos-universal.pkg` per filter, on the same
+  [Gentle Stream 0.2.0](https://github.com/patwave/twitch/releases/tag/gentle-stream/0.2.0) release page.
 
 Newer versions, when there are some, are listed on the [releases page](https://github.com/patwave/twitch/releases).
 **Close OBS before installing.**
@@ -78,12 +78,17 @@ your other scenes as sources, with Flash Guard on it.
 
 | Mode | What it does |
 |---|---|
-| **Automatic** (default) | Slows down only the areas that are flashing, and only while they flash. |
-| **Always** | Slows down changes in the whole image, all the time. Safest, but fast motion looks smoother. |
+| **Automatic** (default) | Slows down only the areas that are flashing, and only while they flash. Movement stays sharp: only the brightness of the area is slowed down. |
+| **Always** | Slows down brightness changes in the whole image, all the time. Safest, but bright scenes and cuts fade in more slowly. |
 | **Off** | Measures only, changes nothing. Useful to check your content. |
 
 To see what Flash Guard is doing, tick **Tint filtered areas**: slowed-down areas get a blue tint.
 **This tint is visible to your viewers**, so turn it off before going live.
+
+By default, Flash Guard follows the WCAG size rule: a flashing spot counts only if it covers at least a
+quarter of a 10° field of view, about 3 % of the screen. Small spots, such as film grain or the
+flicker of an old black-and-white film, are left alone. Tick **Also slow down small flashing spots** to
+slow them down too: stricter, but old films and busy footage get smeared more often.
 
 ## 3. Audio: Sound Guard
 
@@ -231,6 +236,7 @@ settings; with several filters of the same kind, give each its own prefix (for e
 | `/obs/flash/trigger` | in and out | detection threshold, 1 to 3 |
 | `/obs/flash/hold` | in and out | seconds, 0.5 to 5 |
 | `/obs/flash/debug` | in and out | `0` or `1`: tint filtered areas |
+| `/obs/flash/small_spots` | in and out | `0` or `1`: also slow down small flashing spots |
 | `/obs/flash/query` | in | no argument: sends settings and state back |
 | `/obs/flash/rate` | out | flashes per second, most affected area |
 | `/obs/flash/danger` | out | share of the image (0–1) above 3 flashes per second |

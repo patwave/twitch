@@ -150,6 +150,7 @@
         <input type="range" data-key="trigger" min="1" max="3" step="0.5"></div>
       <div class="row"><label>Keep slowing after the last flash (seconds)</label><output data-out="hold"></output>
         <input type="range" data-key="hold" min="0.5" max="5" step="0.5"></div>
+      <label class="switch" style="margin-top:10px" title="By default, only flashing that covers enough of the view counts, as in WCAG"><input type="checkbox" data-key="small_spots"> Also slow down small flashing spots</label>
       <label class="switch" style="margin-top:10px"><input type="checkbox" data-key="debug"> Tint slowed areas (visible on stream)</label>
     </details>
   </div>
@@ -264,6 +265,8 @@ function makeView(plugin, f) {
     wireSliders(v, el);
     const cb = el.querySelector('input[data-key="debug"]');
     cb.addEventListener("change", () => send(plugin, v.id, "debug", cb.checked ? 1 : 0));
+    const ss = el.querySelector('input[data-key="small_spots"]');
+    ss.addEventListener("change", () => send(plugin, v.id, "small_spots", ss.checked ? 1 : 0));
   }
   return v;
 }
@@ -328,6 +331,8 @@ function update(v, f, link) {
     setSliders(el, f);
     const cb = el.querySelector('input[data-key="debug"]');
     if (document.activeElement !== cb) cb.checked = !!f.debug;
+    const ss = el.querySelector('input[data-key="small_spots"]');
+    if (document.activeElement !== ss) ss.checked = !!f.small_spots;
     reduction = f.rate;
     status = flashStatus(v, f, now);
     unit = " flashes/s";
