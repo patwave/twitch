@@ -59,6 +59,35 @@ fenêtre qui contient `u − Lt`, donc les deux extrémités, et toute l'interpo
 - Sinus à 4 kHz aussi fort qu'une nappe : creux de 5,7 dB à 3,5 kHz. Le critère de saillance seul n'y
   suffisait pas (un sinus ne domine pas le reste du spectre) : d'où le critère de niveau.
 - Passage à +16 LU : gain −5,35 dB (attendu −5,33).
+- `protect_while_learning` (2026-12-16, extension : passages forts ou aigus au cran Strong ou Drastic ; absent d'OBS et des fichiers) :
+  début fort à −5,6 LUFS sans rien d'appris, en protect : gain −6,3 dB à 5 s (attendu −6,3), 0 sans l'option ;
+  relâché à 29 s, une fois la référence fiable.
+- `reference_climb_lu_per_min` (2026-12-16, extension : passages forts au cran Drastic, 3 LU/min ; absent d'OBS et des fichiers) : flux
+  constant à −5,6 LUFS, référence à −15,0 LUFS au bout de 70 s (attendu −15,0), gain −2,5 dB.
+- `rise_drop_db` (2026-12-16, extension : type « reprises », 15 dB ; absent d'OBS et des fichiers). Captures Twitch (voix) : la
+  voix reprend à +35 à +41 dB après 0,6 à 4 s de silence, et le niveau tenu (rise_hold_s) la laissait passer
+  intacte (Migraine : −16,5 → −16,7 dB). Avec 15 dB : −16,5 → −32,6 (light), −38,8 (hyperacusis), −44,6 (migraine),
+  −50,0 (migraine-attack) ; saut de +25 dB depuis −41 : réduit de 8 à 12 dB au lieu de 0,3.
+  `rise_drop_depth_db` borne cet oubli sous le dernier sommet (crans 6, 12, 18 dB ; 0 = sans limite, cran Drastic).
+  Même capture, à 53,62 s (entrée −16,5 dB), sauts au cran Strong : −24,4 dB (6), −30,3 (12), −36,3 (18) ;
+  Drastic partout : −50,0, identique au mode retenu à l'écoute.
+- Sons purs (`tone_*`, 2026-12-16, extension seulement ; absent d'OBS et des fichiers). Banc : sinus de 533 Hz
+  creusé de 9 dB, son de 12 harmoniques égales intact. Captures : flûte de 53 s (533 Hz, domination 9 à 20 dB)
+  creusée jusqu'à −11,8 dB au cran Strong ; aucun déclenchement sur les trois autres captures, à aucun cran.
+  Il a fallu une hystérésis (la note continue tant qu'elle reste à moins de 4 dB sous le seuil de 10 dB) et
+  250 ms de mesures manquées tolérées : sans ça, la flûte n'était creusée qu'à la fin de sa tenue (2,9 s).
+- Coups répétés (`hits_*`, 2026-12-16, extension seulement). Signal d'essai (fond, puis 10 coups à +25 dB toutes les
+  0,7 s) : sauts seuls en Drastic, réduction de 22 à 2 dB au fil des coups (habituation) ; avec le type, vers 19 dB
+  (Medium), 22 puis jusqu'à 27 dB (Drastic, sensibilisation de 2 dB par coup). Armer sur la réduction seule échouait
+  (le 2e coup, déjà adouci, désarmait) ; armer dès 1 dB faisait agir la parole 13 à 24 % du temps. Critère retenu :
+  saut de 10 dB au-dessus d'un fond (suit les baisses, monte à 3 dB/s) et réduction d'au moins 3 dB. Captures, sauts
+  Strong + coups Medium : 2,5 à 9 % du temps ; Drastic : 16 à 46 % (fort sur la parole).
+- Zone sensible (`ear_*`, 2026-12-16, extension seulement). Passe-bande 2-5 kHz (centre 3,16 kHz, Q ≈ 1) contre
+  l'énergie totale, sur 50 ms. Une moyenne en dB de la part habituelle était tirée vers le bas par les passages calmes
+  (la part la dépassait de 5 dB la moitié du temps) : médiane glissante, sur le son à moins de 10 LU sous la référence.
+  Un taux de compresseur plafonnait le creux vers 1-3 dB (une part ne dépasse pas 0 dB) : pente de 1 à 3 dB par dB.
+  Captures, temps avec un creux > 1 dB : Medium 2,5 à 19 %, Strong 15 à 52 %, Drastic 32 à 69 %. Banc : sinus de
+  3,2 kHz sur bruit rose creusé de 5,9 dB (Strong) ; le même bruit 6 dB plus fort, intact.
 - Fichier de réglages : aller-retour identique pour les deux préréglages (30 champs) ; 6 cas d'erreur reconnus.
 - Démo, outil d'analyse : « unprovoked » à 0 dans les deux préréglages. La remontée lente après un passage
   est comptée à part.

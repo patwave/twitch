@@ -28,7 +28,11 @@ cmake -S tools -B build_tools -DCMAKE_BUILD_TYPE=Release && cmake --build build_
 build_tools/sound-guard-test                                    # banc d'essai du cœur
 build_tools/sound-guard-analyze synth demo.wav                  # WAV de démonstration, 46 s
 build_tools/sound-guard-analyze demo.wav out --preset gentle    # ou --preset protect
+build_tools/sound-guard-analyze capture.wav out --treatments jumps:3,restarts:2,loud:1 --reference -23.4   # réglages de l'extension
 ```
+
+`--treatments` rejoue les types de traitement de l'extension, avec leurs crans de 0 à 3 (`src/sound-guard-treatments.cpp`) ; `--reference` part d'un niveau
+habituel déjà appris, jugé fiable d'emblée : celui du `.json` d'une capture de l'extension.
 
 Options : `--lookahead-ms`, `--event-threshold-db`, `--clip-pre-s`, `--clip-post-s`, `--max-clips`,
 `--no-clips`. Sans argument, l'outil affiche son aide.

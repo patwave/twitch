@@ -3,6 +3,7 @@
 // et des extraits avant / après pour l'écoute A/B. Tout ce qu'il affiche est en anglais.
 
 #include "settings-io.hpp"
+#include "sound-guard-treatments.hpp"
 #include "sound-guard-core.hpp"
 #include "signals.hpp"
 #include "wav-io.hpp"
@@ -35,7 +36,11 @@ void usage()
 		     "\n"
 		     "options:\n"
 		     "  --preset <name>           gentle, balanced or protect (default: gentle)\n"
+		     "  --treatments <list>       extension treatments, e.g. jumps:2,hits:2,loud:1,highs:2,ear:1\n"
+		     "                            (level 0 light to 3 drastic; replaces --preset)\n"
 		     "  --settings <file.json>    settings file (its own preset replaces --preset)\n"
+		     "  --reference <LUFS>        usual level already learned (the extension's capture .json):\n"
+		     "                            replays the live state, without the learning phase\n"
 		     "  --lookahead-ms <ms>       added latency, overrides the settings (default: 20)\n"
 		     "  --event-threshold-db <dB> reduction that marks a passage (default: 1)\n"
 		     "  --clip-pre-s <s>          clip context before a passage (default: 2)\n"
@@ -55,6 +60,9 @@ struct Bucket { // 100 ms de chronologie
 	double time = 0, momentary = -200, reference = 0, gain = 0, rise = 0, ceiling = 0;
 	std::array<double, kHighBands> band{};
 	std::array<double, kHighBands> excess{-200, -200, -200, -200, -200, -200}; // marge des aigus (> 0 : creusé)
+	double tone_hz = 0, tone_cut = 0, tone_dominance = -200; // sons purs
+	double hits_extra = 0, ear_share = -200, ear_usual = 0, ear_cut = 0, ear_share_sum = 0;
+	int ear_share_n = 0; // coups répétés, zone sensible
 	bool used = false;
 };
 
@@ -179,6 +187,8 @@ int main(int argc, char **argv)
 	Preset preset = Preset::gentle;
 	double lookahead = -1, thr = 1.0, pre = 2.0, post = 3.0;
 	std::string settings_path;
+	std::string treatments_text;
+	double reference = 1; // > 0 : non donné
 	int max_clips = 50;
 	for (int i = 3; i < argc; ++i) {
 		const std::string a = argv[i];
@@ -195,7 +205,11 @@ int main(int argc, char **argv)
 				std::fprintf(stderr, "error: unknown preset '%s' (gentle, balanced or protect)\n", p.c_str());
 				return 2;
 			}
-		} else if (a == "--settings")
+		} else if (a == "--treatments")
+			treatments_text = next();
+		else if (a == "--reference")
+			reference = std::atof(next());
+		else if (a == "--settings")
 			settings_path = next();
 		else if (a == "--lookahead-ms")
 			lookahead = std::atof(next());
@@ -219,6 +233,14 @@ int main(int argc, char **argv)
 	// Réglages d'abord : une erreur ne laisse rien derrière elle.
 	std::string err;
 	Settings settings = Settings::from_preset(preset);
+	if (!treatments_text.empty()) {
+		Treatments t;
+		if (!treatments_from_text(treatments_text, t, err)) {
+			std::fprintf(stderr, "error: --treatments: %s\n", err.c_str());
+			return 2;
+		}
+		settings = treatment_settings(t);
+	}
 	if (!settings_path.empty()) {
 		std::ifstream f(settings_path);
 		std::stringstream ss;
@@ -227,6 +249,11 @@ int main(int argc, char **argv)
 			std::fprintf(stderr, "error: %s: %s\n", settings_path.c_str(), f ? err.c_str() : "cannot read");
 			return 1;
 		}
+	}
+	if (reference <= 0) {
+		// niveau habituel déjà appris : jugé fiable dès le début, comme dans l'extension au moment de la capture
+		settings.initial_reference_lufs = reference;
+		settings.reference_warmup_s = 0;
 	}
 	if (lookahead >= 0) {
 		if (lookahead < 2 || lookahead > 100) {
@@ -260,7 +287,7 @@ int main(int argc, char **argv)
 	Event open_ev;
 	bool is_open = false;
 	const double merge_gap = 0.5;
-	double t_reduced = 0, t_rise = 0, t_ceiling = 0, t_highs = 0, t_total = 0;
+	double t_reduced = 0, t_rise = 0, t_ceiling = 0, t_highs = 0, t_tones = 0, t_ear = 0, t_total = 0;
 	// Passages calmes touchés : pendant la remontée lente qui suit un passage (voulue), ou sans cause (à éviter).
 	double t_calm_release = 0, t_calm_unprovoked = 0, last_trigger = -1e9;
 	const double release_window = 10.0;
@@ -273,7 +300,7 @@ int main(int argc, char **argv)
 		double band_red = 0;
 		for (double c : h.band_cut_db)
 			band_red = std::max(band_red, -c);
-		const double red = std::max(-h.gain_db, band_red);
+		const double red = std::max({-h.gain_db, band_red, -h.tone_cut_db, -h.ear_cut_db});
 		const bool active = red > thr;
 		t_total += hop_s;
 		if (active)
@@ -284,6 +311,10 @@ int main(int argc, char **argv)
 			t_ceiling += hop_s;
 		if (band_red > thr)
 			t_highs += hop_s;
+		if (-h.tone_cut_db > thr)
+			t_tones += hop_s;
+		if (-h.ear_cut_db > thr)
+			t_ear += hop_s;
 		bool triggered = h.rise_db < 0 || h.momentary_lufs > h.reference_lufs + settings.ceiling_lu;
 		for (double e : h.band_excess_db)
 			triggered = triggered || e > 0;
@@ -342,6 +373,18 @@ int main(int argc, char **argv)
 		b.gain = std::min(b.gain, h.gain_db);
 		b.rise = std::min(b.rise, h.rise_db);
 		b.ceiling = std::min(b.ceiling, h.ceiling_db);
+		b.tone_cut = std::min(b.tone_cut, h.tone_cut_db);
+		b.tone_dominance = std::max(b.tone_dominance, h.tone_dominance_db);
+		if (h.tone_hz > 0)
+			b.tone_hz = h.tone_hz;
+		b.hits_extra = std::min(b.hits_extra, h.hits_extra_db);
+		if (h.ear_share_db > -100) { // moyenne sur la tranche : le maximum biaisait la part vers le haut
+			b.ear_share_sum += h.ear_share_db;
+			++b.ear_share_n;
+			b.ear_share = b.ear_share_sum / b.ear_share_n;
+		}
+		b.ear_usual = h.ear_usual_db;
+		b.ear_cut = std::min(b.ear_cut, h.ear_cut_db);
 		for (int k = 0; k < kHighBands; ++k) {
 			b.band[size_t(k)] = std::min(b.band[size_t(k)], h.band_cut_db[size_t(k)]);
 			b.excess[size_t(k)] = std::max(b.excess[size_t(k)], h.band_excess_db[size_t(k)]);
@@ -408,7 +451,7 @@ int main(int argc, char **argv)
 			std::fprintf(f, ",highs_%s_db", n);
 		for (const char *n : kBandNames)
 			std::fprintf(f, ",excess_%s_db", n);
-		std::fprintf(f, "\n");
+		std::fprintf(f, ",tone_hz,tone_dominance_db,tone_cut_db,hits_extra_db,ear_share_db,ear_usual_db,ear_cut_db\n");
 		for (const Bucket &b : timeline) {
 			if (!b.used)
 				continue;
@@ -418,7 +461,8 @@ int main(int argc, char **argv)
 				std::fprintf(f, ",%.2f", c);
 			for (double e : b.excess)
 				std::fprintf(f, ",%.1f", e);
-			std::fprintf(f, "\n");
+			std::fprintf(f, ",%.0f,%.1f,%.2f,%.2f,%.1f,%.1f,%.2f\n", b.tone_hz, b.tone_dominance, b.tone_cut,
+				     b.hits_extra, b.ear_share, b.ear_usual, b.ear_cut);
 		}
 		std::fclose(f);
 	}
@@ -468,22 +512,29 @@ int main(int argc, char **argv)
 			     "Sound Guard analysis\n"
 			     "input:     %s\n"
 			     "format:    %d ch, %.0f Hz, %s\n"
-			     "settings:  %s (base preset %s), lookahead %.0f ms, event threshold %.1f dB\n"
+			     "settings:  %s (base %s), lookahead %.0f ms, event threshold %.1f dB\n"
+			     "           reference %s\n"
 			     "           every value used is in settings.json\n\n",
 			     in_path.c_str(), reader.channels(), reader.sample_rate(), clock(t_total).c_str(),
-			     settings_path.empty() ? "preset" : settings_path.c_str(), preset_name(preset),
-			     settings.lookahead_ms, thr);
+			     settings_path.empty() ? (treatments_text.empty() ? "preset" : "treatments") : settings_path.c_str(),
+			     treatments_text.empty() ? preset_name(preset) : treatments_text.c_str(),
+			     settings.lookahead_ms, thr,
+			     reference <= 0 ? ("given, " + std::to_string(int(reference)) + " LUFS, trusted from the start").c_str()
+					    : "learned from the file");
 		std::fprintf(f,
 			     "time with any reduction > %.1f dB: %s (%.1f %%)\n"
 			     "  rise limiter:     %s (%.1f %%)\n"
 			     "  relative ceiling: %s (%.1f %%)\n"
 			     "  harsh highs:      %s (%.1f %%)\n"
+			     "  pure tones:       %s (%.1f %%)\n"
+			     "  ear range 2-5k:   %s (%.1f %%)\n"
 			     "strongest reduction: %.1f dB\n"
 			     "calm passages touched (below reference, > 0.5 dB):\n"
 			     "  release after a passage (< %.0f s): %s\n"
 			     "  unprovoked: %s (should stay at zero)\n\n",
 			     thr, clock(t_reduced).c_str(), pct(t_reduced), clock(t_rise).c_str(), pct(t_rise),
-			     clock(t_ceiling).c_str(), pct(t_ceiling), clock(t_highs).c_str(), pct(t_highs), max_total,
+			     clock(t_ceiling).c_str(), pct(t_ceiling), clock(t_highs).c_str(), pct(t_highs), clock(t_tones).c_str(), pct(t_tones),
+			     clock(t_ear).c_str(), pct(t_ear), max_total,
 			     release_window, clock(t_calm_release).c_str(), clock(t_calm_unprovoked).c_str());
 		std::fprintf(f, "%zu passages (merged when closer than %.1f s), %d clips written\n\n", events.size(),
 			     merge_gap, clips);
