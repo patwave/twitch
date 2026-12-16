@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-<!-- Panneau de l'extension : choix du mode et état de l'onglet, à recopier. Rien n'y clignote ni ne bouge. -->
+<!-- Panneau de l'extension : types de traitement à cocher, chacun avec son niveau en 4 crans ; préréglages qui ne font
+     que remplir les cases ; recalibrage du niveau habituel ; état de l'onglet à recopier. Les mêmes réglages pour tous
+     les onglets. Rien n'y clignote ni ne bouge. Valeurs des crans : obs/sound-guard-plugin/src/sound-guard-treatments.cpp. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -12,23 +14,80 @@
     <h1>Gentle Stream</h1>
   </header>
 
-  <fieldset id="modes" disabled>
-    <legend>Sound Guard</legend>
-    <label><input type="radio" name="mode" value="balanced"> Balanced
-      <small>Softens sudden jumps and loud passages.</small></label>
-    <label><input type="radio" name="mode" value="protect"> Protect
-      <small>Stronger: for sensitive hearing.</small></label>
-    <label><input type="radio" name="mode" value="gentle"> Gentle
-      <small>Only the most sudden jumps.</small></label>
-    <label><input type="radio" name="mode" value="off"> Off
-      <small>Sound passes untouched.</small></label>
+  <label class="switch"><input type="checkbox" id="on"> Sound Guard on
+    <small>Off: sound passes untouched. Applies to every tab.</small></label>
+
+  <section id="presets">
+    <h2>Presets</h2>
+    <p class="note">A preset only fills in the boxes and levels below: adjust them freely.</p>
+    <div class="buttons">
+      <button type="button" value="light">Light</button>
+      <button type="button" value="hyperacusis">Hyperacusis</button>
+      <button type="button" value="migraine">Migraine</button>
+      <button type="button" value="migraine-attack" title="The first five treatments at drastic: lets you follow a stream during a bad migraine">Migraine attack</button>
+      <button type="button" value="autism">Autism</button>
+      <button type="button" value="startle">Startle, PTSD</button>
+    </div>
+  </section>
+
+  <!-- data-bit : position du type dans TREATMENTS (engine.js) ; l'ordre d'affichage est libre -->
+  <fieldset id="treatments">
+    <legend>What to soften</legend>
+    <div class="treatment" data-bit="0">
+      <label><input type="checkbox"> Sudden jumps</label>
+      <select aria-label="Sudden jumps level"></select>
+      <small>A sound that gets much louder at once rises gradually.</small>
+    </div>
+    <div class="treatment" data-bit="1">
+      <label><input type="checkbox"> Restarts after a silence</label>
+      <select aria-label="Restarts level"></select>
+      <small>A voice coming back after a pause starts low. Works with sudden jumps.</small>
+    </div>
+    <div class="treatment" data-bit="5">
+      <label><input type="checkbox"> Repeated hits</label>
+      <select aria-label="Repeated hits level"></select>
+      <small>Bangs, shots, claps in a row: each one is softened like the first; at drastic, a little more each time. Works with sudden jumps.</small>
+    </div>
+    <div class="treatment" data-bit="2">
+      <label><input type="checkbox"> Loud passages</label>
+      <select aria-label="Loud passages level"></select>
+      <small>Passages well above the usual level are brought closer to it.</small>
+    </div>
+    <div class="treatment" data-bit="3">
+      <label><input type="checkbox"> Harsh highs</label>
+      <select aria-label="Harsh highs level"></select>
+      <small>Piercing high frequencies are dipped while they stick out.</small>
+    </div>
+    <div class="treatment" data-bit="6">
+      <label><input type="checkbox"> Ear-sensitive range (2–5 kHz)</label>
+      <select aria-label="Ear-sensitive range level"></select>
+      <small>Where hearing is most sensitive: screams, harsh voices, alarms are dipped when this range takes more room than usual in the stream.</small>
+    </div>
+    <div class="treatment" data-bit="4">
+      <label><input type="checkbox"> Continuous pure tones</label>
+      <select aria-label="Pure tones level"></select>
+      <small>A held, pure note (flute, whistle, beep) is notched after a moment.</small>
+    </div>
   </fieldset>
+  <p class="note">Starting points, not a treatment.</p>
+
+  <section>
+    <h2>Usual level</h2>
+    <p class="note">Sound Guard calibrates itself at the start of each video, on its first seconds of sound, then follows
+      the last 3 minutes. Use this when the stream changes a lot (new scene, new game): it recalibrates on what is
+      playing now. Press it while the sound is at a comfortable level.</p>
+    <p id="learning"></p>
+    <button id="restart" type="button" disabled>Recalibrate now</button>
+  </section>
 
   <section>
     <h2>Status</h2>
     <pre id="status">Not active on this page. Open Twitch or YouTube (reload the tab if it was already open).</pre>
     <button id="copy" type="button">Copy status</button>
     <span id="copied" role="status"></span>
+    <p class="note">A sound got through? Save what was just heard, to tune the levels on it.</p>
+    <button id="capture" type="button" disabled>Save the last 60 s</button>
+    <span id="captured" role="status"></span>
   </section>
 
   <script src="popup.js"></script>

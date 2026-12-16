@@ -19,8 +19,9 @@ let emxx =
         | sdk -> Path.Combine(sdk, "upstream", "emscripten", "em++")
 
 let exports =
-    [ "sg_create"; "sg_set_preset"; "sg_buffer"; "sg_max_frames"; "sg_process"
-      "sg_reference_lufs"; "sg_momentary_lufs"; "sg_min_gain_db"; "sg_min_cut_db"; "sg_reset_report" ]
+    [ "sg_create"; "sg_configure"; "sg_restart"; "sg_buffer"; "sg_max_frames"; "sg_process"
+      "sg_reference_lufs"; "sg_momentary_lufs"; "sg_min_gain_db"; "sg_min_cut_db"; "sg_min_tone_cut_db"; "sg_tone_hz"; "sg_min_ear_cut_db"; "sg_reset_report"
+      "sg_learned_seconds"; "sg_warmup_seconds"; "sg_trusted"; "sg_protects_while_learning" ]
     |> List.map (sprintf "_%s")
     |> String.concat ","
 
@@ -30,7 +31,8 @@ let args =
       "-sSTANDALONE_WASM"; "--no-entry"; "-sALLOW_MEMORY_GROWTH=1"
       sprintf "-sEXPORTED_FUNCTIONS=[%s]" exports
       "-I"; core
-      Path.Combine(core, "sound-guard-core.cpp"); Path.Combine(here, "sound-guard-wasm.cpp")
+      Path.Combine(core, "sound-guard-core.cpp"); Path.Combine(core, "sound-guard-treatments.cpp")
+      Path.Combine(here, "sound-guard-wasm.cpp")
       "-o"; output ]
 
 let psi = ProcessStartInfo(emxx)

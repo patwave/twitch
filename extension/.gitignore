@@ -1,2 +1,3 @@
 # construit par wasm/build.fsx
 sound-guard.wasm
+dist/

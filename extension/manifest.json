@@ -1,12 +1,15 @@
 {
   "manifest_version": 2,
   "name": "Gentle Stream",
-  "version": "0.1.0",
-  "description": "Sound Guard for viewers: softens sudden loud passages and harsh highs in Twitch and YouTube players.",
+  "version": "0.3.0",
+  "description": "Sound Guard for viewers: softens sudden jumps, repeated bangs, loud passages, harsh highs and piercing tones in Twitch and YouTube players.",
   "browser_specific_settings": {
     "gecko": {
       "id": "gentle-stream@patwave",
-      "strict_min_version": "115.0"
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
     }
   },
   "background": {
@@ -43,6 +46,8 @@
   },
   "permissions": [
     "activeTab",
-    "clipboardWrite"
+    "clipboardWrite",
+    "downloads",
+    "storage"
   ]
 }
