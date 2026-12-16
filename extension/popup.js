@@ -91,12 +91,6 @@
     save();
   });
 
-  const capture = document.getElementById('capture');
-  capture.addEventListener('click', () => {
-    browser.tabs.sendMessage(tab.id, { type: 'capture' }).catch(() => {});
-    document.getElementById('captured').textContent = 'Saving to Downloads/gentle-stream…';
-  });
-
   restart.addEventListener('click', () => {
     browser.tabs.sendMessage(tab.id, { type: 'restart' }).catch(() => {});
   });
@@ -107,7 +101,6 @@
     statusBox.textContent = s.text;
     learning.textContent = s.learning || '';
     restart.disabled = !s.learning;
-    capture.disabled = !s.receiving; // un lecteur reçoit du son, même coupé
   }
 
   document.getElementById('copy').addEventListener('click', async () => {

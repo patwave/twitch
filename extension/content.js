@@ -8,7 +8,6 @@
   const processorUrl = browser.runtime.getURL('sound-guard-processor.js');
   const wasmUrl = browser.runtime.getURL('sound-guard.wasm');
   let inPage = false;
-  let captureAsked = 0;
 
   // Extension rechargée sans recharger l'onglet : l'ancien moteur reste branché sur le lecteur (un lecteur branché
   // ne se débranche plus) et garde son profil, sans plus écouter le panneau. Firefox lance en plus ce nouveau
@@ -50,11 +49,6 @@
   window.addEventListener('message', e => {
     if (e.source === window && e.data && e.data.gentleStreamStatus)
       browser.runtime.sendMessage({ type: 'status', ...e.data.gentleStreamStatus }).catch(() => {});
-    // seulement en réponse à une demande du panneau : la page peut aussi poster ce message
-    if (e.source === window && e.data && e.data.gentleStreamCapture && Date.now() - captureAsked < 10000) {
-      captureAsked = 0;
-      browser.runtime.sendMessage({ type: 'save-capture', ...e.data.gentleStreamCapture }).catch(() => {});
-    }
   });
 
   browser.storage.onChanged.addListener((changes, area) => {
@@ -67,15 +61,11 @@
     }
   });
 
-  // « Recalibrate now » et « Save the last 60 s » dans le panneau : pour l'onglet courant seulement
+  // « Recalibrate now » dans le panneau : pour l'onglet courant seulement
   browser.runtime.onMessage.addListener(message => {
     if (message.type === 'restart') {
       if (inPage) window.postMessage({ gentleStreamRestart: true }, '*');
       else GentleStream.restart();
-    } else if (message.type === 'capture') {
-      captureAsked = Date.now();
-      if (inPage) window.postMessage({ gentleStreamCaptureRequest: true }, '*');
-      else GentleStream.capture();
     }
   });
 })();

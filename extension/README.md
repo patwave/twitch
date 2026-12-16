@@ -83,8 +83,9 @@ Sound Guard retarde le son de 20 ms pour anticiper les attaques : l'image a donc
 
 ## Capturer un passage
 
-Le processeur garde en continu les 60 dernières secondes du son qu'il reçoit (son d'origine, volume du lecteur
-retiré, même en Off). « Save the last 60 s » les enregistre dans `Téléchargements/gentle-stream/` : le son reçu en WAV
+Retiré de la version publiée (0.3.0) : le code est dans le commit 7ea5061, à reprendre pour une version de réglage.
+Le processeur gardait en continu les 60 dernières secondes du son qu'il reçoit (son d'origine, volume du lecteur
+retiré, même en Off). « Save the last 60 s » les enregistrait dans `Téléchargements/gentle-stream/` : le son reçu en WAV
 (flottant 32 bits), le son sorti du traitement (`-out.wav`, pour vérifier qu'il agit sur ce qu'on entend), et un
 `.json` avec les réglages, le niveau habituel appris, la ligne d'état du panneau et la commande d'analyse, qui rejoue
 le passage dans l'état du moment :

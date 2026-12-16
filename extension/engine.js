@@ -21,7 +21,6 @@ var GentleStream = (() => {
   let wasm = null;
   let config = { ...DEFAULT_CONFIG };
   let error = null;
-  let lastStatus = '';
 
   const dbfs = v => (v > 0 ? (20 * Math.log10(v)).toFixed(1) : '-inf');
   const inContentScript = typeof browser !== 'undefined' && browser.runtime;
@@ -29,7 +28,6 @@ var GentleStream = (() => {
   // envoie l'état au bouton et au panneau : directement depuis le script de contenu, par content.js depuis la page
   function emit(state) {
     const full = { learning: '', ...state };
-    lastStatus = full.text; // recopié dans le .json des captures
     if (inContentScript) browser.runtime.sendMessage({ type: 'status', ...full }).catch(() => {});
     else window.postMessage({ gentleStreamStatus: full }, '*');
   }
@@ -188,7 +186,7 @@ var GentleStream = (() => {
     const entry = { node, media: video, lastSignal: 0, summary: '', learning: null };
     // nouvelle vidéo dans le même lecteur (YouTube) : son niveau habituel est à réapprendre
     video.addEventListener('loadstart', () => relearn(entry));
-    node.port.onmessage = e => (e.data.type === 'capture' ? saveCapture(e.data) : report(entry, e.data));
+    node.port.onmessage = e => report(entry, e.data);
     source.connect(node).connect(ctx.destination);
     nodes.push(entry);
     console.info(TAG, 'attached to a', video.localName, 'element');
@@ -222,59 +220,6 @@ var GentleStream = (() => {
   function restart() {
     for (const entry of nodes) relearn(entry);
     status();
-  }
-
-  // « Save the last 60 s » : le lecteur qui porte le son envoie son tampon (voir sound-guard-processor.js)
-  function capture() {
-    const entry = nodes.slice().sort((a, b) => b.lastSignal - a.lastSignal)[0];
-    if (entry) entry.node.port.postMessage({ type: 'capture' });
-  }
-
-  // WAV flottant 32 bits stéréo, entrelacé : le format que lit l'outil d'analyse
-  function wavFile(left, right, sampleRate) {
-    const frames = left.length;
-    const wav = new ArrayBuffer(44 + frames * 8);
-    const v = new DataView(wav);
-    const text = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
-    text(0, 'RIFF'); v.setUint32(4, 36 + frames * 8, true); text(8, 'WAVE');
-    text(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 3, true); v.setUint16(22, 2, true);
-    v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 8, true);
-    v.setUint16(32, 8, true); v.setUint16(34, 32, true);
-    text(36, 'data'); v.setUint32(40, frames * 8, true);
-    const samples = new Float32Array(wav, 44);
-    for (let i = 0; i < frames; i++) {
-      samples[2 * i] = left[i];
-      samples[2 * i + 1] = right[i];
-    }
-    return wav;
-  }
-
-  // Deux WAV : <nom>.wav, ce que Sound Guard a reçu (à rejouer avec l'outil d'analyse) ; <nom>-out.wav, ce qui
-  // est sorti du traitement. À côté, l'état du moment en JSON, avec la ligne d'état du panneau.
-  function saveCapture(m) {
-    const [inL, inR, outL, outR] = m.channels;
-    const frames = inL.length;
-    const wav = wavFile(inL, inR, m.sampleRate);
-    const wavOut = wavFile(outL, outR, m.sampleRate);
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-    const name = `${location.hostname.replace(/^www\./, '')}-${stamp}`;
-    const reference = m.trusted ? ` --reference ${m.referenceLufs.toFixed(1)}` : '';
-    const meta = {
-      url: location.href,
-      soundGuard: config.on ? treatmentsText() : 'off',
-      seconds: +(frames / m.sampleRate).toFixed(1),
-      sampleRate: m.sampleRate,
-      referenceLufs: +m.referenceLufs.toFixed(1),
-      referenceTrusted: m.trusted,
-      learnedSeconds: +m.learnedSeconds.toFixed(1),
-      soundUntouched: m.bypass,
-      status: lastStatus,
-      analyze: `sound-guard-analyze ${name}.wav ${name} --treatments ${treatmentsText(config.on ? config : DEFAULT_CONFIG)}${reference}`,
-    };
-    const message = { name, wav, wavOut, meta };
-    if (inContentScript) browser.runtime.sendMessage({ type: 'save-capture', ...message }).catch(e => fail('cannot save the capture:', e));
-    else window.postMessage({ gentleStreamCapture: message }, '*', [wav, wavOut]);
-    console.info(TAG, 'capture', name, meta.seconds, 's');
   }
 
   // réglages du panneau : { on, mask, levels } (voir TREATMENTS) ; une valeur absente ou abîmée donne le défaut
@@ -312,9 +257,8 @@ var GentleStream = (() => {
       if (e.source !== window || !e.data) return;
       if ('gentleStreamConfig' in e.data) setConfig(e.data.gentleStreamConfig);
       if (e.data.gentleStreamRestart) restart();
-      if (e.data.gentleStreamCaptureRequest) capture();
     });
   }
 
-  return { start, setConfig, restart, capture };
+  return { start, setConfig, restart };
 })();

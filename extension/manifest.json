@@ -47,7 +47,6 @@
   "permissions": [
     "activeTab",
     "clipboardWrite",
-    "downloads",
     "storage"
   ]
 }
