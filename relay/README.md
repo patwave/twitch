@@ -54,44 +54,49 @@ plus tard, et le mélangeur comble l'attente par du silence.
 ### 1. Compte et serveur (à la main, dans la console Oracle)
 
 1. Créer le compte « Always Free ». Une carte bancaire est demandée pour vérifier l'identité ; rien
-   n'est débité tant qu'on ne passe pas le compte en paiement à l'usage.
-   **La région d'origine est définitive** : prendre Paris (`eu-paris-1`) ou Marseille, au plus près.
+   n'est débité tant qu'on ne passe pas le compte en paiement à l'usage (ne jamais cliquer *Upgrade*).
+   **La région d'origine est définitive** : Paris (`eu-paris-1`) ou Marseille (`eu-marseille-1`).
 2. Créer une instance : *Compute > Instances > Create instance*.
-   - Image : **Canonical Ubuntu 24.04** (ou plus récent) ; le relais tourne dans Docker, la version
-     de l'hôte importe peu.
-   - Shape : **VM.Standard.A1.Flex** (Ampere, arm64), 4 OCPU et 24 Go : c'est le maximum gratuit,
-     et le réencodage x264 profite de la marge (consommation pas encore mesurée sur ces processeurs).
-   - Ajouter sa clé SSH publique.
-   - Si la console répond *Out of capacity*, réessayer plus tard ou dans un autre *availability domain*.
-3. Ouvrir le port SRT dans le réseau Oracle : *Networking > Virtual cloud networks > (le VCN) >
-   Security Lists > Default* → *Add Ingress Rule* : source `0.0.0.0/0`, protocole **UDP**, port
-   de destination **9000**. La phrase SRT empêche quiconque d'autre d'envoyer.
+   - Image : celle proposée par défaut, **Oracle Linux 9**, convient (utilisateur `opc`) ; le relais
+     tourne dans Docker, le système de l'hôte importe peu.
+   - Shape : choisir **VM.Standard.A1.Flex** (série Ampere, arm64) **avant** de toucher à l'image ;
+     4 OCPU et 24 Go, le maximum gratuit, avec l'étiquette *Always Free-eligible*. La forme par défaut
+     (E2.1.Micro, x86) est trop petite pour réencoder et refuse les images ARM.
+   - Réseau : *Create new public subnet*. L'option d'adresse publique peut rester grisée dans ce
+     formulaire : l'ajouter après la création (point 3).
+   - *Paste public keys* : sa clé SSH publique (`pbcopy < ~/.ssh/id_ed25519.pub`).
+   - Si la console répond *Out of capacity*, réessayer plus tard, ou avec 2 OCPU et 12 Go.
+3. Adresse publique, une fois l'instance créée : page de l'instance > *Networking* > la VNIC >
+   *IP administration* > ⋯ *Edit* sur l'adresse privée > **Ephemeral public IP**.
+4. Ouvrir le port SRT dans le réseau Oracle : *Networking > Virtual cloud networks > (le VCN) >
+   Security Lists > Default* (ou la liste du sous-réseau) → *Add Ingress Rules* : source `0.0.0.0/0`,
+   protocole **UDP**, port de destination **9000**. La phrase SRT empêche quiconque d'autre d'envoyer.
 
 ### 2. Préparer le serveur
 
-```bash
-ssh ubuntu@<ip>
-```
-
-Les images Ubuntu d'Oracle ont leur propre pare-feu `iptables` qui rejette tout sauf SSH, en plus
-de la règle du réseau : il faut ouvrir le port aux deux endroits.
+Le système a son propre pare-feu (`firewalld`) qui ne laisse passer que SSH, en plus de la règle du
+réseau Oracle : il faut ouvrir le port aux deux endroits. Puis Docker, depuis le dépôt de Docker.
 
 ```bash
-sudo iptables -I INPUT -p udp --dport 9000 -j ACCEPT && sudo netfilter-persistent save
+ssh opc@<ip>
 ```
 
 ```bash
-sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 && sudo usermod -aG docker ubuntu
+sudo firewall-cmd --permanent --add-port=9000/udp && sudo firewall-cmd --reload
+```
+
+```bash
+sudo dnf -y install dnf-plugins-core && sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo && sudo dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin && sudo systemctl enable --now docker && sudo usermod -aG docker opc
 ```
 
 Se déconnecter et se reconnecter pour que le groupe `docker` soit pris en compte.
 
 ### 3. Envoyer et lancer le relais
 
-Depuis le Mac, à la racine du dépôt :
+Depuis le Mac, à la racine du dépôt (`COPYFILE_DISABLE` évite les fichiers `._*` de macOS) :
 
 ```bash
-rsync -av --exclude test/out --exclude .env relay/ ubuntu@<ip>:relay/
+COPYFILE_DISABLE=1 tar --exclude test/out --exclude .env -czf - -C relay . | ssh opc@<ip> 'mkdir -p relay && tar -xzf - -C relay'
 ```
 
 Sur le serveur : copier `.env.example` en `.env`, y mettre la clé de stream Twitch et une phrase
@@ -141,7 +146,7 @@ Variables de `.env` (valeurs par défaut entre parenthèses) :
 | `WIDTH`, `HEIGHT`, `FPS` | format envoyé à Twitch (1280, 720, 30) |
 | `VIDEO_KBPS`, `AUDIO_KBPS` | débits envoyés à Twitch (2500, 160) |
 | `FALLBACK_TIMEOUT_MS` | silence de l'entrée avant la bascule sur la boucle (2000) |
-| `RESTART_TIMEOUT_MS` | délai sans données avant de relancer l'écoute SRT (5000) ; plus court, il coupe une connexion avant sa première image clé |
+| `RESTART_TIMEOUT_MS` | délai sans image décodée avant de relancer l'écoute SRT (10000) ; plus court, il coupe une connexion avant sa première image clé (OBS en intervalle automatique en espace 8 à 10 s) |
 | `MUX_LATENCY_MS` | marge des mélangeurs (3000) : les données arrivent en retard à la bascule ; sans marge, elles sont jetées. Retarde d'autant l'image sur Twitch |
 
 ## Points à surveiller

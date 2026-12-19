@@ -22,8 +22,9 @@ FALLBACK_TIMEOUT_MS=${FALLBACK_TIMEOUT_MS:-2000}
 # latence) ; sans marge, flvmux les jette pour garder des horodatages croissants.
 MUX_LATENCY_MS=${MUX_LATENCY_MS:-3000}
 # Délai sans données avant de relancer la source : doit couvrir la poignée de main SRT et la
-# première image clé (2 s dans OBS). À 1 s, la connexion était coupée avant d'avoir produit.
-RESTART_TIMEOUT_MS=${RESTART_TIMEOUT_MS:-5000}
+# première image clé. À 1 s, la connexion était coupée avant d'avoir produit ; à 5 s, OBS en
+# intervalle d'images clés automatique (8 à 10 s) était coupé en boucle toutes les 6 s.
+RESTART_TIMEOUT_MS=${RESTART_TIMEOUT_MS:-10000}
 
 # La phrase passe dans l'URI : on la restreint aux caractères qui n'ont pas besoin d'échappement.
 case "$SRT_PASSPHRASE" in

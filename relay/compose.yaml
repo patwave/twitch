@@ -5,7 +5,9 @@ services:
     image: twitch-relay
     restart: unless-stopped
     env_file: .env
-    ports:
-      - "9000:9000/udp"
+    # Réseau de l'hôte : la redirection de port de Docker laissait passer les paquets SRT entrants
+    # sans que les réponses repartent (Oracle Linux 9 + firewalld), et la poignée de main échouait.
+    # SRT_PORT doit donc être libre sur l'hôte et ouvert dans son pare-feu.
+    network_mode: host
     volumes:
       - ./loop:/loop:ro
