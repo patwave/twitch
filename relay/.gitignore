@@ -1,0 +1,4 @@
+.env
+loop/*
+!loop/.gitkeep
+test/out/

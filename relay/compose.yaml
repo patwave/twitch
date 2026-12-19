@@ -1,0 +1,11 @@
+# Relais SRT → Twitch. Secrets dans .env (ignoré par git), voir .env.example.
+services:
+  relay:
+    build: .
+    image: twitch-relay
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "9000:9000/udp"
+    volumes:
+      - ./loop:/loop:ro

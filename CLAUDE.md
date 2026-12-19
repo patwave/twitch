@@ -11,6 +11,7 @@ Monorepo des outils Twitch. Chaque sous-projet a son propre CLAUDE.md : le lire 
 - `emotes/` — emotes du chat ; sources lourdes en Git LFS (`.gitattributes` à la racine), exports PNG via `emotes/export.sh`.
 - `bank/` — outils F# de la banque musicale (acquisition Mutopia, LilyPond en bac à sable, écoute, analyse MIDI). Voir `bank/README.md`.
 - `pd/` — moteur audio Pure Data (`stream.pd`), commandé en OSC par le F#. Voir `pd/README.md`.
+- `relay/` — relais SRT → Twitch (Docker, GStreamer `fallbacksrc`) qui bascule sur une boucle quand la connexion du téléphone tombe ; étape 1 du stream depuis un serveur. Voir `relay/README.md`.
 
 ## Conventions
 
