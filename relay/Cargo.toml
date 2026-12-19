@@ -1,0 +1,11 @@
+[package]
+name = "relay"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.93"
+description = "SRT to RTMP relay with crossfade to a server-side playlist when the input drops"
+publish = false
+
+[dependencies]
+gstreamer = "0.24"
+gstreamer-app = "0.24"

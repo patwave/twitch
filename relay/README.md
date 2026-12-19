@@ -1,20 +1,36 @@
 # Relais SRT → Twitch
 
 Étape 1 du stream depuis le téléphone : OBS envoie en SRT à un serveur, qui pousse vers Twitch.
-Si la connexion du téléphone tombe, le serveur bascule sur une boucle vidéo et Twitch continue de
-recevoir un flux sans coupure ; au retour de la connexion, le direct reprend tout seul.
+Si la connexion du téléphone tombe, le serveur bascule l'image sur une boucle vidéo et **le son, en
+fondu, sur une playlist jouée par le serveur** : Twitch continue de recevoir un flux sans coupure, et
+la musique ne s'arrête pas. Au retour de la connexion, le direct reprend tout seul, en fondu croisé.
 
 ```
 OBS (partage de connexion) ──SRT, chiffré──► relais ──RTMP──► Twitch
                                               │
-                                  boucle vidéo si rien
-                                  ne vient depuis 2 s
+                         image : boucle vidéo si rien ne vient depuis 2 s
+                         son   : playlist du serveur en fondu après 1 s,
+                                 retour au direct après 3 s stables
 ```
 
 - **SRT** plutôt que RTMP sur le lien fragile : il retransmet les paquets perdus dans une fenêtre de
   latence (2 s par défaut) et survit aux trous de réseau courts.
 - **Bascule** : `fallbacksrc` (gst-plugins-rs). Il relance seul l'écoute SRT et repasse sur le direct
-  quand un émetteur se reconnecte. Le son de la boucle est repris aussi (sans boucle : noir et silence).
+  quand un émetteur se reconnecte. Sans fichier de boucle : image noire. Le son de la boucle n'est
+  jamais envoyé : c'est la playlist qui couvre les coupures.
+- **Fondus** : le programme `relay` (Rust, `src/main.rs`) construit le pipeline et règle lui-même deux
+  volumes, celui du direct et celui de la playlist, mélangés par `audiomixer` avec un silence continu
+  (qui garantit un son sans trou). Il repère la présence du direct à l'arrivée des tampons sur les
+  entrées de priorité 0 des `fallbackswitch` internes de `fallbacksrc` (mesuré : 0 = SRT, 1 = boucle,
+  2 = noir) : c'est plus rapide que l'état de `fallbacksrc`, qui ne quitte `running` que 5 s après
+  une coupure.
+  - plus de données depuis `LOSS_MS` (1 s) → la playlist monte en `FADE_IN_MS` (1 s), le direct
+    s'éteint en 0,2 s ;
+  - données revenues et continues pendant `STABLE_MS` (3 s) → fondu croisé de `CROSSFADE_MS` (3 s).
+    L'attente de stabilité évite le va-et-vient sur une connexion qui saute.
+- **Playlist** : les fichiers audio de `music/` (mp3, flac, ogg, wav, m4a…), dans l'ordre alphabétique,
+  en boucle. Elle joue en permanence, à volume nul pendant le direct : à une coupure, elle reprend là
+  où elle en est. Un dossier vide donne du silence pendant les coupures.
 - **Réencodage sur le serveur** (x264 + AAC) : Twitch reçoit toujours les mêmes paramètres et des
   horodatages continus, quelle que soit la source. Coût : environ un cœur et demi pour du 720p30.
 - **Image Docker sur Ubuntu 26.04** : premier LTS qui empaquette `fallbacksrc`. La même image tourne
@@ -24,10 +40,12 @@ OBS (partage de connexion) ──SRT, chiffré──► relais ──RTMP──�
 
 | Fichier | Rôle |
 |---|---|
-| `relay.sh` | pipeline GStreamer, relancé s'il s'arrête ; tout se règle par variables d'environnement |
-| `Dockerfile`, `compose.yaml` | l'image et le service |
+| `src/main.rs`, `Cargo.toml` | le programme : pipeline GStreamer, détection, fondus, playlist |
+| `relay.sh` | vérifie les variables, lance le programme et le relance s'il s'arrête |
+| `Dockerfile`, `compose.yaml` | l'image (compilation Rust, puis Ubuntu 26.04) et le service |
 | `.env.example` | modèle de `.env` (clé de stream, phrase SRT) ; `.env` n'est jamais commité |
-| `loop/loop.mp4` | boucle de secours, à fournir (hors dépôt) |
+| `loop/loop.mp4` | boucle vidéo de secours, à fournir (hors dépôt) |
+| `music/` | playlist de secours, à fournir (hors dépôt) ; musique libre de droits pour Twitch |
 | `test/local-test.sh` | essai complet sur le Mac, sans Twitch |
 
 ## Essai local
@@ -35,19 +53,26 @@ OBS (partage de connexion) ──SRT, chiffré──► relais ──RTMP──�
 Il faut Docker Desktop et le `ffmpeg` de Homebrew.
 
 ```bash
-./test/local-test.sh
+./test/local-test.sh        # coupure de 15 s puis nouvel émetteur
+./test/local-test.sh flap   # connexion instable : 4 fois 2 s coupé, 2 s branché
 ```
 
 Un `ffmpeg` sur le Mac joue le serveur RTMP de Twitch et enregistre ce qu'il reçoit. Un conteneur
-imite OBS (mire, 440 Hz), puis on lui coupe le réseau sans prévenir, comme une coupure du partage de
-connexion ; 15 s plus tard, un nouvel émetteur se connecte. La boucle de test est une balle sur
-fond noir à 880 Hz. Le script affiche les trous d'horodatage du flux reçu (il ne doit pas y en avoir)
-et quelle source on entend toutes les 2 s, et laisse une image par phase dans `test/out/`.
+imite OBS (mire, 400 Hz), puis on lui coupe le réseau sans prévenir, comme une coupure du partage de
+connexion. La playlist de test a deux fichiers (1000 puis 1600 Hz), la boucle vidéo sonne à 2500 Hz
+(elle ne doit jamais s'entendre). Le script affiche les bascules du journal, les trous d'horodatage
+du flux reçu, et le niveau de chaque fréquence par demi-seconde.
 
-Résultat mesuré le 2026-12-19 : aucun trou d'horodatage, ni image ni son, sur 48 s avec une coupure
-et une reconnexion ; les quatre phases ont la bonne source. À la coupure, l'image se fige environ
-3 s (délai de bascule de 2 s + latence de l'entrée), puis la boucle apparaît ; son son arrive 2 à 3 s
-plus tard, et le mélangeur comble l'attente par du silence.
+Résultats mesurés le 2026-12-19 :
+
+- **Coupure** : aucun trou de son ; la playlist monte 1 s après la perte, et le direct revient en
+  fondu croisé de 3 s. Quelques trous d'image de 0,1 s aux bascules (une image sautée).
+- **Connexion instable** : la playlist reste pendant toute la phase, sans va-et-vient ; le direct
+  revient une fois l'entrée stable.
+- À la coupure, il reste environ 1 s de silence (le temps de constater la perte).
+- Juste après une connexion, l'émetteur de test arrive par à-coups pendant quelques secondes (trous
+  de 0,5 à 6 s) ; le retour au direct attend donc qu'il se calme. Avec OBS sur Oracle, ce n'est pas
+  arrivé (voir plus bas).
 
 ## Déploiement sur Oracle Cloud (offre gratuite)
 
@@ -100,7 +125,9 @@ COPYFILE_DISABLE=1 tar --exclude test/out --exclude .env -czf - -C relay . | ssh
 ```
 
 Sur le serveur : copier `.env.example` en `.env`, y mettre la clé de stream Twitch et une phrase
-SRT (10 à 79 lettres ou chiffres), déposer la boucle dans `relay/loop/loop.mp4`, puis :
+SRT (10 à 79 lettres ou chiffres), déposer la boucle dans `relay/loop/loop.mp4` et la musique de
+secours dans `relay/music/` (depuis le Mac : `tar -czf - *.mp3 | ssh opc@<ip> 'tar -xzf - -C relay/music'`),
+puis :
 
 ```bash
 cd relay && docker compose up -d --build && docker compose logs -f
@@ -133,6 +160,17 @@ connexion du téléphone pendant 20 s et le rétablir. Attendu : la boucle appar
 coupure, Twitch ne passe jamais hors ligne, et OBS se reconnecte seul (il retente de lui-même ; sinon,
 cocher la reconnexion automatique dans *Paramètres > Avancé*).
 
+Mesuré le 2026-12-19 sur Oracle, OBS depuis le Mac avec une playlist VLC :
+
+- un raté réseau de 1,9 s : la playlist du serveur est montée en fondu, mêlée un instant au direct,
+  puis le direct est revenu en fondu 4 s plus tard ;
+- une coupure de 63 s du partage de connexion : fondu vers la playlist 1 s après, OBS reconnecté seul,
+  entrée propre dès la reconnexion et fondu croisé vers le direct 3 s après ;
+- la sortie vers Twitch ne s'est jamais relancée.
+
+Le journal (`docker compose logs -f`) horodate chaque événement : `input lost`, `input back`,
+`input gap of … ms` (trou dans l'entrée), `music: playing …`.
+
 ## Réglages
 
 Variables de `.env` (valeurs par défaut entre parenthèses) :
@@ -148,10 +186,18 @@ Variables de `.env` (valeurs par défaut entre parenthèses) :
 | `FALLBACK_TIMEOUT_MS` | silence de l'entrée avant la bascule sur la boucle (2000) |
 | `RESTART_TIMEOUT_MS` | délai sans image décodée avant de relancer l'écoute SRT (10000) ; plus court, il coupe une connexion avant sa première image clé (OBS en intervalle automatique en espace 8 à 10 s) |
 | `MUX_LATENCY_MS` | marge des mélangeurs (3000) : les données arrivent en retard à la bascule ; sans marge, elles sont jetées. Retarde d'autant l'image sur Twitch |
+| `MUSIC_DIR` | dossier de la playlist dans le conteneur (`/music`) |
+| `LOSS_MS` | délai sans données du direct avant le fondu vers la playlist (1000) |
+| `STABLE_MS` | durée de direct continu exigée avant d'y revenir (3000) |
+| `FADE_IN_MS` | montée de la playlist à la coupure (1000) |
+| `CROSSFADE_MS` | fondu croisé playlist → direct (3000) |
+| `MUSIC_GAIN` | volume de la playlist, 1.0 = tel quel (1.0) |
 
 ## Points à surveiller
 
-- **Ne pas laisser tourner le relais** hors des streams : il diffuse la boucle en continu.
+- **Ne pas laisser tourner le relais** hors des streams : il diffuse la boucle et la playlist en continu.
+- **Droits de la playlist** : pour une musique protégée, Twitch coupe le son des VOD ou envoie un
+  avertissement DMCA ; ne mettre dans `music/` que de la musique dont on a les droits.
 - Oracle peut récupérer une instance gratuite restée **inactive** (processeur sous 20 % pendant 7 jours) ;
   sans gravité ici, l'étape 2 créera et détruira le serveur à chaque stream.
 - Trafic sortant : ~1,2 Go par heure de stream à 2,7 Mbit/s, loin des 10 To mensuels gratuits.

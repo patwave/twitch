@@ -2,3 +2,6 @@
 loop/*
 !loop/.gitkeep
 test/out/
+target/
+music/*
+!music/.gitkeep
