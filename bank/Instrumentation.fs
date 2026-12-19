@@ -166,7 +166,7 @@ let lireCatalogue (racineBanque: string) =
         let fichier = if estSfz then "" else match sfont.TryGetValue "font" with | true, (:? string as s) -> s | _ -> parDefaut
         let resonance = match sfont.TryGetValue "ring" with | true, (:? int64 as n) -> float n | true, (:? float as x) -> x | _ -> 0.0
         let volume = match sfont.TryGetValue "volume" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n | true, x -> failwithf "instrumentation.toml: %s: volume %O, expected 0-127" nom x | _ -> 100
-        let salle = match sfont.TryGetValue "hall" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n | true, x -> failwithf "instrumentation.toml: %s: hall %O, expected 0-127" nom x | _ -> (if estVst then 0 elif estSfz then 64 else 0)   // un plugin porte souvent sa propre salle (micros d'ambiance)
+        let salle = match sfont.TryGetValue "hall" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> int n | true, x -> failwithf "instrumentation.toml: %s: hall %O, expected 0-127" nom x | _ -> (if estVst then 0 else 64)   // un plugin porte souvent sa propre salle (micros d'ambiance) ; SFZ et soundfont passent par la salle du lecteur
         let banque = if estSfz then 0 else int (sfont["bank"] :?> int64)
         let nombre (x: obj) = match x with :? float as f -> f | :? int64 as n -> float n | _ -> failwithf "instrumentation.toml: %s: compress: number expected, got %O" nom x
         let seuil, ratio, gain =
