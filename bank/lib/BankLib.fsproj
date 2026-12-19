@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Bibliothèque de la banque : lecture de la banque et moteur de lecture par Pd, partagés par l'outil bank
+       (bank/cli) et le serveur de musique (osc/). Les fichiers restent à leur place : les scripts .fsx de bank/
+       chargent les mêmes par #load, et Lieux.fs retrouve bank/ depuis son propre dossier. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>BankLib</AssemblyName>
+    <RootNamespace>Banque</RootNamespace>
+    <Nullable>disable</Nullable>
+    <!-- pas de mode invariant : l'interprétation (Interpretation.normaliser) retire les accents par la
+         décomposition Unicode (ICU), que ce mode désactive -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Midi.fs" />
+    <Compile Include="../Excerpt.fs" />
+    <Compile Include="../Instrumentation.fs" />
+    <Compile Include="../Interpretation.fs" />
+    <Compile Include="../Tempo.fs" />
+    <Compile Include="../Dynamics.fs" />
+    <Compile Include="../Phrase.fs" />
+    <Compile Include="../Ornaments.fs" />
+    <Compile Include="../Pedal.fs" />
+    <Compile Include="../Interpret.fs" />
+    <Compile Include="../../osc/src/Osc.fs" />
+    <Compile Include="../cli/src/Lieux.fs" />
+    <Compile Include="../cli/src/Empreintes.fs" />
+    <Compile Include="../cli/src/Etapes.fs" />
+    <Compile Include="../cli/src/Doctor.fs" />
+    <Compile Include="../cli/src/Trame.fs" />
+    <Compile Include="../cli/src/View.fs" />
+    <Compile Include="Selection.fs" />
+    <Compile Include="Player.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="0.19.0" />
+  </ItemGroup>
+
+</Project>

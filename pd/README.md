@@ -8,7 +8,7 @@ fichiers arrivent par message, la soundfont par un `declare -path` relatif au pa
 ## Ouvrir
 
 `stream.pd`, la seule racine à ouvrir : il allume le DSP et règle le volume de `[else/out~]` à 0,85.
-`bank pd` l'ouvre, en application (`open -a`) : OBS peut alors capturer le son de Pd seul (« Capture audio macOS ») ; lancé directement, le binaire n'apparaît pas dans sa liste. Les options pour Pd passent par `-pdarg` et ne valent qu'au lancement. OBS ne liste que les applications dont une fenêtre est visible, et Pd ouvre les siennes sur le bureau actif : le script `obs/scripts/open-pd.lua` (OBS > Outils > Scripts) lance `bank pd` au démarrage d'OBS, sur son bureau, si Pd ne tourne pas déjà. Il prend `Pd-vst.app` s'il existe (copie de Pd re-signée avec l'autorisation
+`bank pd` l'ouvre, en application (`open -a`) : OBS peut alors capturer le son de Pd seul (« Capture audio macOS ») ; lancé directement, le binaire n'apparaît pas dans sa liste. Les options pour Pd passent par `-pdarg` et ne valent qu'au lancement. OBS ne liste que les applications dont une fenêtre est visible, et Pd ouvre les siennes sur le bureau actif : le script `obs/scripts/music-server.lua` (OBS > Outils > Scripts) lance `bank pd` au démarrage d’OBS, sur son bureau, si Pd ne tourne pas déjà, puis le serveur de musique (`osc/`, voir son README). Il prend `Pd-vst.app` s'il existe (copie de Pd re-signée avec l'autorisation
 `com.apple.security.cs.allow-unsigned-executable-memory`, sans laquelle la protection PACE des plugins UA tue
 Pd au chargement ; `vstplugin~ -p` ne la contourne pas), sinon le Pd le plus récent ; `--pd` ou `$PD` pour
 en choisir un autre, les autres options passent à Pd. `bank vst-clean` vide le cache de recherche de

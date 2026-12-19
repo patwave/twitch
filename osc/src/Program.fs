@@ -114,6 +114,56 @@ let main args =
     app.MapGet("/oauth/callback", route (oauthCallback config)) |> ignore
     app.MapPost("/webhooks/twitch", route (webhook config osc)) |> ignore
 
+    // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
+    match Music.start config with
+    | None -> ()
+    | Some music ->
+        let corps (ctx: HttpContext) =
+            task {
+                use lecteur = new StreamReader(ctx.Request.Body)
+                let! texte = lecteur.ReadToEndAsync()
+                return if String.IsNullOrWhiteSpace texte then JsonDocument.Parse "{}" else JsonDocument.Parse texte
+            }
+        let essayer (ctx: HttpContext) (action: unit -> unit) : Task =
+            try
+                action ()
+                ctx.Response.WriteAsJsonAsync(fst (music.Snapshot()))
+            with e ->
+                ctx.Response.StatusCode <- 400
+                ctx.Response.WriteAsJsonAsync {| error = e.Message |}
+        app.MapGet("/api/music/bank", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Bank()))) |> ignore
+        app.MapGet("/api/music/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync(fst (music.Snapshot())))) |> ignore
+        app.MapPost("/api/music/play", route (fun ctx ->
+            task {
+                use! doc = corps ctx
+                let quoi = match doc.RootElement.TryGetProperty "what" with | true, v -> v.GetString() | _ -> ""
+                do! essayer ctx (fun () -> music.Play quoi)
+            })) |> ignore
+        app.MapPost("/api/music/pause", route (fun ctx -> essayer ctx music.Pause)) |> ignore
+        app.MapPost("/api/music/next", route (fun ctx -> essayer ctx music.Next)) |> ignore
+        app.MapPost("/api/music/stop", route (fun ctx -> essayer ctx music.Stop)) |> ignore
+        app.MapPost("/api/music/volume", route (fun ctx ->
+            task {
+                use! doc = corps ctx
+                let v = match doc.RootElement.TryGetProperty "value" with | true, v -> v.GetInt32() | _ -> 85
+                do! essayer ctx (fun () -> music.SetVolume v)
+            })) |> ignore
+        // SSE : l'état à chaque changement (relu toutes les 100 ms)
+        app.MapGet("/api/music/events", route (fun ctx ->
+            task {
+                ctx.Response.ContentType <- "text/event-stream"
+                ctx.Response.Headers.CacheControl <- "no-cache"
+                let mutable vu = -1L
+                let options = JsonSerializerOptions(JsonSerializerDefaults.Web)
+                while not ctx.RequestAborted.IsCancellationRequested do
+                    let etat, version = music.Snapshot()
+                    if version <> vu then
+                        vu <- version
+                        do! ctx.Response.WriteAsync("data: " + JsonSerializer.Serialize(etat, options) + "\n\n")
+                        do! ctx.Response.Body.FlushAsync()
+                    try do! Task.Delay(100, ctx.RequestAborted) with _ -> ()
+            })) |> ignore
+
     app.StartAsync().Wait()
     printfn "Serveur HTTP sur le port %d. Webhook : POST /webhooks/twitch. OSC → %s:%d" config.Port config.OscHost config.OscPort
 

@@ -17,12 +17,20 @@ type ChatConfig =
       OAuthToken: string
       CommandPrefix: string }
 
+/// Musique : la banque (BANK, sinon trouvée comme par bank : dépôt voisin stream-midi), le port où Pd
+/// répond, le port de la vue de partition.
+type MusicConfig =
+    { Bank: string
+      PdReplyPort: int
+      ScorePort: int }
+
 type Config =
     { Twitch: TwitchConfig
       Port: int
       OscHost: string
       OscPort: int
-      Chat: ChatConfig }
+      Chat: ChatConfig
+      Music: MusicConfig }
 
 /// Charge un fichier .env : KEY=VALUE, lignes # ignorées, guillemets retirés.
 /// Comme dotenv, une variable déjà définie dans l'environnement n'est pas écrasée.
@@ -70,4 +78,8 @@ let load () : Config =
           Channel = (env "CHAT_CHANNEL" "").ToLowerInvariant().TrimStart('#')
           Username = env "CHAT_USERNAME" ""
           OAuthToken = env "CHAT_OAUTH_TOKEN" ""
-          CommandPrefix = env "CHAT_COMMAND_PREFIX" "!" } }
+          CommandPrefix = env "CHAT_COMMAND_PREFIX" "!" }
+      Music =
+        { Bank = env "BANK" ""
+          PdReplyPort = envInt "PD_REPLY_PORT" 9011
+          ScorePort = envInt "SCORE_PORT" 9180 } }

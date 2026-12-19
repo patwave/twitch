@@ -18,31 +18,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Bibliothèques partagées avec les scripts de bank/ (chargées par #load) et le pont osc/. -->
-    <Compile Include="../Midi.fs" />
-    <Compile Include="../Excerpt.fs" />
-    <Compile Include="../Instrumentation.fs" />
-    <Compile Include="../Interpretation.fs" />
-    <Compile Include="../Tempo.fs" />
-    <Compile Include="../Dynamics.fs" />
-    <Compile Include="../Phrase.fs" />
-    <Compile Include="../Ornaments.fs" />
-    <Compile Include="../Pedal.fs" />
-    <Compile Include="../Interpret.fs" />
-    <Compile Include="../../osc/src/Osc.fs" />
-    <Compile Include="src/Lieux.fs" />
-    <Compile Include="src/Empreintes.fs" />
-    <Compile Include="src/Etapes.fs" />
-    <Compile Include="src/Doctor.fs" />
-    <Compile Include="src/Trame.fs" />
-    <Compile Include="src/View.fs" />
-    <Compile Include="src/Play.fs" />
-    <Compile Include="src/Pd.fs" />
-    <Compile Include="src/Program.fs" />
+    <!-- la banque et le moteur de lecture : bank/lib, partagés avec le serveur de musique (osc/) -->
+    <ProjectReference Include="../lib/BankLib.fsproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Tomlyn" Version="0.19.0" />
+    <Compile Include="src/Play.fs" />
+    <Compile Include="src/Pd.fs" />
+    <Compile Include="src/Program.fs" />
   </ItemGroup>
 
 </Project>

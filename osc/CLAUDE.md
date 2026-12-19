@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-An F# (.NET 10, ASP.NET Core minimal API) server that bridges Twitch (EventSub webhooks + chat) to Pure Data via OSC. Twitch events (follows, subs, cheers, raids) and chat messages/commands are converted to OSC messages sent over UDP to a Pd patch. No database — followers are cached in memory. No NuGet dependency beyond the SDK: OSC encoding, IRC chat and Helix calls are hand-rolled.
+An F# (.NET 10, ASP.NET Core minimal API) server that bridges Twitch (EventSub webhooks + chat) to Pure Data via OSC. Twitch events (follows, subs, cheers, raids) and chat messages/commands are converted to OSC messages sent over UDP to a Pd patch. No database — followers are cached in memory. No NuGet dependency beyond the SDK: OSC encoding, IRC chat and Helix calls are hand-rolled. Exception: the music server references the bank library (`../bank/lib/BankLib.fsproj`, which brings Tomlyn) to play the music bank through Pd with the same engine as `bank play`.
 
 The project was ported from Node/Express (first commit keeps the JS version for reference).
 
@@ -25,19 +25,20 @@ To receive EventSub webhooks the server must be exposed over public HTTPS (ngrok
 Compile order (`TwitchOsc.fsproj`) is dependency order:
 
 - `src/Config.fs` — single source of truth for env vars; loads `.env` from the current directory (dotenv semantics: existing env vars win).
-- `src/Osc.fs` — OSC 1.0 encoding for `s` and `i` args (`encode`, pure) and a lazy UDP `Sender`.
+- `src/Osc.fs` (compiled by `bank/lib`, shared with the `bank` tool) — OSC 1.0 encoding for `s` and `i` args (`encode`, pure) and a lazy UDP `Sender`.
 - `src/Signature.fs` — EventSub HMAC check. Twitch signs `Twitch-Eventsub-Message-Id + Twitch-Eventsub-Message-Timestamp + raw body`; constant-time compare.
 - `src/Events.fs` — `TwitchEvent` union, `parse` (subscription type + `event` JSON → union) and `toOsc` (union → address + args). Pure; this is the OSC contract.
 - `src/Helix.fs` — raw `HttpClient` calls to Helix (broadcaster id by login, paginated followers).
 - `src/Followers.fs` — in-memory `ConcurrentDictionary` of allowed viewers (= followers), the sole authorization gate for chat commands. Refreshed from Helix at startup / on demand, and `add`ed on each `channel.follow` webhook.
 - `src/Chat.fs` — Twitch IRC over TLS (`irc.chat.twitch.tv:6697`, tags capability), with PING/PONG, RECONNECT and backoff reconnection; stops if the token is refused. `parseLine` and `parseCommand` are pure. Every PRIVMSG → `/twitch/chat`; prefixed messages from followers → `/twitch/command`.
 - `src/OAuth.fs` — manual authorization-code flow for the "Renouveler le token" button (scopes `chat:read moderator:read:followers`); shows the token to paste into `.env`.
-- `src/Program.fs` — routes: `POST /webhooks/twitch` (message type read from the `Twitch-Eventsub-Message-Type` header: verification, notification, revocation), `GET /api/followers`, `POST /api/refresh-followers`, `GET /oauth/start`, `GET /oauth/callback`, `GET /health`, static UI from `wwwroot/`.
+- `src/Music.fs` — music server: one `Banque.Player` run at a time on its own thread, commands through a queue, state snapshot for the API and SSE; starts the score view (`View.fs`, `SCORE_PORT`). Off when the bank is not found.
+- `src/Program.fs` — routes: `POST /webhooks/twitch` (message type read from the `Twitch-Eventsub-Message-Type` header: verification, notification, revocation), `GET /api/followers`, `POST /api/refresh-followers`, `GET /oauth/start`, `GET /oauth/callback`, `GET /health`, static UI from `wwwroot/`, and `/api/music/*` (bank, state, events, play, pause, next, stop, volume) for the OBS dock `wwwroot/music.html`.
 
 **OSC contract with Pure Data** (UDP, `OSC_HOST:OSC_PORT`, default `127.0.0.1:9000`): the address/argument table is in README.md ("Adresses OSC envoyées"). The Pd patch depends on the exact wire format (address names, arg order, `s`/`i` types) — keep `Events.toOsc`, `Chat.fs` and that table in sync.
 
 ## Working in this repo
 
-- Keep it dependency-free: no Twitch SDK, no OSC or IRC library, no HTTP client library beyond `HttpClient`.
+- Keep it dependency-free: no Twitch SDK, no OSC or IRC library, no HTTP client library beyond `HttpClient` (the bank library, for the music, is the one exception).
 - Comments and user-facing strings (OAuth pages, README, logs) are in French.
 - Adding an EventSub subscription type touches three places: a case in `Events.TwitchEvent` + `parse`, its mapping in `toOsc`, and README.md's OSC table.

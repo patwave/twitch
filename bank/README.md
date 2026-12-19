@@ -15,7 +15,9 @@ de ce dépôt. La commande `bank` la trouve seule (voir plus bas) ; seuls les sc
 Une seule commande pour tout, à la manière de franz (`bank/cli/`, F#). Installation, à refaire
 après un changement du CLI : `dotnet fsi bank/cli/installer.fsx` (outil dotnet global). Les
 commandes et les options sont en anglais (`bank play 7 --score --duration 30`), les messages en
-français.
+français. Le code partagé avec le serveur de musique (`osc/`) est compilé dans la bibliothèque `bank/lib/BankLib.fsproj` :
+les fichiers de `bank/` et de `bank/cli/src/` qu'utilisent les deux, plus `Selection.fs` (désigner des mouvements) et
+`Player.fs` (le moteur de lecture de `bank play`, sans console ; `bank/cli/src/Play.fs` en est la console).
 
 ```sh
 bank list                       # mouvements numérotés : titre, durée, version jouée ou partition, statut
@@ -130,7 +132,7 @@ bank play 1 --score         # le MIDI brut de la partition
 bank play 1 --marker C      # une partie seule, du repère C au suivant
 ```
 
-La lecture est compilée dans la commande `bank` (`cli/src/Play.fs`, avec `Midi.fs`, `Excerpt.fs` et
+La lecture est compilée dans la bibliothèque `bank/lib` (`lib/Player.fs`, avec `Midi.fs`, `Excerpt.fs` et
 `Instrumentation.fs`) : elle démarre en un dixième de seconde. Après un changement de ces fichiers,
 réinstaller : `dotnet fsi bank/cli/installer.fsx`.
 

@@ -3,8 +3,9 @@
 ///
 /// La partition vient de score.fsx --svg : la source telle qu'elle produit le MIDI de la banque, chaque
 /// note, silence et barre marqué de son numéro de mesure (data-bar), le même que Midi.position. La
-/// gravure est gardée dans le dossier temporaire du système, par empreinte de ses entrées : elle n'est
-/// refaite que si la partition ou l'outil change.
+/// gravure est gardée dans ~/Library/Caches/bank-score, par empreinte de ses entrées : elle n'est refaite
+/// que si la partition ou l'outil change. Elle ne retarde jamais une lecture : faite d'avance (graverDavance)
+/// ou à côté de la lecture (afficherSansAttendre).
 module View
 
 open System
@@ -15,9 +16,9 @@ open System.Text
 
 /// État lu par la page : mouvement, pages SVG, mesure et position dans la mesure (0 à 1).
 type Etat =
-    { Id: string; Titre: string; Dossier: string; Pages: string list; Mesure: int; Fraction: float; Pause: bool }
+    { Id: string; Titre: string; Dossier: string; Pages: string list; Attente: bool; Mesure: int; Fraction: float; Pause: bool }
 
-let mutable private etat = { Id = ""; Titre = ""; Dossier = ""; Pages = []; Mesure = -1; Fraction = 0.0; Pause = false }
+let mutable private etat = { Id = ""; Titre = ""; Dossier = ""; Pages = []; Attente = false; Mesure = -1; Fraction = 0.0; Pause = false }
 let private verrou = obj ()
 let mutable private dernierAppel = DateTime.MinValue
 
@@ -49,7 +50,7 @@ async function load(s) {
   id = s.id; boxes.clear(); lines.clear(); systemTop = null; shown = null;
   document.getElementById('title').textContent = s.title;
   // gravure ratée (bank play l'écrit dans le terminal) : le dire ici plutôt qu'une page blanche
-  if (!s.pages.length) document.getElementById('title').textContent = s.title + ' · no score: engraving failed (see the bank play terminal)';
+  if (!s.pages.length) document.getElementById('title').textContent = s.title + (s.pending ? ' · engraving the score…' : ' · no score: engraving failed (see the log)');
   pagesDiv.querySelectorAll('.page').forEach(p => p.remove());
   for (const p of s.pages) {
     const div = document.createElement('div'); div.className = 'page';
@@ -178,8 +179,8 @@ let private servir (ctx: HttpListenerContext) =
         dernierAppel <- DateTime.Now
         let e = lock verrou (fun () -> etat)
         let pages = String.Join(",", e.Pages |> List.map json)
-        let s = sprintf "{\"version\":%s,\"id\":%s,\"title\":%s,\"pages\":[%s],\"bar\":%d,\"fraction\":%s,\"paused\":%b}"
-                    (json version) (json e.Id) (json e.Titre) pages e.Mesure (e.Fraction.ToString("0.000", Globalization.CultureInfo.InvariantCulture)) e.Pause
+        let s = sprintf "{\"version\":%s,\"id\":%s,\"title\":%s,\"pages\":[%s],\"bar\":%d,\"fraction\":%s,\"paused\":%b,\"pending\":%b}"
+                    (json version) (json e.Id) (json e.Titre) pages e.Mesure (e.Fraction.ToString("0.000", Globalization.CultureInfo.InvariantCulture)) e.Pause e.Attente
         repondre ctx 200 "application/json" (Encoding.UTF8.GetBytes s)
     elif chemin.StartsWith "/svg/" then
         let e = lock verrou (fun () -> etat)
@@ -191,8 +192,12 @@ let private servir (ctx: HttpListenerContext) =
         | _ -> repondre ctx 404 "text/plain" (Encoding.UTF8.GetBytes "not found")
     else repondre ctx 404 "text/plain" (Encoding.UTF8.GetBytes "not found")
 
+/// Serveur déjà démarré dans ce processus (le serveur de musique enchaîne plusieurs lectures).
+let mutable private demarre = false
+
 /// Démarre le serveur (local seulement) et ouvre la page si aucune n'est déjà ouverte.
 let demarrer (ouvrir: bool) (port: int) =
+    if demarre then true else
     let l = new HttpListener()
     l.Prefixes.Add(sprintf "http://127.0.0.1:%d/" port)
     try
@@ -206,6 +211,7 @@ let demarrer (ouvrir: bool) (port: int) =
         if ouvrir && (DateTime.Now - dernierAppel).TotalSeconds > 1.0 then
             Diagnostics.Process.Start("open", sprintf "http://127.0.0.1:%d/" port) |> ignore
         printfn "score view: http://127.0.0.1:%d/" port
+        demarre <- true
         true
     with e ->
         eprintfn "score view unavailable (port %d): %s" port e.Message
@@ -223,33 +229,98 @@ let private empreinte (oeuvre: string) (outils: string list) =
     let tout = fichiers |> List.collect (fun f -> List.ofArray (Encoding.UTF8.GetBytes(Path.GetFileName f)) @ List.ofArray (File.ReadAllBytes f))
     Convert.ToHexString(sha.ComputeHash(Array.ofList tout)).Substring(0, 12).ToLowerInvariant()
 
-/// Pages SVG d'un mouvement (son MIDI de partition), gravées par score.fsx si elles ne sont pas en cache.
-let preparer (scoreFsx: string) (outils: string list) (partition: string) =
+/// Cache des gravures : un dossier durable (~/Library/Caches sur macOS), pas le dossier temporaire, que le
+/// système vide : une partition gravée une fois le reste. L'ancien cache temporaire y est déplacé une fois.
+let private cache =
+    lazy
+        let racine =
+            if OperatingSystem.IsMacOS() then
+                Path.Combine(Environment.GetFolderPath Environment.SpecialFolder.UserProfile, "Library", "Caches", "bank-score")
+            else Path.Combine(Environment.GetFolderPath Environment.SpecialFolder.LocalApplicationData, "bank-score")
+        let svg = Path.Combine(racine, "svg")
+        let ancien = Path.Combine(Path.GetTempPath(), "bank-score", "svg")
+        if not (Directory.Exists svg) && Directory.Exists ancien then
+            Directory.CreateDirectory racine |> ignore
+            try Directory.Move(ancien, svg) with _ -> ()
+        svg
+
+/// Dossier de la gravure d'un mouvement (son MIDI de partition) : un par version de la partition et des outils.
+let private dossierDe (scoreFsx: string) (outils: string list) (partition: string) =
     let oeuvre = Path.GetDirectoryName partition
     let nom = Path.GetFileNameWithoutExtension partition
-    let dossier = Path.Combine(Path.GetTempPath(), "bank-score", "svg", nom + "-" + empreinte oeuvre (scoreFsx :: outils))
-    let pagesDe () =
-        if Directory.Exists dossier then
-            Directory.GetFiles(dossier, "*.svg") |> Array.map Path.GetFileName
-            // nom-1.svg, nom-2.svg … nom-10.svg : dans l'ordre des numéros
-            |> Array.sortBy (fun p -> let s = Path.GetFileNameWithoutExtension p in match Int32.TryParse(s.Substring(s.LastIndexOf '-' + 1)) with | true, n -> n | _ -> 0)
-            |> List.ofArray
-        else []
-    if (pagesDe ()).IsEmpty then
-        printfn "engraving the score for the view (once per version of the score)…"
-        let psi = Diagnostics.ProcessStartInfo("dotnet", RedirectStandardOutput = true, RedirectStandardError = true)
-        for a in [ "fsi"; scoreFsx; oeuvre; Path.GetFileName partition; "--svg"; dossier ] do psi.ArgumentList.Add a
-        use p = Diagnostics.Process.Start psi
-        let sortie = p.StandardOutput.ReadToEndAsync()
-        let erreurs = p.StandardError.ReadToEndAsync()
-        p.WaitForExit()
-        if p.ExitCode <> 0 then
-            eprintfn "score view: engraving failed\n%s%s" sortie.Result erreurs.Result
-    dossier, pagesDe ()
+    Path.Combine(cache.Value, nom + "-" + empreinte oeuvre (scoreFsx :: outils))
+
+/// Pages SVG gravées dans un dossier, dans l'ordre (nom-1.svg, nom-2.svg … nom-10.svg).
+let private pagesDe (dossier: string) =
+    if Directory.Exists dossier then
+        Directory.GetFiles(dossier, "*.svg") |> Array.map Path.GetFileName
+        |> Array.sortBy (fun p -> let s = Path.GetFileNameWithoutExtension p in match Int32.TryParse(s.Substring(s.LastIndexOf '-' + 1)) with | true, n -> n | _ -> 0)
+        |> List.ofArray
+    else []
+
+/// Grave un mouvement par score.fsx (plusieurs secondes : un processus dotnet fsi et LilyPond).
+let private graver (scoreFsx: string) (partition: string) (dossier: string) =
+    let psi = Diagnostics.ProcessStartInfo("dotnet", RedirectStandardOutput = true, RedirectStandardError = true)
+    for a in [ "fsi"; scoreFsx; Path.GetDirectoryName partition; Path.GetFileName partition; "--svg"; dossier ] do psi.ArgumentList.Add a
+    use p = Diagnostics.Process.Start psi
+    let sortie = p.StandardOutput.ReadToEndAsync()
+    let erreurs = p.StandardError.ReadToEndAsync()
+    p.WaitForExit()
+    if p.ExitCode <> 0 then
+        eprintfn "score view: engraving %s failed\n%s%s" (Path.GetFileName partition) sortie.Result erreurs.Result
+
+// Gravures : celle du mouvement qui joue part tout de suite, dans son propre fil ; celles demandées d'avance
+// (graverDavance) passent une à une dans un fil de fond. Une gravure prend une à deux minutes (LilyPond) :
+// d'avance, une lecture trouve sa partition prête ; sinon la lecture part quand même, la page suit.
+let private enCours = Collections.Generic.HashSet<string>()   // dossiers en cours de gravure
+
+/// Grave un mouvement s'il ne l'est pas déjà et que personne ne le grave ; puis le montre si la page l'attendait.
+let private graverUne (scoreFsx: string) (partition: string) (dossier: string) =
+    if (pagesDe dossier).IsEmpty && lock enCours (fun () -> enCours.Add dossier) then
+        try
+            printfn "engraving the score of %s…" (Path.GetFileNameWithoutExtension partition)
+            try graver scoreFsx partition dossier with e -> eprintfn "score view: %s" e.Message
+        finally
+            lock enCours (fun () -> enCours.Remove dossier |> ignore)
+    // le mouvement affiché attendait cette gravure : la page la montre (nouvel id : elle se recharge)
+    if not (pagesDe dossier).IsEmpty then
+        lock verrou (fun () ->
+            if etat.Dossier = dossier && etat.Attente then
+                etat <- { etat with Id = Path.GetFileName dossier; Pages = pagesDe dossier; Attente = false })
+
+let private fond = Collections.Concurrent.BlockingCollection<string * string * string>()
+let private graveurDeFond =
+    lazy
+        let t =
+            Threading.Thread((fun () ->
+                for (scoreFsx, partition, dossier) in fond.GetConsumingEnumerable() do
+                    graverUne scoreFsx partition dossier), IsBackground = true, Name = "engraving")
+        t.Start()
+
+/// Demande d'avance la gravure de mouvements (au démarrage du serveur de musique) ; ne bloque pas.
+let graverDavance (scoreFsx: string) (outils: string list) (partitions: string list) =
+    graveurDeFond.Force()
+    for p in partitions do
+        let dossier = dossierDe scoreFsx outils p
+        if (pagesDe dossier).IsEmpty then fond.Add((scoreFsx, p, dossier))
+
+/// Affiche un mouvement sans attendre sa gravure : pages en cache, sinon gravure lancée tout de suite à côté et
+/// page « en cours de gravure » jusqu'à ce qu'elle soit faite (la lecture, elle, part tout de suite).
+let afficherSansAttendre (scoreFsx: string) (outils: string list) (partition: string) =
+    let dossier = dossierDe scoreFsx outils partition
+    let pages = pagesDe dossier
+    let titre = Path.GetFileNameWithoutExtension partition
+    lock verrou (fun () ->
+        etat <- { etat with
+                    Id = Path.GetFileName dossier + (if pages.IsEmpty then "-pending" else "")
+                    Titre = titre; Dossier = dossier; Pages = pages; Attente = pages.IsEmpty
+                    Mesure = -1; Fraction = 0.0; Pause = false })
+    if pages.IsEmpty then
+        Threading.Thread((fun () -> graverUne scoreFsx partition dossier), IsBackground = true).Start()
 
 /// Le mouvement affiché.
 let afficher (id: string) (titre: string) (dossier: string) (pages: string list) =
-    lock verrou (fun () -> etat <- { etat with Id = id; Titre = titre; Dossier = dossier; Pages = pages; Mesure = -1; Fraction = 0.0; Pause = false })
+    lock verrou (fun () -> etat <- { etat with Id = id; Titre = titre; Dossier = dossier; Pages = pages; Attente = false; Mesure = -1; Fraction = 0.0; Pause = false })
 
 /// La mesure jouée et la position dans la mesure.
 let position (mesure: int) (fraction: float) (pause: bool) =

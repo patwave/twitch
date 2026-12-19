@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Music</title>
+  <!-- Dock d'OBS (Docks > Docks de navigateur personnalisés) : pilote le serveur de musique (src/Music.fs).
+       Étroit et sombre comme les docks d'OBS ; aucune bibliothèque. -->
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 8px; font: 13px system-ui, sans-serif; background: #1e1f24; color: #e4e4e8; }
+    .now { padding: 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; min-height: 52px; }
+    .now .title { font-weight: 600; }
+    .now .meta { color: #a0a0aa; font-size: 12px; margin-top: 2px; }
+    .now .error { color: #ff7b72; font-size: 12px; margin-top: 4px; }
+    .row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    button { flex: 1; padding: 6px 0; border: none; border-radius: 5px; background: #3c3f4a; color: #fff; cursor: pointer; font-size: 13px; }
+    button:hover { background: #4a4e5c; }
+    button.primary { background: #4f6bed; }
+    button.primary:hover { background: #3f5bdd; }
+    input[type=text] { flex: 1; min-width: 0; padding: 6px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; }
+    input[type=range] { flex: 1; }
+    .vol { width: 2.5em; text-align: right; color: #a0a0aa; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { display: flex; gap: 6px; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+    li:hover { background: #2b2d34; }
+    li.current { background: #33405f; }
+    li .num { width: 2.2em; text-align: right; color: #a0a0aa; flex: none; }
+    li .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    li .d { color: #a0a0aa; flex: none; }
+    li.todo .t { color: #a0a0aa; }
+    .work { color: #7d7d88; font-size: 11px; padding: 8px 6px 2px; text-transform: none; }
+    .hint { color: #7d7d88; font-size: 11px; margin: -4px 0 8px; }
+  </style>
+</head>
+<body>
+  <div class="now" id="now"><div class="meta">Connecting…</div></div>
+
+  <div class="row">
+    <button class="primary" id="play" title="Play what is in the field below">▶ Play</button>
+    <button id="pause">⏯ Pause</button>
+    <button id="next">⏭ Next</button>
+    <button id="stop">⏹ Stop</button>
+  </div>
+  <div class="row">
+    <span>Vol</span>
+    <input type="range" id="volume" min="0" max="100" step="1" value="85">
+    <span class="vol" id="volval">85</span>
+  </div>
+  <div class="row">
+    <input type="text" id="what" placeholder="To play: 28-39 1 12, Winter, keywords">
+  </div>
+  <div class="hint">Click a movement to add it, double-click to play it now.</div>
+  <div class="row">
+    <input type="text" id="filter" placeholder="Filter the bank">
+    <label><input type="checkbox" id="validated" checked> validated</label>
+  </div>
+  <ul id="bank"></ul>
+
+<script>
+const $ = id => document.getElementById(id);
+let bank = [], state = null, volumeDragging = false;
+
+const post = (path, body) =>
+  fetch('/api/music/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+    .then(r => r.json()).then(j => { if (j.error) showError(j.error); return j; })
+    .catch(e => showError(String(e)));
+
+const duration = s => { const m = Math.floor(s / 60), r = Math.round(s % 60); return m + ':' + String(r).padStart(2, '0'); };
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function showError(msg) {
+  const now = $('now');
+  let e = now.querySelector('.error');
+  if (!e) { e = document.createElement('div'); e.className = 'error'; now.appendChild(e); }
+  e.textContent = msg;
+}
+
+function renderState() {
+  const s = state;
+  let html;
+  if (!s) html = '<div class="meta">Server not answering</div>';
+  else if (s.playing && !s.movement) html = '<div class="title">Preparing…</div><div class="meta">engraving the score and loading the sounds</div>';
+  else if (s.playing) {
+    const title = s.title.includes(' — ') ? s.title.split(' — ') : ['', s.title];
+    html = `<div class="title">${esc(title[1])}</div>` +
+           `<div class="meta">${esc(title[0])}</div>` +
+           `<div class="meta">${s.rank} / ${s.total} · bar ${s.bar < 0 ? '–' : s.bar}${s.paused ? ' · paused' : ''}</div>`;
+  } else html = '<div class="meta">Stopped</div>';
+  if (s && s.error) html += `<div class="error">${esc(s.error)}</div>`;
+  $('now').innerHTML = html;
+  if (s && !volumeDragging) { $('volume').value = s.volume; $('volval').textContent = s.volume; }
+  renderBank();
+}
+
+function renderBank() {
+  const words = $('filter').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const onlyValidated = $('validated').checked;
+  const current = state && state.movement ? state.movement : '';
+  let html = '', work = '';
+  for (const m of bank) {
+    if (onlyValidated && m.status !== 'validated') continue;
+    const hay = (m.work + ' ' + m.title + ' ' + m.number).toLowerCase();
+    if (!words.every(w => hay.includes(w))) continue;
+    const w = m.work.replace(/^(validated|to-validate)\//, '');
+    if (w !== work) { work = w; html += `<li class="work">${esc(w)}</li>`; }
+    const isCurrent = state && state.title && state.title.endsWith(m.title);
+    html += `<li data-n="${m.number}" class="${m.status === 'validated' ? '' : 'todo'} ${isCurrent ? 'current' : ''}">` +
+            `<span class="num">${m.number}</span><span class="t">${esc(m.title)}</span><span class="d">${duration(m.duration)}</span></li>`;
+  }
+  $('bank').innerHTML = html;
+}
+
+$('bank').addEventListener('click', e => {
+  const li = e.target.closest('li[data-n]');
+  if (!li) return;
+  const what = $('what');
+  what.value = (what.value.trim() + ' ' + li.dataset.n).trim();
+});
+$('bank').addEventListener('dblclick', e => {
+  const li = e.target.closest('li[data-n]');
+  if (li) { $('what').value = li.dataset.n; post('play', { what: li.dataset.n }); }
+});
+$('play').onclick = () => post('play', { what: $('what').value });
+$('what').addEventListener('keydown', e => { if (e.key === 'Enter') post('play', { what: $('what').value }); });
+$('pause').onclick = () => post('pause');
+$('next').onclick = () => post('next');
+$('stop').onclick = () => post('stop');
+$('volume').addEventListener('input', e => { volumeDragging = true; $('volval').textContent = e.target.value; });
+$('volume').addEventListener('change', e => { volumeDragging = false; post('volume', { value: Number(e.target.value) }); });
+$('filter').addEventListener('input', renderBank);
+$('validated').addEventListener('change', renderBank);
+
+fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; renderBank(); })
+  .catch(() => showError('Music is off on the server (bank not found)'));
+
+function listen() {
+  const es = new EventSource('/api/music/events');
+  es.onmessage = e => { state = JSON.parse(e.data); renderState(); };
+  es.onerror = () => { state = null; renderState(); es.close(); setTimeout(listen, 2000); };
+}
+listen();
+</script>
+</body>
+</html>

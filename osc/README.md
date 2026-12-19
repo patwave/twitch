@@ -22,6 +22,35 @@ bash scripts/start-live.sh
 
 ---
 
+## Musique : le serveur joue la banque
+
+Le serveur fait aussi jouer la banque musicale par Pd, avec le moteur de `bank play`
+(`bank/lib/Player.fs`, partagé avec l'outil `bank`). Il trouve la banque comme `bank` (`BANK`, sinon
+le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans musique.
+
+- **Dans OBS** : le script `obs/scripts/music-server.lua` (OBS > Outils > Scripts) ouvre Pd (`bank pd`)
+  puis lance ce serveur au démarrage d'OBS, s'ils ne tournent pas déjà ; journal dans
+  `$TMPDIR/music-server.log`.
+- **Dock** : *Docks > Docks de navigateur personnalisés*, `http://127.0.0.1:3000/music.html`. La banque
+  (filtrable, validés seulement par défaut), lecture d'une suite (`28-39 1 12`, `Winter`, mots-clés,
+  comme `bank play`), pause, suivant, arrêt, volume général, morceau et mesure en cours.
+- **Partition** : source Navigateur d'OBS sur `http://127.0.0.1:9180` (mesure jouée surlignée). Au démarrage,
+  le serveur grave d'avance, une à une, les partitions qui manquent (une minute environ chacune, LilyPond ;
+  cache durable dans `~/Library/Caches/bank-score`). Une lecture n'attend jamais : si sa partition manque,
+  elle part quand même, la gravure passe devant et la page l'affiche dès qu'elle est prête.
+- **Son** : source « Capture audio macOS » sur l'application Pd.
+
+| Route | Rôle |
+|---|---|
+| `GET /api/music/bank` | mouvements, numérotés comme `bank list` |
+| `GET /api/music/state` | état : lecture, mouvement, rang, mesure, pause, volume, erreur |
+| `GET /api/music/events` | le même état en SSE, à chaque changement |
+| `POST /api/music/play` | `{ "what": "28-39 1 12" }` : remplace la lecture en cours |
+| `POST /api/music/pause`, `/next`, `/stop` | pause / reprise, mouvement suivant, arrêt |
+| `POST /api/music/volume` | `{ "value": 85 }` : volume général (0-100) |
+
+---
+
 ## Créer l'application sur dev.twitch.tv
 
 1. Aller sur **[dev.twitch.tv/console](https://dev.twitch.tv/console)** et se connecter.
@@ -79,6 +108,9 @@ En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui
 | `CHAT_OAUTH_TOKEN` | Token OAuth (scopes `chat:read` + `moderator:read:followers`) |
 | `CHAT_COMMAND_PREFIX` | Préfixe des commandes (défaut `!`) |
 | `OAUTH_REDIRECT_URI` | URL de callback pour « Renouveler le token » (ex. `http://localhost:3000/oauth/callback`), à déclarer dans la console Twitch |
+| `BANK` | Dossier de la banque musicale (défaut : le dépôt voisin `stream-midi`) |
+| `PD_REPLY_PORT` | Port où Pd répond (`/lecteur/fin`, `/lecteur/pret`), défaut 9011 |
+| `SCORE_PORT` | Port de la vue de la partition, défaut 9180 |
 
 ---
 
@@ -123,8 +155,9 @@ twitch/
 │   ├── Followers.fs       # liste followers (viewers autorisés)
 │   ├── Chat.fs            # chat IRC (TLS) → OSC
 │   ├── OAuth.fs           # « Renouveler le token »
+│   ├── Music.fs           # musique : la banque jouée par Pd (moteur de bank play)
 │   └── Program.fs         # serveur HTTP, routes
-├── wwwroot/               # UI (index.html)
+├── wwwroot/               # UI (index.html), dock de musique (music.html)
 ├── scripts/start-live.sh  # serveur + ngrok
 └── pd/                    # tes patches
 ```
