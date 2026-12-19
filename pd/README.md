@@ -8,7 +8,7 @@ fichiers arrivent par message, la soundfont par un `declare -path` relatif au pa
 ## Ouvrir
 
 `stream.pd`, la seule racine à ouvrir : il allume le DSP et règle le volume de `[else/out~]` à 0,85.
-`bank pd` l'ouvre : il prend `Pd-vst.app` s'il existe (copie de Pd re-signée avec l'autorisation
+`bank pd` l'ouvre, en application (`open -a`) : OBS peut alors capturer le son de Pd seul (« Capture audio macOS ») ; lancé directement, le binaire n'apparaît pas dans sa liste. Les options pour Pd passent par `-pdarg` et ne valent qu'au lancement. OBS ne liste que les applications dont une fenêtre est visible, et Pd ouvre les siennes sur le bureau actif : le script `obs/scripts/open-pd.lua` (OBS > Outils > Scripts) lance `bank pd` au démarrage d'OBS, sur son bureau, si Pd ne tourne pas déjà. Il prend `Pd-vst.app` s'il existe (copie de Pd re-signée avec l'autorisation
 `com.apple.security.cs.allow-unsigned-executable-memory`, sans laquelle la protection PACE des plugins UA tue
 Pd au chargement ; `vstplugin~ -p` ne la contourne pas), sinon le Pd le plus récent ; `--pd` ou `$PD` pour
 en choisir un autre, les autres options passent à Pd. `bank vst-clean` vide le cache de recherche de
@@ -50,7 +50,7 @@ stream.pd                    racine
  ├ [sortie $0]               compresseur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
  │                           le volume arrive par [r $1.volume.sortie] sur l'entrée gauche de out~ ;
  │                           seuil et ratio par [r $1.compression.sortie]
- └ /lecteur/fin, /lecteur/pret → [oscformat] → [osc.sortie localhost 9001]
+ └ /lecteur/fin, /lecteur/pret → [oscformat] → [osc.sortie localhost 9011]
 ```
 
 ## Contrat OSC
@@ -80,7 +80,7 @@ Entrée, UDP 9000 :
 | `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |
 | `/sortie/compression` | `i` seuil en dB, `i` ratio | compresseur du mélange (`else/compress~`, les deux canaux) ; au chargement −3 dB et 20 : un limiteur, que la musique de la banque (environ −29 dBFS efficaces) n'atteint presque jamais. Pour entendre une compression : seuil vers −35 à −25 dB |
 
-Sortie, UDP 9001 : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en réponse au ping.
+Sortie, UDP 9011 (9001 est le port OSC de Flash Guard dans OBS) : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en réponse au ping.
 
 ## Pièges mesurés
 

@@ -12,11 +12,11 @@ open System.IO
 let private dossiersApplications =
     [ "/Applications"; Path.Combine(Environment.GetFolderPath Environment.SpecialFolder.UserProfile, "Applications") ]
 
-/// Binaire en ligne de commande d'une application Pd (Contents/Resources/bin/pd), ou le chemin donné s'il
-/// désigne déjà un exécutable.
+/// Une application Pd (qui contient Contents/Resources/bin/pd), ou le chemin donné s'il désigne un
+/// exécutable.
 let private binaire (chemin: string) =
     let dansApp = Path.Combine(chemin, "Contents", "Resources", "bin", "pd")
-    if Directory.Exists chemin && File.Exists dansApp then Some dansApp
+    if Directory.Exists chemin && File.Exists dansApp then Some chemin
     elif File.Exists chemin then Some chemin
     else None
 
@@ -42,7 +42,10 @@ let trouverPd (option: string option) =
         | Some b -> b
         | None -> failwith "Pd not found: give --pd <Pd.app>, or $PD"
 
-/// Lance Pd au premier plan sur stream.pd ; les autres arguments passent à Pd tels quels.
+/// Lance Pd sur stream.pd ; les autres arguments passent à Pd tels quels. Une application est ouverte par
+/// `open -a`, comme depuis le Finder : macOS la voit alors comme une application, et OBS peut capturer son
+/// son seul (« Capture audio macOS ») ; le binaire lancé directement n'y apparaît pas. Sa console est celle
+/// de la fenêtre de Pd. Un exécutable donné par --pd ou $PD est lancé au premier plan, comme avant.
 let lancer (outils: string) (args: string list) =
     let rec separer pd acc = function
         | "--pd" :: p :: r -> separer (Some p) acc r
@@ -54,8 +57,15 @@ let lancer (outils: string) (args: string list) =
     if not (File.Exists patch) then failwithf "patch not found: %s" patch
     printfn "pd: %s" pd
     printfn "patch: %s" patch
-    let psi = ProcessStartInfo(pd, UseShellExecute = false)
-    for o in options @ [ "-open"; patch ] do psi.ArgumentList.Add o
+    let app = Directory.Exists pd
+    let psi = ProcessStartInfo((if app then "open" else pd), UseShellExecute = false)
+    let arguments =
+        // L'interface de Pd ne passe au moteur que ce qui suit -pdarg (un mot chacun) ; elle prendrait un
+        // argument seul pour un port. Ces options ne valent qu'au lancement, pas pour un Pd déjà ouvert.
+        if app then
+            [ "-a"; pd; patch ] @ (if options.IsEmpty then [] else "--args" :: List.collect (fun o -> [ "-pdarg"; o ]) options)
+        else options @ [ "-open"; patch ]
+    for o in arguments do psi.ArgumentList.Add o
     use p = Process.Start psi
     p.WaitForExit()
     p.ExitCode

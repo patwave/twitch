@@ -173,9 +173,9 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
 
     // Retour de Pd : /lecteur/pret et /lecteur/fin, sans argument ; on ne décode que l'adresse.
     let retour =
-        try new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--reply" "9001")))
+        try new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--reply" "9011")))
         with :? SocketException ->
-            eprintfn "port %s already in use: another bank play is still running (stop it with q or Ctrl-C)" (opt "--reply" "9001")
+            eprintfn "port %s already in use: another bank play is still running (stop it with q or Ctrl-C)" (opt "--reply" "9011")
             exit 1
     let finRecue = new Threading.AutoResetEvent(false)
     let pretRecu = new Threading.AutoResetEvent(false)

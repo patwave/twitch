@@ -27,7 +27,7 @@ let aide = """bank — the stream's music bank
                                 --no-view        no score in the browser (otherwise shown at
                                                  http://127.0.0.1:9180, current bar highlighted;
                                                  --view-port <n> to change the port)
-                                --volume <0-100> --speed <%>   --port 9000 --reply 9001 --host
+                                --volume <0-100> --speed <%>   --port 9000 --reply 9011 --host
                                 --threshold <dB> --ratio <n>   compression of the mix (default -3 dB, 20)
                                 keys while playing:
                                   space pause, n next, q quit, + / - speed (10 %)
@@ -41,9 +41,10 @@ let aide = """bank — the stream's music bank
                                 of each open moment, estimated length; without a name: the programs
   bank status [works]           what is up to date, out of date or edited by hand (fingerprints)
   bank run [works] [--force]    rebuild and interpret again what changed, and only that
-  bank pd [--pd <app>] [opts…]  open pd/stream.pd in Pd, in the foreground; Pd: --pd, $PD, else
-                                Pd-vst.app (loads PACE-protected plugins), else the newest Pd*.app;
-                                other options go to Pd (-audiodev 2…)
+  bank pd [--pd <app>] [opts…]  open pd/stream.pd in Pd; Pd: --pd, $PD, else Pd-vst.app (loads
+                                PACE-protected plugins), else the newest Pd*.app; an app is
+                                opened as an app (so OBS can capture its sound alone), a binary
+                                runs in the foreground; other options go to Pd (-audiodev 2…)
   bank vst-clean                remove vstplugin~'s search caches (found and ignored plugins)
   bank doctor                   descriptions, sounds, events, played versions, duration vs target
   bank validate <what>          mark movements as validated (numbers, works or keywords, as for
