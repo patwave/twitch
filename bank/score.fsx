@@ -8,7 +8,8 @@
 // temporaire du système, puis s'ouvre (Aperçu). Liste aussi, mesure par mesure, ce que score.patch
 // change dans la partition (indications, respirations, mesures, nuances), d'après les événements
 // exportés par events.ly avec et sans lui.
-#load "Interpretation.fsx"
+#r "nuget: Tomlyn, 0.19.0"
+#load "Midi.fs" "Interpretation.fs"
 open System
 open System.Diagnostics
 open System.IO

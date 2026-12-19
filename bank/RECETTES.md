@@ -15,7 +15,8 @@ la main », on s'arrête et on demande** : ce sont des choix musicaux ou du code
 - **Jamais de commit ni de push sans demande.** Jamais d'enregistrement audio dans un dépôt.
 - Une erreur d'écriture de la partition se corrige dans la partition (`score.patch`, `edits.json`), jamais
   dans les scripts.
-- Après un changement d'un outil de `bank/cli/` : `dotnet fsi ~/repo/twitch/bank/cli/installer.fsx`.
+- Après un changement d'un outil de `bank/cli/` ou d'une étape d'interprétation (`Tempo.fs`, `Phrase.fs`…,
+  compilées dans `bank`) : `dotnet fsi ~/repo/twitch/bank/cli/installer.fsx`.
 - **Mesurer, ne pas déduire** : une valeur (tempo, numéro de mesure, durée) se lit dans les fichiers produits,
   pas en calculant de tête.
 
@@ -52,7 +53,11 @@ C'est bon quand `prepare` finit par `prepare OK`. Sinon, selon le message :
 |---|---|---|
 | `allow list: source refused` + `function refused: …` | du Scheme dans la source (souvent de la gravure seule) | retouche `"stage": "review"` dans `edits.json` qui retire la fonction **et** ses appels ; un fichier refusé est contrôlé même s'il n'est plus inclus : vider aussi sa définition |
 | `LilyPond failed` + `Guile … Expecting integer` | syntaxe ancienne (ex. `\ottava #0|` collé) | retouche sans `stage` (après conversion), voir le texte converti dans `corrections.patch` |
-| `no *-score.ly, and N .ly files with a \score block` | l'œuvre publie aussi ses parties séparées | `"scoreFile": "<partition générale>.ly"` dans `build.json` |
+| `no *-score.ly, and N .ly files with a \score block` | l'œuvre publie aussi ses parties séparées | `"scoreFile": "<partition générale>.ly"` dans `build.json` (soliste et piano : souvent `Piano.ly` ; la portée du soliste y est sans nom, voir la section 5) |
+| `LilyPond failed` sans autre message | pas de bloc `\midi` (ex. `%\midi{}` en commentaire) ; `prepare` n'affiche que les lignes d'erreur de LilyPond | retouche `review` qui rétablit `\midi{}`, **et `\layout{}`** s'il est commenté aussi : un `\score` avec un `\midi` seul ne grave plus rien (page blanche dans `bank play`) |
+| convert-ly : `impossible de déterminer la version`, puis erreurs de syntaxe (`-\|`, `\times`…) | un `.lyi` inclus sans `\version`, donc jamais converti | retouche `review` qui ajoute en tête de chaque `.lyi` le `\version` de la source |
+| `unexpected MUSIC_IDENTIFIER` sur `\deprecateddim` | la source redéfinit `\dim` ; convert-ly le renomme | retouche sans `stage` qui remet `\dim` |
+| `edit found 0 time(s)` sur un `before` de plusieurs lignes | fins de ligne CRLF dans le fichier (`file <fichier>` le dit) | écrire `\r\n` dans le `before` |
 | `DIFFERENCE from reference` | voir la section 4 | — |
 | `no published reference to compare` | pas de MIDI publié pour ce bloc | normal ; la construction le dit aussi |
 
@@ -80,6 +85,8 @@ dotnet fsi ~/repo/twitch/bank/refdiff.fsx reference/<ref>.mid <préfixe>-1.mid
 | vraies notes manquantes | défaut de conversion | **rendre la main** |
 
 Accepter = dans `build.json`, la cible prend `"acceptedDifference": "<ce qui a été vérifié, la date, où>"`.
+`"differenceType": "durations"` seulement quand les attaques sont identiques ; sinon `acceptedDifference` seul.
+`refdiff.fsx` ne dit pas si une note en plus re-frappe une note qui sonne déjà : le vérifier dans les deux MIDI.
 Puis `bank run <Œuvre>` doit dire `accepted difference` et `build OK`.
 
 ## 5. Pistes nommées
@@ -93,6 +100,9 @@ peut pas la désigner. Sans nom : retouche `"stage": "review"` qui remplace `\ne
 Partir d'un descriptif existant du même genre : piano (`Debussy/Arabesques/1`), cordes (`Bach/Air`), soliste et
 accompagnement (`Faure/DollyBerceuse`), opéra en réduction (`Verdi/TraviataBrindisi`).
 
+Le `events.tsv` n'existe qu'après un premier `bank run` : écrire d'abord un descriptif minimal (tête, une voix
+par piste), lancer `bank run`, puis lire la forme et compléter.
+
 La forme d'abord : `dotnet fsi ~/repo/twitch/bank/form.fsx $PWD/<préfixe>-1.events.tsv`. Elle donne, par mesure,
 les reprises du matériau (`= n`), la note la plus aiguë et les indications.
 
@@ -104,7 +114,10 @@ En tête :
   montre le résultat). Sans indication dans la partition, ou avec un métronome écrit : `[[tempo]] bar = 1,
   bpm = N`, et **`bpm` se compte dans la battue de la mesure** (3/8 battu à un temps : la mesure ; 6/8 : la
   noire pointée), pas toujours en noires. Un terme absent de la table s'y ajoute, avec un commentaire daté.
-  Un tempo choisi sans indication écrite : le dire en commentaire, et le signaler.
+  Un tempo choisi sans indication écrite : le dire en commentaire, et le signaler. `bank tempo` exige un
+  `tempo_marking` reconnu même quand un `[[tempo]]` est à la mesure 1.
+- Les tables `[[tempo]]`, `[[dynamics]]`… viennent **après** toutes les clés de tête : en TOML, une clé écrite
+  après une table lui appartient (`bars` placé après un `[[tempo]]` disparaît de la tête).
 - **Nuance** : si la partition n'écrit rien au début, `[[dynamics]] bar = 1, level = "piano"` (niveaux :
   `[dynamics]` de `interpretation.toml`).
 
@@ -128,7 +141,7 @@ source). Un fait incertain se dit « à vérifier », ou ne s'écrit pas. Jamais
 ## 7. Construire, interpréter, vérifier
 
 ```sh
-bank run <Œuvre>          # construction puis interprétation ; refait seulement ce qui a changé
+bank run <quoi>           # comme pour play : numéro, nom de mouvement (chapitres-2), œuvre (Villanelle) ou chemin ; refait seulement ce qui a changé
 bank status               # rien ne doit rester « out of date »
 bank info <Œuvre>         # le descriptif relu : passages, mesures, intentions
 bank list <mot>           # le mot trouve-t-il le morceau et ses passages ?

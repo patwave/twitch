@@ -179,6 +179,19 @@ let secondes (division: int) (carte: (int * int) list) (tick: int) =
     | premier :: suite -> go 0.0 premier suite
     | [] -> float tick * 0.5 / float division
 
+/// Inverse de `secondes` : tick (fractionnaire) atteint après `s` secondes, selon la carte de tempo.
+let tickA (division: int) (carte: (int * int) list) (s: float) =
+    let rec go acc (prec: int * int) reste =
+        let t0, us = prec
+        match reste with
+        | (t1, us1) :: suite ->
+            let fin = acc + float (t1 - t0) * float us / 1e6 / float division
+            if fin <= s then go fin (t1, us1) suite else float t0 + (s - acc) * 1e6 * float division / float us
+        | [] -> float t0 + (s - acc) * 1e6 * float division / float us
+    match carte with
+    | premier :: suite -> go 0.0 premier suite
+    | [] -> s * float division / 0.5
+
 /// Méta texte de la levée (\partial), posé au tick 0 par tempo.fsx dans la version jouée : « pickup <ticks> ».
 let metaLevee (ticks: int) = Meta(0x01, Text.Encoding.ASCII.GetBytes(sprintf "pickup %d" ticks))
 

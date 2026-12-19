@@ -48,6 +48,8 @@ let id = null, boxes = new Map(), last = null, shown = null;
 async function load(s) {
   id = s.id; boxes.clear(); lines.clear(); systemTop = null; shown = null;
   document.getElementById('title').textContent = s.title;
+  // gravure ratée (bank play l'écrit dans le terminal) : le dire ici plutôt qu'une page blanche
+  if (!s.pages.length) document.getElementById('title').textContent = s.title + ' · no score: engraving failed (see the bank play terminal)';
   pagesDiv.querySelectorAll('.page').forEach(p => p.remove());
   for (const p of s.pages) {
     const div = document.createElement('div'); div.className = 'page';

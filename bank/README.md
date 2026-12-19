@@ -77,21 +77,25 @@ dotnet fsi bank/interpret.fsx <banque>/to-validate/Vivaldi/Summer      # les qua
 dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour écouter l'effet de chacun
 ```
 
-| outil | rôle | réglages |
+| étape | rôle | réglages |
 |---|---|---|
-| `tempo.fsx` | indications (Adagio, Presto…, Tempo primo) → carte de tempo, selon la battue de la mesure ; levée (`\partial`, exportée par `events.ly`) : mesure 0, posée dans la version jouée (méta `pickup`) pour que tous les outils numérotent comme la partition ; points d'orgue (sur une note ou un silence) ; silence aux doubles barres où la mesure change et aux `\breathe` (qui remplacent celui d'une double barre dans la même mesure) ; retour sans indication à une mesure déjà jouée : son tempo ; indications relatives (Un poco mosso, Calmato, a Tempo : un facteur sur le terme en cours) et progressives (En animant, rit., morendo, tout « peu à peu » : atteintes pas à pas à l'indication suivante ; une correction `[[tempo]]` les interrompt) | `[terms]`, `[relative-terms]`, `[beat]`, `[fermata]`, `[double_bar]` ; `[[tempo]]` du descriptif pour corriger (`bpm`, ou `marking` pour une indication que la partition a oubliée, `breath = true` pour y déplacer la respiration de la double barre), `[beat]` du descriptif pour changer la battue d'une mesure, `relative_terms = { calmato = 1.05 }` pour changer un facteur dans une œuvre |
-| `dynamics.fsx` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; soufflets, et « cresc. », « dim. », « morendo » écrits en texte (partagés entre les portées d'un même instrument) ; Solo / Tutti ; voix de dessus d'un clavier (`voicing = "top"` sur ses voix) : la note la plus haute qui sonne passe devant, les autres reculent | `[dynamics]`, `[solo-tutti]` |
-| `phrase.fsx` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées (forme sur toute la série : tiré / poussé, montée vers la note qui change), liaison de deux notes (la seconde plus légère), figuration qui suit la ligne (« high loud » du KTH), ponctuation et sauts (règles du KTH : micro-respiration en fin de groupe, note détachée avant un grand intervalle), longueurs, notes répétées alternées sur un canal jumeau (11 à 16, comme tiré / poussé ; `bank play` lui donne le son, le volume et la coupure de sa voix), variation lente bornée | `[phrase]`, `[appui]` |
-| `ornaments.fsx` | trilles (départ supérieur appuyé, accélération, tour, sauf devant un silence : le trille finit sur la note écrite) et mordants, en temps réel ; chaque trille est marqué legato (contrôleur 68 et méta `trill <note>`) pour que `bank play` le rende selon le son ; arpèges (`\arpeggio`) égrenés du grave à l'aigu, à travers les deux mains quand elles sont marquées ensemble | `[ornaments.*]` |
-| `pedal.fsx` | pédale de résonance (contrôleur 64) déduite de l'harmonie pour les voix `pedal = "auto"` : syncopée, relevée avec l'attaque de chaque nouvelle harmonie, levée aux silences | `[pedal]` |
+| `Tempo.fs` | indications (Adagio, Presto…, Tempo primo) → carte de tempo, selon la battue de la mesure ; levée (`\partial`, exportée par `events.ly`) : mesure 0, posée dans la version jouée (méta `pickup`) pour que tous les outils numérotent comme la partition ; points d'orgue (sur une note ou un silence) ; silence aux doubles barres où la mesure change et aux `\breathe` (qui remplacent celui d'une double barre dans la même mesure) ; retour sans indication à une mesure déjà jouée : son tempo ; indications relatives (Un poco mosso, Calmato, a Tempo : un facteur sur le terme en cours) et progressives (En animant, rit., morendo, tout « peu à peu » : atteintes pas à pas à l'indication suivante ; une correction `[[tempo]]` les interrompt) | `[terms]`, `[relative-terms]`, `[beat]`, `[fermata]`, `[double_bar]` ; `[[tempo]]` du descriptif pour corriger (`bpm`, ou `marking` pour une indication que la partition a oubliée, `breath = true` pour y déplacer la respiration de la double barre), `[beat]` du descriptif pour changer la battue d'une mesure, `relative_terms = { calmato = 1.05 }` pour changer un facteur dans une œuvre |
+| `Dynamics.fs` | Piano, Forte, Pianissimo… → vélocité de base, par portée ; soufflets, et « cresc. », « dim. », « morendo » écrits en texte (partagés entre les portées d'un même instrument) ; Solo / Tutti ; voix de dessus d'un clavier (`voicing = "top"` sur ses voix) : la note la plus haute qui sonne passe devant, les autres reculent | `[dynamics]`, `[solo-tutti]` |
+| `Phrase.fs` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées (forme sur toute la série : tiré / poussé, montée vers la note qui change), liaison de deux notes (la seconde plus légère), figuration qui suit la ligne (« high loud » du KTH), ponctuation et sauts (règles du KTH : micro-respiration en fin de groupe, note détachée avant un grand intervalle), longueurs, notes répétées alternées sur un canal jumeau (11 à 16, comme tiré / poussé ; `bank play` lui donne le son, le volume et la coupure de sa voix), variation lente bornée | `[phrase]`, `[appui]` |
+| `Ornaments.fs` | trilles (départ supérieur appuyé, accélération, tour, sauf devant un silence : le trille finit sur la note écrite) et mordants, en temps réel ; chaque trille est marqué legato (contrôleur 68 et méta `trill <note>`) pour que `bank play` le rende selon le son ; arpèges (`\arpeggio`) égrenés du grave à l'aigu, à travers les deux mains quand elles sont marquées ensemble | `[ornaments.*]` |
+| `Pedal.fs` | pédale de résonance (contrôleur 64) déduite de l'harmonie pour les voix `pedal = "auto"` : syncopée, relevée avec l'attaque de chaque nouvelle harmonie, levée aux silences | `[pedal]` |
 
 Pour comparer à un enregistrement : `dotnet fsi bank/audioalign.fsx <mouvement>.mid <mouvement>.played.mid <audio>` aligne
 l'enregistrement sur la partition (chroma et DTW, décodage par `ffmpeg`) et donne, mesure par mesure, sa durée et son niveau
 en face des nôtres. L'enregistrement n'est ni copié ni modifié.
 
 Les positions viennent de `<mouvement>.events.tsv`, exporté par LilyPond pendant `build.fsx`
-(`events.ly`, qui ne change pas le MIDI ; une liaison de phrasé `\( \)` y compte comme une liaison). Bibliothèques : `Midi.fs` (lecture/écriture, aussi compilée dans `bank`),
-`Interpretation.fsx` (table, événements). Les sources Mutopia (fac-similés baroques) portent peu
+(`events.ly`, qui ne change pas le MIDI ; une liaison de phrasé `\( \)` y compte comme une liaison). Bibliothèques : `Midi.fs` (lecture/écriture), `Interpretation.fs` (table, événements).
+
+Les étapes sont des modules compilés dans `bank` (`Interpret.fs` les enchaîne dans le même processus :
+environ 0,2 s par mouvement, contre 10 s quand chaque étape démarrait son propre `dotnet fsi`). Chaque
+`.fsx` du même nom (`tempo.fsx`…, `interpret.fsx`) n'est qu'une enveloppe qui charge le module, pour lancer
+une étape seule. Une modification d'une étape demande de réinstaller `bank` (`bank/cli/installer.fsx`). Les sources Mutopia (fac-similés baroques) portent peu
 d'articulation : quelques liaisons, des trilles, presque aucun staccato. Le reste du phrasé repose sur
 l'harmonie et la mesure.
 
@@ -145,9 +149,9 @@ comment le rendre. Voir `pd/README.md`.
 
 Un son se rend soit par soundfont (`sfont = { … }`), soit par un instrument SFZ (`sfz = { file = "…" }`,
 chemin cherché dans `stream-midi/soundfonts`, par exemple `VSCO-2-CE/ViolinEns-KS.sfz`). Un son SFZ est joué
-par un `[else/sfz~]` propre à la voix, à sec ; `hall` (0-127, 64 par défaut) règle son envoi vers la salle
-commune du lecteur. Une soundfont porte sa salle dans ses échantillons : `hall` y vaut 0 par défaut et ne
-sert pas encore (ses voix sortent mélangées par `[sfont~]`). Les autres clés (`trill`, `trill_velocity`,
+par un `[else/sfz~]` propre à la voix, à sec, et un son de soundfont par une `[else/sfont~]` propre à la voix ;
+`hall` (0-127, 64 par défaut, 0 pour un plugin) règle l'envoi de la voix vers la salle commune du lecteur.
+Les autres clés (`trill`, `trill_velocity`,
 `ring`, `volume`) valent pour les deux.
 
 Un son SFZ peut aussi porter `compress = { threshold, ratio, gain }` : seuil en dB plein échelle, ratio, gain de

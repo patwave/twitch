@@ -62,7 +62,9 @@ let private ensembleAvec ancienne (chemins: string seq) =
 /// l'emplacement des dossiers : les lignes « nom=empreinte » sont triées, pas les chemins.
 let ensemble chemins = ensembleAvec false chemins
 
-type Trace = { Entrees: string; Sorties: Map<string, string> }
+/// Echelle : le tempo_scale avec lequel la version jouée a été faite (interprétation seulement) ; bank play
+/// s'en sert pour enregistrer une vitesse même quand le descriptif a changé depuis.
+type Trace = { Entrees: string; Sorties: Map<string, string>; Echelle: float option }
 
 type Etat =
     | AJour
@@ -80,13 +82,18 @@ let lire (oeuvre: string) : Map<string, Trace> =
         [ for e in doc.EnumerateObject() ->
             e.Name,
             { Entrees = e.Value.GetProperty("inputs").GetString()
-              Sorties = [ for s in e.Value.GetProperty("outputs").EnumerateObject() -> s.Name, s.Value.GetString() ] |> Map.ofList } ]
+              Sorties = [ for s in e.Value.GetProperty("outputs").EnumerateObject() -> s.Name, s.Value.GetString() ] |> Map.ofList
+              Echelle = match e.Value.TryGetProperty "tempo_scale" with | true, v -> Some(v.GetDouble()) | _ -> None } ]
         |> Map.ofList
 
 let ecrire (oeuvre: string) (traces: Map<string, Trace>) =
     let o = Collections.Generic.SortedDictionary<string, obj>()
     for KeyValue(k, t) in traces do
-        o[k] <- {| inputs = t.Entrees; outputs = Collections.Generic.SortedDictionary<string, string>(t.Sorties) |}
+        let e = Collections.Generic.Dictionary<string, obj>()
+        e["inputs"] <- t.Entrees
+        e["outputs"] <- Collections.Generic.SortedDictionary<string, string>(t.Sorties)
+        match t.Echelle with Some x -> e["tempo_scale"] <- x | None -> ()
+        o[k] <- e
     File.WriteAllText(chemin oeuvre, JsonSerializer.Serialize(o, JsonSerializerOptions(WriteIndented = true)) + "\n")
 
 /// État d'une étape `cle` de l'œuvre, d'après ses entrées et ses sorties actuelles.
@@ -103,4 +110,4 @@ let etat (traces: Map<string, Trace>) (cle: string) (entrees: string seq) (sorti
         else AJour
 
 let tracer (traces: Map<string, Trace>) (cle: string) (entrees: string seq) (sorties: string list) =
-    traces.Add(cle, { Entrees = ensemble entrees; Sorties = sorties |> List.map (fun s -> Path.GetFileName s, fichier s) |> Map.ofList })
+    traces.Add(cle, { Entrees = ensemble entrees; Sorties = sorties |> List.map (fun s -> Path.GetFileName s, fichier s) |> Map.ofList; Echelle = None })

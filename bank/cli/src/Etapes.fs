@@ -33,8 +33,8 @@ let sortiesConstruire (o: Oeuvre) =
 
 let entreesInterpreter (racine: string) (mid: string) =
     [ yield mid; yield evenements mid; yield descriptif mid; yield Path.Combine(racine, "interpretation.toml")
-      for s in [ "interpret.fsx"; "tempo.fsx"; "dynamics.fsx"; "phrase.fsx"; "ornaments.fsx"; "pedal.fsx"
-                 "Midi.fs"; "Interpretation.fsx" ] -> script s ]
+      for s in [ "Interpret.fs"; "Tempo.fs"; "Dynamics.fs"; "Phrase.fs"; "Ornaments.fs"; "Pedal.fs"
+                 "Midi.fs"; "Interpretation.fs" ] -> script s ]
 
 let cleInterpreter (mid: string) = "interpret/" + Path.GetFileNameWithoutExtension mid
 
@@ -58,11 +58,29 @@ let construire racine (o: Oeuvre) =
 
 /// Interprète un mouvement et note ses empreintes.
 let interpreter racine (o: Oeuvre) (mid: string) =
-    let code = lancer [ script "interpret.fsx"; mid ]
-    if code <> 0 then failwithf "%s: interpretation failed" (Path.GetFileName mid)
+    // dans le processus de la CLI (Interpret.fs compilé) : plus de dotnet fsi par étape
+    try Interpret.run [| mid |]
+    with e -> failwithf "%s: interpretation failed: %s" (Path.GetFileName mid) e.Message
+    // tempo_scale lu au moment où la version jouée est faite, noté avec ses empreintes (voir bank play)
+    let echelle = try Instrumentation.lireEchelleTempo mid with _ -> 1.0
     Empreintes.lire o.Dossier
     |> fun t -> Empreintes.tracer t (cleInterpreter mid) (entreesInterpreter racine mid) [ joue mid ]
+    |> fun t -> t.Add(cleInterpreter mid, { t[cleInterpreter mid] with Echelle = Some echelle })
     |> Empreintes.ecrire o.Dossier
+
+/// tempo_scale avec lequel la version jouée de `mid` a été faite : celui noté à l'interprétation, tant que la
+/// version jouée n'a pas été touchée depuis ; pour une version faite avant cette note, celui du descriptif si
+/// elle est à jour ; sinon inconnu (None).
+let echelleJouee racine (mid: string) =
+    let traces = Empreintes.lire (Path.GetDirectoryName mid)
+    match traces.TryFind(cleInterpreter mid) with
+    | None -> None
+    | Some t ->
+        let intacte = t.Sorties.TryFind(Path.GetFileName(joue mid)) = Some(Empreintes.fichier (joue mid))
+        match t.Echelle with
+        | Some x when intacte -> Some x
+        | None when etatInterpreter racine mid traces = Empreintes.AJour -> Some(try Instrumentation.lireEchelleTempo mid with _ -> 1.0)
+        | _ -> None
 
 // ── Durée d'un MIDI (carte de tempo comprise) ───────────────────────────────────────────────────
 

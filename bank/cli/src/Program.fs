@@ -153,6 +153,11 @@ let designer racine (quoi: string list) =
                                   | Some m -> m
                                   | None -> failwithf "no movement #%d (bank list)" n)
         else
+            // nom exact d'un mouvement (autumn-2-adagio-molto) : lui seul, avant la recherche par mots, qui le
+            // trouverait aussi dans le descriptif du mouvement précédent (next = "autumn-2-adagio-molto")
+            let nomDe (m: Doctor.Mouvement) = Path.GetFileNameWithoutExtension m.Mid
+            let parNom = quoi |> List.map (fun a -> tous |> List.tryFind (fun m -> nomDe m = a))
+            if parNom |> List.forall Option.isSome then parNom |> List.choose id else
             let parOeuvre = try Some(choisir racine quoi) with _ -> None
             match parOeuvre with
             | Some os -> tous |> List.filter (fun m -> os |> List.exists (fun o -> o.Dossier = m.Oeuvre.Dossier))
@@ -272,18 +277,34 @@ let oeuvresDansLOrdre racine noms =
                |> List.map (fun (d, l) -> d, l |> List.map snd |> List.min) |> Map.ofList
     choisir racine noms |> List.sortBy (fun o -> rang.TryFind o.Dossier |> Option.defaultValue System.Int32.MaxValue)
 
+/// Œuvres et mouvements désignés pour run et status : tout sans argument ; sinon comme pour play (numéros,
+/// noms de mouvements, œuvres, chemins, mots-clés), dans l'ordre du catalogue. Une œuvre désignée en entier
+/// garde tous ses mouvements, même ceux qui n'ont pas encore de descriptif.
+let ciblesDe racine (noms: string list) =
+    if noms.IsEmpty then oeuvresDansLOrdre racine [] |> List.map (fun o -> o, mouvements o)
+    else
+        let parOeuvre = try Some(oeuvresDansLOrdre racine noms) with _ -> None
+        match parOeuvre with
+        | Some os when not (noms |> List.forall (fun a -> fst (System.Int32.TryParse(a.Split('-')[0])))) ->
+            os |> List.map (fun o -> o, mouvements o)
+        | _ ->
+            designer racine noms
+            |> List.sortBy (fun m -> m.Numero)
+            |> List.groupBy (fun m -> m.Oeuvre.Dossier)
+            |> List.map (fun (_, ms) -> ms.Head.Oeuvre, ms |> List.map (fun m -> m.Mid))
+
 let status racine noms =
-    for o in oeuvresDansLOrdre racine noms do
+    for o, mouvementsChoisis in ciblesDe racine noms do
         let traces = Empreintes.lire o.Dossier
         printfn "%s\n  build               %s" (gras o.Nom) (afficherEtat (Etapes.etatConstruire racine o traces))
-        for m in mouvements o do
+        for m in mouvementsChoisis do
             printfn "  %-36s %s" (Path.GetFileNameWithoutExtension m) (afficherEtat (Etapes.etatInterpreter racine m traces))
 
 let run racine (args: string list) =
     let force = args |> List.contains "--force"
     let noms = args |> List.filter (fun a -> a <> "--force")
     let mutable faits = 0
-    for o in oeuvresDansLOrdre racine noms do
+    for o, mouvementsChoisis in ciblesDe racine noms do
         let traces = Empreintes.lire o.Dossier
         match Etapes.etatConstruire racine o traces with
         | Empreintes.Retouche fs when not force ->
@@ -294,7 +315,7 @@ let run racine (args: string list) =
             Etapes.construire racine o
             faits <- faits + 1
         let traces = Empreintes.lire o.Dossier
-        for m in mouvements o do
+        for m in mouvementsChoisis do
             match Etapes.etatInterpreter racine m traces with
             | Empreintes.Retouche fs when not force ->
                 printfn "%s: edited by hand; nothing overwritten (--force to interpret again)" (String.Join(", ", fs))
@@ -407,6 +428,9 @@ let aideDe (cmd: string) =
 
 [<EntryPoint>]
 let main argv =
+    // nombres toujours écrits et lus avec un point, quelle que soit la langue du poste
+    Globalization.CultureInfo.DefaultThreadCurrentCulture <- Globalization.CultureInfo.InvariantCulture
+    Globalization.CultureInfo.CurrentCulture <- Globalization.CultureInfo.InvariantCulture
     let args = List.ofArray argv
     let rec extraire acc = function
         | "--bank" :: d :: r -> Some d, (List.rev acc) @ r

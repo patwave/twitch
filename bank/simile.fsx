@@ -10,7 +10,8 @@
 // portée qui joue la même figure au même instant (doublure que l'édition n'a liée qu'une fois).
 //
 // Pour l'instant : rapport seul (ce qui serait reporté), rien n'est écrit.
-#load "Interpretation.fsx"
+#r "nuget: Tomlyn, 0.19.0"
+#load "Midi.fs" "Interpretation.fs"
 open System
 open System.IO
 open Interpretation

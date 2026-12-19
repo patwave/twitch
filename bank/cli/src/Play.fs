@@ -242,7 +242,13 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         printfn "   hall: %s (impulse response %s)" s.Nom s.Reponse
 
     /// Joue un MIDI ; rend false si l'utilisateur a demandé l'arrêt.
+    // mouvements dont les réglages ont été enregistrés (s) : réinterprétés à la fin, pour que la prochaine
+    // lecture entende la vitesse enregistrée
+    let aReinterpreter = Collections.Generic.List<string>()
     let jouer (midi: string, partition: string) =
+        // la vitesse se compose avec le tempo_scale du fichier entendu, pas avec celui du descriptif, qui a pu
+        // changer depuis (s répété sans bank run donnait 1,3 × 1,3 × 1,3) ; None : inconnu, on n'enregistre pas
+        let echelleEntendue = if midi = partition then None else Banque.Etapes.echelleJouee racine partition
         // réglages en cours : son et volume de chaque voix, modifiables pendant la lecture
         let voix = voixPour racine midi |> Array.ofList
         let mutable choisie = 0
@@ -312,15 +318,16 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         let debut = DateTime.Now
         // mesure en cours : débuts de mesure (secondes depuis le début du fichier entier, numéro), et
         // temps de lecture compté à part (arrêté en pause, multiplié par la vitesse)
-        let mesures =
-            let f = Midi.lire midi
+        let fichierJoue = Midi.lire midi
+        let carteJouee = Midi.carteTempo fichierJoue
+        let debutsMesures =
+            let f = fichierJoue
             let sigs = Midi.signatures f
-            let carte = Midi.carteTempo f
             let fin = f.Pistes |> List.collect (fun p -> p.Evenements) |> List.fold (fun m h -> max m h.Tick) 0
             [ for t in 0 .. f.Division / 8 .. fin -> t, (let (m, _, _, _) = Midi.position f.Division sigs t in m) ]
             |> List.distinctBy snd
-            |> List.map (fun (t, m) -> Midi.secondes f.Division carte t, m)
             |> Array.ofList
+        let mesures = debutsMesures |> Array.map (fun (t, m) -> Midi.secondes fichierJoue.Division carteJouee t, m)
         // signature de chaque mesure, pour afficher la mesure en cours et le prochain changement
         let signatures =
             let f = Midi.lire midi
@@ -362,13 +369,19 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
             let maintenant = DateTime.Now
             if not enPause then joue <- joue + (maintenant - dernierInstant).TotalSeconds * float vitesse / 100.0
             dernierInstant <- maintenant
-            // vue : mesure jouée et position dans la mesure (entre son début et celui de la suivante)
+            // vue : mesure jouée et position dans la mesure (entre son début et celui de la suivante), comptée
+            // en ticks et non en secondes : un point d'orgue ou une respiration étire un seul temps, le curseur
+            // s'y arrête au lieu de s'étaler sur toute la mesure
             if vue then
                 let maintenantS = departSecondes + joue
                 match mesures |> Array.tryFindIndexBack (fun (d, _) -> d <= maintenantS + 0.001) with
                 | Some i ->
-                    let d0, m = mesures[i]
-                    let fraction = if i + 1 < mesures.Length then (maintenantS - d0) / (fst mesures[i + 1] - d0) else 0.0
+                    let _, m = mesures[i]
+                    let fraction =
+                        if i + 1 < debutsMesures.Length then
+                            let t0, t1 = float (fst debutsMesures[i]), float (fst debutsMesures[i + 1])
+                            (Midi.tickA fichierJoue.Division carteJouee maintenantS - t0) / (t1 - t0)
+                        else 0.0
                     View.position m (max 0.0 (min 1.0 fraction)) enPause
                 | None -> ()
             match mesures |> Array.filter (fun (d, _) -> d <= departSecondes + joue + 0.001) |> Array.tryLast with
@@ -461,10 +474,15 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
                         enregistrerSalle midi salle.Cle |> ignore
                         printfn "   hall = \"%s\" saved" salle.Cle
                     if vitesse <> vitesseEnregistree then
-                        let echelle = Math.Round(lireEchelleTempo midi * float vitesse / float vitesseEnregistree, 3)
-                        enregistrerEchelleTempo midi echelle |> ignore
-                        vitesseEnregistree <- vitesse
-                        printfn "   tempo_scale = %g saved: run bank run to rebuild the played version" echelle
+                        match echelleEntendue with
+                        | None ->
+                            printfn "   tempo_scale not saved: %s" (if midi = partition then "playing the score, not the played version" else "unknown speed of this played version (made before bank kept it, and out of date): bank run it, then set the speed again")
+                        | Some entendue ->
+                            let echelle = Math.Round(entendue * float vitesse / 100.0, 3)
+                            enregistrerEchelleTempo midi echelle |> ignore
+                            vitesseEnregistree <- vitesse
+                            printfn "   tempo_scale = %g saved: the played version is rebuilt when playing ends" echelle
+                    if midi <> partition && not (aReinterpreter.Contains partition) then aReinterpreter.Add partition
                     modifie <- false
                 | 'c' | 'C' as t ->
                     seuil <- max -60 (min 0 (seuil + (if t = 'C' then 1 else -1)))
@@ -511,3 +529,6 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) =
         | m :: reste -> if jouer m then suite reste
         | [] -> ()
     suite (List.zip midis partitions)
+    for partition in aReinterpreter do
+        printfn "\n%s: settings saved, interpreting again…" (Path.GetFileNameWithoutExtension partition)
+        Banque.Etapes.interpreter racine { Banque.Lieux.Nom = ""; Banque.Lieux.Dossier = Path.GetDirectoryName partition } partition
