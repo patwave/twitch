@@ -39,6 +39,12 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
   cache durable dans `~/Library/Caches/bank-score`). Une lecture n'attend jamais : si sa partition manque,
   elle part quand même, la gravure passe devant et la page l'affiche dès qu'elle est prête.
 - **Son** : source « Capture audio macOS » sur l'application Pd.
+- **La musique ne s'arrête pas** : au démarrage, la musique de fond part en boucle (mouvements dont la
+  partition est gravée, sinon les validés) ; une sélection jouée une fois enchaîne dessus ; une erreur de
+  lecture (Pd absent…) devient un silence de `SILENCE_SECONDS`, puis le mouvement suivant. Seul Stop fait taire.
+- **Relais** : le dock montre si le relais du serveur diffuse, et l'arrête ou le relance (Stop demande une
+  confirmation : la chaîne passe hors ligne). Par SSH, avec `-x` (sans renvoi X11 : sinon `xauth` de
+  XQuartz bloque la session et aucune commande ne part).
 
 | Route | Rôle |
 |---|---|
@@ -47,7 +53,10 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `GET /api/music/events` | le même état en SSE, à chaque changement |
 | `POST /api/music/play` | `{ "what": "28-39 1 12" }` : remplace la lecture en cours |
 | `POST /api/music/pause`, `/next`, `/stop` | pause / reprise, mouvement suivant, arrêt |
+| `POST /api/music/play-engraved` | en boucle, la musique de fond (mouvements à partition gravée, sinon validés) |
 | `POST /api/music/volume` | `{ "value": 85 }` : volume général (0-100) |
+| `GET /api/relay/state` | le relais du stream diffuse-t-il ? (par SSH) |
+| `POST /api/relay/stop`, `/start` | arrête le relais (chaîne hors ligne) / le relance |
 
 ---
 
@@ -111,6 +120,11 @@ En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui
 | `BANK` | Dossier de la banque musicale (défaut : le dépôt voisin `stream-midi`) |
 | `PD_REPLY_PORT` | Port où Pd répond (`/lecteur/fin`, `/lecteur/pret`), défaut 9011 |
 | `SCORE_PORT` | Port de la vue de la partition, défaut 9180 |
+| `ENGRAVE` | `false` : aucune gravure de partition (pendant un stream, LilyPond prend le processeur à Pd) ; défaut `true` |
+| `SILENCE_SECONDS` | Silence après une erreur de lecture, avant le mouvement suivant (défaut 10) |
+| `MUSIC_AUTOSTART` | `false` : pas de musique de fond au démarrage (défaut `true`) |
+| `RELAY_SSH` | Hôte SSH du relais du stream (`opc@…`), pour le bouton Stop/Start du dock ; vide = pas de bouton |
+| `RELAY_DIR` | Dossier du relais sur cet hôte (défaut `relay`) |
 
 ---
 

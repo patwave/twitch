@@ -38,6 +38,8 @@ type Service(config: Config, racine: string) =
     let mutable lecture: Thread option = None
     let mutable titres: Map<string, string> = Map.empty   // fichier joué → titre du mouvement
     let mutable volume = 85
+    let mutable arretDemande = false   // arrêt voulu : une boucle ne repart pas
+    let mutable enBoucle = false
     let mutable etat =
         { Playing = false; Movement = ""; Title = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Error = "" }
     let mutable version = 0L
@@ -60,9 +62,90 @@ type Service(config: Config, racine: string) =
     let arreter () =
         match lecture with
         | Some t when t.IsAlive ->
+            arretDemande <- true
             commandes.Enqueue(touche 'q' ConsoleKey.Q)
             t.Join() |> ignore
         | _ -> ()
+
+    /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours.
+    /// La musique de fond, quand rien d'autre n'est demandé : les mouvements dont la partition est gravée (la
+    /// vue a de quoi montrer), sinon les validés, dans l'ordre de bank list.
+    let parDefaut () =
+        let tous = Doctor.mouvementsDe racine
+        match tous |> List.filter (fun m -> Player.estGrave m.Mid) with
+        | [] -> tous |> List.filter (fun m -> m.Statut = "validated")
+        | graves -> graves
+
+    /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours. La musique ne s'arrête jamais
+    /// d'elle-même : une erreur devient un silence de SILENCE_SECONDS puis la suite repart au mouvement suivant,
+    /// et une sélection jouée une fois enchaîne sur la musique de fond (en boucle). Seul Stop fait taire.
+    let lancer (choisis: Doctor.Mouvement list) (boucle: bool) =
+        arreter ()
+        arretDemande <- false
+        enBoucle <- boucle
+        commandes.Clear()
+        // le lecteur annonce le fichier joué : la version interprétée si elle existe
+        let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
+        let nommer (liste: Doctor.Mouvement list) =
+            titres <- liste |> List.map (fun m -> Path.GetFileName(joue m), m.Titre) |> Map.ofList
+        nommer choisis
+        changer (fun e -> { e with Playing = true; Error = ""; Total = choisis.Length; Rank = 0 })
+        let mutable rang = 0   // rang du mouvement en cours dans la passe en cours (1 = premier)
+        let publier (p: Player.Etat) =
+            volume <- p.Volume
+            rang <- p.Rang
+            changer (fun e ->
+                { e with
+                    Movement = p.Mouvement
+                    Title = titres.TryFind p.Mouvement |> Option.defaultValue ""
+                    Rank = p.Rang
+                    Total = p.Total
+                    Bar = p.Mesure
+                    Paused = p.Pause
+                    Volume = p.Volume
+                    Error = if p.Mouvement <> "" then "" else e.Error })
+        let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> None
+        /// Un silence (après une erreur), interrompu par Stop ou par une nouvelle lecture.
+        let silence () =
+            let fin = DateTime.UtcNow.AddSeconds(float config.Music.SilenceSeconds)
+            while not arretDemande && DateTime.UtcNow < fin do Thread.Sleep 200
+        let t =
+            Thread((fun () ->
+                let mutable liste = choisis
+                let mutable restants = liste |> List.map (fun m -> m.Mid)
+                while not arretDemande do
+                    rang <- 0
+                    let opts = options ()   // volume courant
+                    let erreur =
+                        try
+                            Player.run racine restants opts false lire publier
+                            ""
+                        with
+                        | Player.ErreurLecture(message, _) -> message
+                        | e -> e.Message
+                    if not arretDemande then
+                        // après une erreur : un silence, puis le mouvement suivant (celui qui a échoué est sauté)
+                        if erreur <> "" then
+                            eprintfn "music: %s (silence, then the next movement)" erreur
+                            changer (fun e -> { e with Movement = ""; Title = ""; Bar = -1; Paused = false; Error = erreur })
+                            silence ()
+                        let suite = if erreur = "" then [] else restants |> List.skip (min restants.Length (max 1 rang))
+                        restants <-
+                            if not suite.IsEmpty then suite
+                            elif enBoucle then liste |> List.map (fun m -> m.Mid)
+                            else
+                                // sélection finie : la musique de fond prend le relais, en boucle
+                                liste <- parDefaut ()
+                                enBoucle <- true
+                                nommer liste
+                                liste |> List.map (fun m -> m.Mid)
+                        if restants.IsEmpty then
+                            changer (fun e -> { e with Error = "nothing to play in the bank" })
+                            silence ()
+                changer (fun e -> { e with Playing = false; Movement = ""; Title = ""; Bar = -1; Paused = false })),
+                   IsBackground = true, Name = "music")
+        lecture <- Some t
+        t.Start()
 
     member _.Root = racine
 
@@ -79,50 +162,28 @@ type Service(config: Config, racine: string) =
               Played = File.Exists(Lieux.joue m.Mid) })
 
     /// Joue `what` (même syntaxe que bank play : 28-39 1 12, Winter, mots-clés) ; remplace la lecture en cours.
-    member _.Play(what: string) =
+    member _.Play(what: string, loop: bool) =
         let quoi = what.Split([| ' '; ',' |], StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
         if quoi.IsEmpty then failwith "what to play? (numbers, works or keywords, as for bank play)"
-        let choisis = Selection.designer racine quoi   // lève une erreur lisible si rien ne correspond
-        arreter ()
-        commandes.Clear()
-        // le lecteur annonce le fichier joué : la version interprétée si elle existe
-        let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
-        titres <- choisis |> List.map (fun m -> Path.GetFileName(joue m), m.Titre) |> Map.ofList
-        changer (fun e -> { e with Playing = true; Error = ""; Total = choisis.Length; Rank = 0 })
-        let publier (p: Player.Etat) =
-            volume <- p.Volume
-            changer (fun e ->
-                { e with
-                    Movement = p.Mouvement
-                    Title = titres.TryFind p.Mouvement |> Option.defaultValue ""
-                    Rank = p.Rang
-                    Total = p.Total
-                    Bar = p.Mesure
-                    Paused = p.Pause
-                    Volume = p.Volume })
-        let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> None
-        let mids = choisis |> List.map (fun m -> m.Mid)
-        let opts = options ()
-        let t =
-            Thread((fun () ->
-                let erreur =
-                    try
-                        Player.run racine mids opts false lire publier
-                        ""
-                    with
-                    | Player.ErreurLecture(message, _) -> message
-                    | e -> e.Message
-                if erreur <> "" then eprintfn "music: %s" erreur
-                changer (fun e -> { e with Playing = false; Movement = ""; Title = ""; Bar = -1; Paused = false; Error = erreur })),
-                   IsBackground = true, Name = "music")
-        lecture <- Some t
-        t.Start()
+        lancer (Selection.designer racine quoi) loop   // designer lève une erreur lisible si rien ne correspond
+
+    /// Joue en boucle la musique de fond : les mouvements dont la partition est gravée (sinon les validés).
+    member _.PlayEngraved() =
+        let liste = parDefaut ()
+        if liste.IsEmpty then failwith "nothing to play in the bank"
+        lancer liste true
 
     member _.Pause() = if etat.Playing then commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
+    member _.Loop = enBoucle
     member _.Next() = if etat.Playing then commandes.Enqueue(touche 'n' ConsoleKey.N)
     // sans attendre : le lecteur s'arrête à sa prochaine lecture de commandes (après la gravure de la partition,
     // la première fois qu'un mouvement est joué)
-    member _.Stop() = match lecture with Some t when t.IsAlive -> commandes.Enqueue(touche 'q' ConsoleKey.Q) | _ -> ()
+    member _.Stop() =
+        match lecture with
+        | Some t when t.IsAlive ->
+            arretDemande <- true
+            commandes.Enqueue(touche 'q' ConsoleKey.Q)
+        | _ -> ()
 
     member _.SetVolume(v: int) =
         volume <- max 0 (min 100 v)
@@ -139,11 +200,17 @@ let start (config: Config) =
         let service = Service(config, racine)
         // la vue de la partition, servie dès le départ pour la source Navigateur d'OBS
         View.demarrer false config.Music.ScorePort |> ignore
+        // ENGRAVE=false : rien ne se grave (pendant un stream, LilyPond prenait le processeur à Pd)
+        View.gravure <- config.Music.Engrave
         // partitions gravées d'avance, les validées d'abord : une lecture part tout de suite et trouve la sienne
         let mouvements = Doctor.mouvementsDe racine |> List.sortBy (fun m -> if m.Statut = "validated" then 0 else 1)
         Player.graverDavance (mouvements |> List.map (fun m -> m.Mid))
-        printfn "music: bank %s, Pd %s:%d (replies on %d), score on http://127.0.0.1:%d/"
+        printfn "music: bank %s, Pd %s:%d (replies on %d), score on http://127.0.0.1:%d/%s"
             racine config.OscHost config.OscPort config.Music.PdReplyPort config.Music.ScorePort
+            (if config.Music.Engrave then "" else " (engraving off)")
+        // la musique ne s'arrête pas : elle part dès le démarrage (MUSIC_AUTOSTART=false pour attendre le dock)
+        if config.Music.Autostart then
+            try service.PlayEngraved() with e -> eprintfn "music: %s" e.Message
         Some service
     with e ->
         eprintfn "music off: %s" e.Message

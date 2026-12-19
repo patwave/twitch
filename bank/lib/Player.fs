@@ -151,6 +151,9 @@ let outilsGravure = [ Banque.Lieux.script "events.ly"; Banque.Lieux.script "lysc
 /// Grave d'avance, en arrière-plan, la partition de ces mouvements (leur MIDI de partition).
 let graverDavance (partitions: string list) = View.graverDavance scoreFsx outilsGravure partitions
 
+/// La partition de ce mouvement (son MIDI de partition) est-elle déjà gravée ?
+let estGrave (partition: string) = View.estGrave scoreFsx outilsGravure partition
+
 /// Commande reçue pendant la lecture : une touche de bank play, ou le volume général (0-100).
 type Commande =
     | Touche of ConsoleKeyInfo

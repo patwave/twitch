@@ -30,10 +30,14 @@
     li .d { color: #a0a0aa; flex: none; }
     li.todo .t { color: #a0a0aa; }
     .work { color: #7d7d88; font-size: 11px; padding: 8px 6px 2px; text-transform: none; }
+    .relay { font-size: 12px; color: #a0a0aa; }
+    .relay span { flex: 1; }
+    .relay .on { color: #7ee787; } .relay .off { color: #ff7b72; }
     .hint { color: #7d7d88; font-size: 11px; margin: -4px 0 8px; }
   </style>
 </head>
 <body>
+  <div class="row relay"><span id="relay">Server: …</span><button id="relaybtn" style="flex:none;padding:4px 10px" disabled>…</button></div>
   <div class="now" id="now"><div class="meta">Connecting…</div></div>
 
   <div class="row">
@@ -49,8 +53,10 @@
   </div>
   <div class="row">
     <input type="text" id="what" placeholder="To play: 28-39 1 12, Winter, keywords">
+    <label><input type="checkbox" id="loop"> loop</label>
   </div>
   <div class="hint">Click a movement to add it, double-click to play it now.</div>
+  <div class="row"><button id="engraved" title="Every movement whose score is already engraved, in a loop">⟳ Loop all with a score</button></div>
   <div class="row">
     <input type="text" id="filter" placeholder="Filter the bank">
     <label><input type="checkbox" id="validated" checked> validated</label>
@@ -121,8 +127,9 @@ $('bank').addEventListener('dblclick', e => {
   const li = e.target.closest('li[data-n]');
   if (li) { $('what').value = li.dataset.n; post('play', { what: li.dataset.n }); }
 });
-$('play').onclick = () => post('play', { what: $('what').value });
-$('what').addEventListener('keydown', e => { if (e.key === 'Enter') post('play', { what: $('what').value }); });
+$('play').onclick = () => post('play', { what: $('what').value, loop: $('loop').checked });
+$('what').addEventListener('keydown', e => { if (e.key === 'Enter') post('play', { what: $('what').value, loop: $('loop').checked }); });
+$('engraved').onclick = () => post('play-engraved');
 $('pause').onclick = () => post('pause');
 $('next').onclick = () => post('next');
 $('stop').onclick = () => post('stop');
@@ -133,6 +140,27 @@ $('validated').addEventListener('change', renderBank);
 
 fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; renderBank(); })
   .catch(() => showError('Music is off on the server (bank not found)'));
+
+// relais du stream sur le serveur : il diffuse en continu ; Stop le met hors ligne (avec confirmation)
+let relay = null;
+function renderRelay(r) {
+  relay = r; const span = $('relay'), btn = $('relaybtn');
+  if (!r || !r.configured) { span.textContent = 'Server: ' + (r ? r.error : '…'); btn.disabled = true; btn.textContent = '…'; return; }
+  if (r.broadcasting === null) { span.innerHTML = 'Server: <span class="off">unreachable</span> ' + esc(r.error || ''); btn.disabled = true; return; }
+  span.innerHTML = 'Server: ' + (r.broadcasting ? '<span class="on">broadcasting</span>' : '<span class="off">stopped (channel offline)</span>');
+  btn.disabled = false; btn.textContent = r.broadcasting ? 'Stop' : 'Start';
+}
+const relayCall = (path, method) => fetch('/api/relay/' + path, { method }).then(r => r.json())
+  .then(j => { if (j.error && j.configured === undefined) showError(j.error); else renderRelay(j); }).catch(e => showError(String(e)));
+$('relaybtn').onclick = () => {
+  if (!relay) return;
+  if (relay.broadcasting) {
+    if (!confirm('Stop the server? The channel goes offline until you start it again.')) return;
+    $('relaybtn').disabled = true; relayCall('stop', 'POST');
+  } else { $('relaybtn').disabled = true; relayCall('start', 'POST'); }
+};
+relayCall('state', 'GET');
+setInterval(() => relayCall('state', 'GET'), 60000);
 
 function listen() {
   const es = new EventSource('/api/music/events');

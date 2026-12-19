@@ -18,11 +18,16 @@ type ChatConfig =
       CommandPrefix: string }
 
 /// Musique : la banque (BANK, sinon trouvée comme par bank : dépôt voisin stream-midi), le port où Pd
-/// répond, le port de la vue de partition.
+/// répond, le port de la vue de partition, et si les partitions manquantes se gravent (ENGRAVE, true par défaut).
 type MusicConfig =
     { Bank: string
       PdReplyPort: int
-      ScorePort: int }
+      ScorePort: int
+      Engrave: bool
+      /// Silence après une erreur de lecture, avant le mouvement suivant (SILENCE_SECONDS, défaut 10)
+      SilenceSeconds: int
+      /// Musique de fond lancée au démarrage du serveur (MUSIC_AUTOSTART, true par défaut)
+      Autostart: bool }
 
 type Config =
     { Twitch: TwitchConfig
@@ -30,7 +35,11 @@ type Config =
       OscHost: string
       OscPort: int
       Chat: ChatConfig
-      Music: MusicConfig }
+      Music: MusicConfig
+      /// Relais du stream (relay/, sur le serveur) : hôte SSH (RELAY_SSH, ex. opc@1.2.3.4 ; vide = pas de commande)
+      /// et dossier du relais sur cet hôte (RELAY_DIR, défaut relay).
+      RelaySsh: string
+      RelayDir: string }
 
 /// Charge un fichier .env : KEY=VALUE, lignes # ignorées, guillemets retirés.
 /// Comme dotenv, une variable déjà définie dans l'environnement n'est pas écrasée.
@@ -82,4 +91,9 @@ let load () : Config =
       Music =
         { Bank = env "BANK" ""
           PdReplyPort = envInt "PD_REPLY_PORT" 9011
-          ScorePort = envInt "SCORE_PORT" 9180 } }
+          ScorePort = envInt "SCORE_PORT" 9180
+          Engrave = env "ENGRAVE" "true" <> "false"
+          SilenceSeconds = envInt "SILENCE_SECONDS" 10
+          Autostart = env "MUSIC_AUTOSTART" "true" <> "false" }
+      RelaySsh = env "RELAY_SSH" ""
+      RelayDir = env "RELAY_DIR" "relay" }

@@ -114,6 +114,22 @@ let main args =
     app.MapGet("/oauth/callback", route (oauthCallback config)) |> ignore
     app.MapPost("/webhooks/twitch", route (webhook config osc)) |> ignore
 
+    // relais du stream sur le serveur : diffuse en continu ; le dock peut l'arrêter et le relancer (par SSH)
+    let relais = Relay.Service config
+    let relaisJson (ctx: HttpContext) (e: Relay.State) =
+        ctx.Response.WriteAsJsonAsync {| configured = e.Configured; broadcasting = Option.toNullable e.Broadcasting; error = e.Error |}
+    app.MapGet("/api/relay/state", route (fun ctx -> task { let e = relais.Refresh() in do! relaisJson ctx e })) |> ignore
+    for chemin, diffuser in [ "/api/relay/start", true; "/api/relay/stop", false ] do
+        app.MapPost(chemin, route (fun ctx ->
+            task {
+                try
+                    let e = relais.Set diffuser
+                    do! relaisJson ctx e
+                with ex ->
+                    ctx.Response.StatusCode <- 400
+                    do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+            })) |> ignore
+
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
     match Music.start config with
     | None -> ()
@@ -137,8 +153,11 @@ let main args =
             task {
                 use! doc = corps ctx
                 let quoi = match doc.RootElement.TryGetProperty "what" with | true, v -> v.GetString() | _ -> ""
-                do! essayer ctx (fun () -> music.Play quoi)
+                let boucle = match doc.RootElement.TryGetProperty "loop" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                do! essayer ctx (fun () -> music.Play(quoi, boucle))
             })) |> ignore
+        // en boucle, tous les mouvements dont la partition est déjà gravée
+        app.MapPost("/api/music/play-engraved", route (fun ctx -> essayer ctx music.PlayEngraved)) |> ignore
         app.MapPost("/api/music/pause", route (fun ctx -> essayer ctx music.Pause)) |> ignore
         app.MapPost("/api/music/next", route (fun ctx -> essayer ctx music.Next)) |> ignore
         app.MapPost("/api/music/stop", route (fun ctx -> essayer ctx music.Stop)) |> ignore

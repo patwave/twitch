@@ -50,7 +50,7 @@ async function load(s) {
   id = s.id; boxes.clear(); lines.clear(); systemTop = null; shown = null;
   document.getElementById('title').textContent = s.title;
   // gravure ratée (bank play l'écrit dans le terminal) : le dire ici plutôt qu'une page blanche
-  if (!s.pages.length) document.getElementById('title').textContent = s.title + (s.pending ? ' · engraving the score…' : ' · no score: engraving failed (see the log)');
+  if (!s.pages.length) document.getElementById('title').textContent = s.title + (s.pending ? ' · engraving the score…' : ' · no score (engraving off, or failed: see the log)');
   pagesDiv.querySelectorAll('.page').forEach(p => p.remove());
   for (const p of s.pages) {
     const div = document.createElement('div'); div.className = 'page';
@@ -263,6 +263,9 @@ let private graver (scoreFsx: string) (partition: string) (dossier: string) =
     let psi = Diagnostics.ProcessStartInfo("dotnet", RedirectStandardOutput = true, RedirectStandardError = true)
     for a in [ "fsi"; scoreFsx; Path.GetDirectoryName partition; Path.GetFileName partition; "--svg"; dossier ] do psi.ArgumentList.Add a
     use p = Diagnostics.Process.Start psi
+    // priorité la plus basse (LilyPond, lancé ensuite, en hérite) : la gravure ne doit jamais prendre le
+    // processeur à Pd ni à OBS pendant un stream
+    (try p.PriorityClass <- Diagnostics.ProcessPriorityClass.Idle with _ -> ())
     let sortie = p.StandardOutput.ReadToEndAsync()
     let erreurs = p.StandardError.ReadToEndAsync()
     p.WaitForExit()
@@ -297,12 +300,22 @@ let private graveurDeFond =
                     graverUne scoreFsx partition dossier), IsBackground = true, Name = "engraving")
         t.Start()
 
+/// Gravure permise : à false (ENGRAVE=false du serveur de musique), rien n'est gravé, ni d'avance ni pendant
+/// une lecture : la vue ne montre que les partitions déjà en cache (pour ne pas prendre le processeur à Pd et à
+/// OBS pendant un stream).
+let mutable gravure = true
+
+/// La partition de ce mouvement est-elle déjà gravée ?
+let estGrave (scoreFsx: string) (outils: string list) (partition: string) =
+    not (pagesDe (dossierDe scoreFsx outils partition)).IsEmpty
+
 /// Demande d'avance la gravure de mouvements (au démarrage du serveur de musique) ; ne bloque pas.
 let graverDavance (scoreFsx: string) (outils: string list) (partitions: string list) =
-    graveurDeFond.Force()
-    for p in partitions do
-        let dossier = dossierDe scoreFsx outils p
-        if (pagesDe dossier).IsEmpty then fond.Add((scoreFsx, p, dossier))
+    if gravure then
+        graveurDeFond.Force()
+        for p in partitions do
+            let dossier = dossierDe scoreFsx outils p
+            if (pagesDe dossier).IsEmpty then fond.Add((scoreFsx, p, dossier))
 
 /// Affiche un mouvement sans attendre sa gravure : pages en cache, sinon gravure lancée tout de suite à côté et
 /// page « en cours de gravure » jusqu'à ce qu'elle soit faite (la lecture, elle, part tout de suite).
@@ -313,9 +326,9 @@ let afficherSansAttendre (scoreFsx: string) (outils: string list) (partition: st
     lock verrou (fun () ->
         etat <- { etat with
                     Id = Path.GetFileName dossier + (if pages.IsEmpty then "-pending" else "")
-                    Titre = titre; Dossier = dossier; Pages = pages; Attente = pages.IsEmpty
+                    Titre = titre; Dossier = dossier; Pages = pages; Attente = pages.IsEmpty && gravure
                     Mesure = -1; Fraction = 0.0; Pause = false })
-    if pages.IsEmpty then
+    if pages.IsEmpty && gravure then
         Threading.Thread((fun () -> graverUne scoreFsx partition dossier), IsBackground = true).Start()
 
 /// Le mouvement affiché.
