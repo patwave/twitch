@@ -9,3 +9,4 @@ publish = false
 [dependencies]
 gstreamer = "0.24"
 gstreamer-app = "0.24"
+gstreamer-controller = "0.24"

@@ -1,13 +1,15 @@
 #!/bin/sh
 # Essai local du relais, sans Twitch : un ffmpeg sur le Mac joue le serveur RTMP et enregistre ce
-# que Twitch recevrait. Un conteneur émetteur imite OBS (mire + 440 Hz) ; on lui coupe le réseau
+# que Twitch recevrait. Un conteneur émetteur imite OBS (mire + 400 Hz) ; on lui coupe le réseau
 # brutalement, comme une coupure du partage de connexion, puis un nouvel émetteur se reconnecte.
 # Sons : 400 Hz = émetteur (live), 1000 puis 1600 Hz = les deux fichiers de la playlist du serveur,
 # 2500 Hz = son de la boucle vidéo, qui ne doit jamais s'entendre (fréquences écartées : le filtre d'analyse
 # laisse passer une voisine à 100 Hz à environ -20 dB).
 #   test/local-test.sh          coupure de 15 s puis retour
 #   test/local-test.sh flap     connexion instable : 2 s branché, 2 s coupé, plusieurs fois
-# Résultat dans test/out/ : received.flv, relay.log, et le niveau de chaque son seconde par seconde.
+# Image : mire ~121 de luminance, boucle (gris uni) ~98, noir 16.
+#   IMAGE=<image> essaie une image déjà construite ; RELAY_ENV="-e VAR=valeur" règle le relais.
+# Résultat dans test/out/ : received.flv, relay.log, niveau de chaque son et luminance par demi-seconde.
 set -eu
 cd "$(dirname "$0")/.."
 scenario=${1:-cut}
@@ -24,12 +26,13 @@ cleanup() {
 trap cleanup EXIT
 cleanup
 
-docker build -q -t twitch-relay . >/dev/null
+image=${IMAGE:-twitch-relay}
+[ -n "${IMAGE:-}" ] || docker build -q -t twitch-relay . >/dev/null
 docker network create "$net" >/dev/null
 
 echo "== loop file and server playlist"
 gst() { docker run --rm --entrypoint gst-launch-1.0 -v "$PWD/$out:/out" twitch-relay -q -e "$@"; }
-gst videotestsrc pattern=ball num-buffers=3600 ! video/x-raw,width=640,height=360,framerate=30/1 \
+gst videotestsrc pattern=solid-color foreground-color=0xff606060 num-buffers=3600 ! video/x-raw,width=640,height=360,framerate=30/1 \
     ! x264enc ! h264parse ! mp4mux name=m ! filesink location=/out/loop/loop.mp4 \
   audiotestsrc freq=2500 num-buffers=5630 ! audioconvert ! avenc_aac ! aacparse ! m.
 # 20 s chacun (1024 échantillons par tampon à 44,1 kHz)
@@ -44,13 +47,13 @@ sleep 1
 echo "== relay"
 docker run -d --name relay-test-relay --network "$net" \
   -e RTMP_URL=rtmp://host.docker.internal:1935/app/key -e SRT_PASSPHRASE=$pass \
-  -e SRT_LATENCY_MS=500 -e GST_DEBUG="${GST_DEBUG:-1}" \
-  -v "$PWD/$out/loop:/loop:ro" -v "$PWD/$out/music:/music:ro" twitch-relay >/dev/null
+  -e SRT_LATENCY_MS=500 -e GST_DEBUG="${GST_DEBUG:-1}" ${RELAY_ENV:-} \
+  -v "$PWD/$out/loop:/loop:ro" -v "$PWD/$out/music:/music:ro" "$image" >/dev/null
 
 start_sender() {
   docker run -d --name relay-test-sender --network "$net" --entrypoint gst-launch-1.0 twitch-relay -e \
-    videotestsrc is-live=true pattern=smpte ! video/x-raw,width=1280,height=720,framerate=30/1 \
-      ! x264enc tune=zerolatency bitrate=2000 key-int-max=60 ! h264parse ! mpegtsmux name=m alignment=7 \
+    videotestsrc is-live=true pattern=smpte ! video/x-raw,width=640,height=360,framerate=30/1 \
+      ! x264enc tune=zerolatency speed-preset=ultrafast bitrate=1000 key-int-max=60 ! h264parse ! mpegtsmux name=m alignment=7 \
       ! srtsink uri="srt://relay-test-relay:9000?mode=caller&passphrase=$pass&latency=500" \
     audiotestsrc is-live=true freq=400 ! audioconvert ! avenc_aac ! aacparse ! m. >/dev/null
 }
@@ -104,9 +107,13 @@ for hz in 400 1000 1600 2500; do
 done
 ffmpeg -nostdin -hide_banner -loglevel error -i "$f" -filter_complex "$graph" \
   -map '[o1]' -f null - -map '[o2]' -f null - -map '[o3]' -f null - -map '[o4]' -f null -
+# Luminance moyenne de l'image (0 à 255) par demi-seconde : mire de l'émetteur claire, boucle (balle sur
+# fond noir) sombre ; un fondu passe par les valeurs intermédiaires.
+ffprobe -v error -f lavfi -i "movie=$f,fps=2,signalstats" -show_entries frame_tags=lavfi.signalstats.YAVG \
+  -of csv=p=0 > col-luma.txt
 for hz in 400 1000 1600 2500; do
   grep -o "RMS_level=.*" "level-$hz.txt" | cut -d= -f2 > "col-$hz.txt"
 done
-echo "time    live400  pl1000  pl1600 loop2500   (dB, '.' below -45)"
-paste col-400.txt col-1000.txt col-1600.txt col-2500.txt |
-  awk '{printf "%5.1f", (NR-1)*0.5; for (i=1;i<=4;i++) { v=$i; if (v=="-inf" || v+0 < -45) printf "%8s", "."; else printf "%8.0f", v } print ""}'
+echo "time    live400  pl1000  pl1600 loop2500   luma   (dB, '.' below -45; luma: bars ~121, loop ~90, black 16)"
+paste col-400.txt col-1000.txt col-1600.txt col-2500.txt col-luma.txt |
+  awk '{printf "%5.1f", (NR-1)*0.5; for (i=1;i<=4;i++) { v=$i; if (v=="-inf" || v+0 < -45) printf "%8s", "."; else printf "%8.0f", v } printf "%7.0f\n", $5}'
