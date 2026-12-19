@@ -26,7 +26,8 @@ open Tomlyn.Model
 /// Vst : plugin VST qui rend ce son (`vst = { plugin = "uaudio_ravel.vst3", preset? }`), joué par le
 /// [vstplugin~] de la voix ; son fichier se cherche dans les dossiers de plugins de macOS (cheminPlugin).
 /// Preset : réglage du plugin, chemin relatif à la banque ; par défaut presets/<nom du son>.vstpreset
-/// (la touche p de bank play l'écrit).
+/// (la touche p de bank play l'écrit). Fallback : son libre qui le remplace quand BANK_VST=false (serveur Linux,
+/// sans les plugins : `vst = { plugin = …, fallback = "grand-piano" }`).
 /// Salle : envoi de la voix vers la salle commune du lecteur (`hall`, 0-127) ; par défaut 0 pour une soundfont,
 /// qui porte déjà sa salle dans ses échantillons, et 64 pour un SFZ, enregistré sec.
 /// Compression : seuil (dB plein échelle), ratio et gain de rattrapage (dB) du compresseur de la voix
@@ -197,8 +198,22 @@ let lireCatalogue (racineBanque: string) =
             | true, (:? string as f) when List.contains f familles -> f
             | true, x -> failwithf "instrumentation.toml: %s: family %O, expected one of %s" nom x (String.concat ", " familles)
             | _ -> if estVst then familleParNom (vst + " " + nom) elif estSfz then familleParNom sfz else familleGM banque programme
-        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Famille = famille; Libelle = "" } ]
-    |> Map.ofList
+        // son libre qui remplace un VST là où les plugins manquent (serveur Linux) : `fallback = "grand-piano"`
+        let repli = if not estVst then "" else match sfont.TryGetValue "fallback" with | true, (:? string as s) -> s | _ -> ""
+        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Famille = famille; Libelle = "" }, repli ]
+    |> fun liste ->
+        let catalogue = liste |> List.map (fun (nom, r, _) -> nom, r) |> Map.ofList
+        // BANK_VST=false (serveur sans plugins) : chaque son VST joue son repli libre
+        if System.Environment.GetEnvironmentVariable "BANK_VST" <> "false" then catalogue
+        else
+            liste
+            |> List.map (fun (nom, r, repli) ->
+                if r.Vst = "" then nom, r
+                else
+                    match catalogue.TryFind repli with
+                    | Some libre when libre.Vst = "" -> nom, libre
+                    | _ -> failwithf "instrumentation.toml: %s: VST sound without a free fallback (fallback = \"<sound>\"), needed when BANK_VST=false" nom)
+            |> Map.ofList
 
 /// Instrument propre à la voix (SFZ ou VST), joué hors des soundfonts du lecteur.
 let instrumentPropre (r: RenduSfont) = r.Sfz <> "" || r.Vst <> ""

@@ -222,6 +222,7 @@ Variables de `.env` (valeurs par défaut entre parenthèses) :
 | `RESTART_TIMEOUT_MS` | délai sans image décodée avant de relancer l'écoute SRT (10000) ; plus court, il coupe une connexion avant sa première image clé (OBS en intervalle automatique en espace 8 à 10 s) |
 | `MUX_LATENCY_MS` | marge des mélangeurs (3000) : les données arrivent en retard à la bascule ; sans marge, elles sont jetées. Retarde d'autant l'image sur Twitch |
 | `MUSIC_DIR` | dossier de la playlist dans le conteneur (`/music`) |
+| `MUSIC_RTP_PORT` | port RTP (L16) du son de secours venu du serveur de musique (`server/`, Pd) ; il remplace alors la playlist ; 0 = la playlist (0) |
 | `LOSS_MS` | délai sans données du direct avant le fondu vers la playlist (1000) |
 | `STABLE_MS` | durée de direct continu exigée avant d'y revenir (3000) |
 | `FADE_IN_MS` | fondu croisé direct → secours à la coupure (1000) |

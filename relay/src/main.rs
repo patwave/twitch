@@ -62,6 +62,8 @@ struct Config {
     srt_latency_ms: u64,
     loop_file: String,
     music_dir: String,
+    /// Port RTP du son de secours venu du serveur de musique (server/ : Pd, en L16) ; 0 = la playlist.
+    music_rtp_port: u64,
     width: u64,
     height: u64,
     fps: u64,
@@ -87,6 +89,7 @@ impl Config {
             srt_latency_ms: num("SRT_LATENCY_MS", 2000),
             loop_file: var("LOOP_FILE", "/loop/loop.mp4"),
             music_dir: var("MUSIC_DIR", "/music"),
+            music_rtp_port: num("MUSIC_RTP_PORT", 0),
             width: num("WIDTH", 1280),
             height: num("HEIGHT", 720),
             fps: num("FPS", 30),
@@ -159,8 +162,7 @@ fn pipeline_description(c: &Config) -> String {
            ! x264enc tune=zerolatency speed-preset=veryfast bitrate={vk} key-int-max={gop} \
            ! video/x-h264,profile=main ! h264parse ! queue ! mux. \
          src.audio_0 ! queue name=live_aq leaky=downstream max-size-buffers=0 max-size-bytes=0 max-size-time={qtime} ! audioconvert ! audioresample ! {caps} ! amix.sink_1 \
-         appsrc name=music is-live=true format=time do-timestamp=true caps={caps} \
-           ! queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! amix.sink_2 \
+         {music} ! queue max-size-time=0 max-size-buffers=0 max-size-bytes=0 ! amix.sink_2 \
          audiotestsrc is-live=true wave=silence ! {caps} ! amix.sink_0 \
          audiomixer name=amix latency={mux} sink_1::volume=0 sink_2::volume=0 \
            ! avenc_aac bitrate={ab} ! aacparse ! queue ! mux. \
@@ -177,6 +179,17 @@ fn pipeline_description(c: &Config) -> String {
         caps = AUDIO_CAPS,
         mux = ms(c.mux_latency_ms),
         ab = c.audio_kbps * 1000,
+        // secours sonore : le son de Pd en RTP (serveur de musique), sinon la playlist lue par run_feeder.
+        // Sans paquets RTP (serveur de musique arrêté), l'entrée se tait : audiomixer continue sans elle.
+        music = if c.music_rtp_port > 0 {
+            format!(
+                "udpsrc port={p} caps=\"application/x-rtp,media=audio,clock-rate=48000,encoding-name=L16,channels=2\" \
+                   ! rtpjitterbuffer latency=200 ! rtpL16depay ! audioconvert ! audioresample ! {AUDIO_CAPS}",
+                p = c.music_rtp_port
+            )
+        } else {
+            format!("appsrc name=music is-live=true format=time do-timestamp=true caps={AUDIO_CAPS}")
+        },
         rtmp = c.rtmp_url,
     )
 }
@@ -513,15 +526,19 @@ fn main() {
     pipeline
         .set_state(gst::State::Playing)
         .expect("pipeline to PLAYING");
-    let dir = c.music_dir.clone();
-    run_feeder(
-        "music",
-        move || playlist(&dir),
-        format!("no audio file in {}, rescue stays silent", c.music_dir),
-        "audio/x-raw",
-        format!("audioconvert ! audioresample ! {AUDIO_CAPS}"),
-        appsrc("music"),
-    );
+    if c.music_rtp_port > 0 {
+        log!("rescue sound: music server over RTP on port {}", c.music_rtp_port);
+    } else {
+        let dir = c.music_dir.clone();
+        run_feeder(
+            "music",
+            move || playlist(&dir),
+            format!("no audio file in {}, rescue stays silent", c.music_dir),
+            "audio/x-raw",
+            format!("audioconvert ! audioresample ! {AUDIO_CAPS}"),
+            appsrc("music"),
+        );
+    }
     let file = PathBuf::from(&c.loop_file);
     run_feeder(
         "loop",

@@ -12,6 +12,7 @@ Monorepo des outils Twitch. Chaque sous-projet a son propre CLAUDE.md : le lire 
 - `bank/` — outils F# de la banque musicale (acquisition Mutopia, LilyPond en bac à sable, écoute, analyse MIDI). Voir `bank/README.md`.
 - `pd/` — moteur audio Pure Data (`stream.pd`), commandé en OSC par le F#. Voir `pd/README.md`.
 - `relay/` — relais SRT → Twitch (Docker, GStreamer `fallbacksrc`) qui bascule sur une boucle quand la connexion du téléphone tombe ; étape 1 du stream depuis un serveur. Voir `relay/README.md`.
+- `server/` — musique sur le serveur Oracle : un conteneur Pd sans interface + le cerveau F# (`osc/`), dont le son (JACK → ffmpeg → RTP) sert de secours au relais. Voir `server/README.md`.
 
 ## Conventions
 

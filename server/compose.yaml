@@ -1,0 +1,19 @@
+# Serveur de musique sur Oracle : Pd + cerveau F#, à côté du relais (relay/). Déployé dans ~/twitch/server,
+# la banque (dépôt stream-midi) dans ~/stream-midi : même disposition que sous ~/repo sur le Mac.
+services:
+  music:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: twitch-music
+    restart: unless-stopped
+    # deux cœurs au plus : l'encodage vidéo du relais (x264) doit garder les siens
+    cpus: 2.0
+    # le son part en RTP vers le relais, qui tourne dans le réseau de l'hôte (MUSIC_RTP_PORT=5004)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # le cerveau (dock, API) n'est joignable que depuis le serveur lui-même : tunnel SSH depuis le Mac
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ../../stream-midi:/srv/stream-midi

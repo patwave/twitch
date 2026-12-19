@@ -1,0 +1,40 @@
+# Serveur de musique sur Oracle (arm64) : Pd sans interface (pd/stream.pd) + le cerveau F# (osc/), dans un seul
+# conteneur. Le son de Pd sort par JACK (pilote dummy, pas de carte son) vers ffmpeg, qui l'envoie en RTP au
+# relais (relay/, entrée MUSIC_SOURCE). Contexte de construction : la racine du dépôt (docker build -f server/Dockerfile .).
+
+# ── ELSE (Porres), compilé : Ubuntu ne l'empaquette pas, et la version deken n'a pas de binaires Linux arm64 ──
+FROM ubuntu:26.04 AS else
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      git ca-certificates cmake make g++ pkg-config puredata-dev libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+# même version que sur le Mac (1.0-0 rc14)
+RUN git clone --depth 1 --branch v.1.0-rc14 --recursive --shallow-submodules https://github.com/porres/pd-else.git /src
+WORKDIR /src
+# pd.cmake cherche les en-têtes dans <PD_PATH>/src. Le ffmpeg embarqué (play.file~ et voisins) ne se construit
+# pas ici et ne sert pas : -k laisse passer ses échecs, la vérification qui suit garde ce dont les patchs ont besoin.
+RUN mkdir -p /pd && ln -s /usr/include/pd /pd/src \
+    && cmake -BBuild -DPD_PATH=/pd -DCMAKE_BUILD_TYPE=Release \
+    && (cmake --build Build -j2 -- -k || true) \
+    && for o in else sfz~ sfont~ conv~ midi; do test -f "Build/else/$o.l_arm64" || { echo "ELSE: $o missing"; exit 1; }; done
+
+# ── cerveau F# : osc/ et la bibliothèque de la banque, publiés autonomes (pas de runtime .NET à installer) ──
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS brain
+WORKDIR /src
+COPY bank ./bank
+COPY osc ./osc
+RUN dotnet publish osc/TwitchOsc.fsproj -c Release -r linux-arm64 --self-contained true -o /out
+
+# ── image finale ──
+FROM ubuntu:26.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      puredata-core pd-list-abs jackd2 jack-example-tools ffmpeg libicu78 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=else /src/Build/else /usr/lib/pd/extra/else
+COPY --from=brain /out /srv/brain
+# les patchs à la même place relative que sur le Mac : lecteur.pd trouve les soundfonts par
+# `declare -path ../../stream-midi/soundfonts`, la banque est montée en /srv/stream-midi
+COPY pd /srv/twitch/pd
+COPY server/music.sh /usr/local/bin/music.sh
+ENV BANK=/srv/stream-midi BANK_VST=false ENGRAVE=false CHAT_ENABLED=false
+EXPOSE 3000
+ENTRYPOINT ["/usr/local/bin/music.sh"]

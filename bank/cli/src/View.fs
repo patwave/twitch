@@ -225,7 +225,8 @@ let private empreinte (oeuvre: string) (outils: string list) =
           for f in [ "corrections.patch"; "score.patch"; "build.json" ] do
               let c = Path.Combine(oeuvre, f)
               if File.Exists c then yield c
-          yield! outils ]
+          // outils absents (serveur sans gravure : score.fsx n'y est pas) : ignorés, l'empreinte reste calculable
+          yield! outils |> List.filter File.Exists ]
     let tout = fichiers |> List.collect (fun f -> List.ofArray (Encoding.UTF8.GetBytes(Path.GetFileName f)) @ List.ofArray (File.ReadAllBytes f))
     Convert.ToHexString(sha.ComputeHash(Array.ofList tout)).Substring(0, 12).ToLowerInvariant()
 
