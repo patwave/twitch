@@ -21,6 +21,14 @@ emotes/export.sh emotes/<nom>/<nom>.png
 À 28 px les détails disparaissent : retoucher les petites tailles à la main si besoin
 (contours plus épais, moins de détails).
 
+## Emotes générées par script
+
+Certaines emotes sont dessinées par un script F# au lieu d'un logiciel de dessin : le script est alors
+la source, et les GIF/PNG sont régénérés avec `dotnet fsi`.
+
+- `oeil/oeil.fsx` : globe oculaire à bonnet qui danse, pompon sur ressort amorti →
+  `dotnet fsi emotes/oeil/oeil.fsx [dossier-apercu]` (le dossier optionnel reçoit une planche `apercu.png`).
+
 ## Formats Twitch (à revérifier sur la page d'envoi, les règles changent)
 
 - **Statique** : PNG carré, fond transparent, 112 / 56 / 28 px, 1 Mo maximum par fichier.
