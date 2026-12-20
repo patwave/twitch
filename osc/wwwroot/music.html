@@ -18,6 +18,10 @@
     button:hover { background: #4a4e5c; }
     button.primary { background: #4f6bed; }
     button.primary:hover { background: #3f5bdd; }
+    /* boucle en cours : musique de fond (tout ce qui est gravé) ou sélection */
+    button.on { background: #2e8b57; }
+    button.on:hover { background: #267a4b; }
+    .mode { font-size: 11px; font-weight: bold; color: #7fd6a4; }
     input[type=text] { flex: 1; min-width: 0; padding: 6px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; }
     input[type=range] { flex: 1; }
     .vol { width: 2.5em; text-align: right; color: #a0a0aa; }
@@ -91,10 +95,13 @@ function renderState() {
     const title = s.title.includes(' — ') ? s.title.split(' — ') : ['', s.title];
     html = `<div class="title">${esc(title[1])}</div>` +
            `<div class="meta">${esc(title[0])}</div>` +
+           (s.background === undefined ? "" : `<div class="mode">${s.background ? "⟳ background loop: all with a score" : "▶ selection"}</div>`) +
            `<div class="meta">${s.rank} / ${s.total} · bar ${s.bar < 0 ? '–' : s.bar}${s.paused ? ' · paused' : ''}</div>`;
   } else html = '<div class="meta">Stopped</div>';
   if (s && s.error) html += `<div class="error">${esc(s.error)}</div>`;
   $('now').innerHTML = html;
+  // le bouton « tout boucler » s'allume quand c'est la musique de fond qui joue
+  $('engraved').classList.toggle('on', !!(s && s.playing && s.background));
   if (s && !volumeDragging) { $('volume').value = s.volume; $('volval').textContent = s.volume; }
   renderBank();
 }

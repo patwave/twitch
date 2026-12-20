@@ -30,7 +30,8 @@ type State =
       Bar: int
       Paused: bool
       Volume: int
-      Error: string }
+      Error: string
+      Background: bool }   // joue la musique de fond (tout ce qui est gravé, en boucle), pas une sélection
 
 type Service(config: Config, racine: string) =
     let commandes = ConcurrentQueue<Player.Commande>()
@@ -41,7 +42,7 @@ type Service(config: Config, racine: string) =
     let mutable arretDemande = false   // arrêt voulu : une boucle ne repart pas
     let mutable enBoucle = false
     let mutable etat =
-        { Playing = false; Movement = ""; Title = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Error = "" }
+        { Playing = false; Movement = ""; Title = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Error = ""; Background = false }
     let mutable version = 0L
     let changer f =
         lock verrou (fun () ->
@@ -79,7 +80,7 @@ type Service(config: Config, racine: string) =
     /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours. La musique ne s'arrête jamais
     /// d'elle-même : une erreur devient un silence de SILENCE_SECONDS puis la suite repart au mouvement suivant,
     /// et une sélection jouée une fois enchaîne sur la musique de fond (en boucle). Seul Stop fait taire.
-    let lancer (choisis: Doctor.Mouvement list) (boucle: bool) =
+    let lancer (choisis: Doctor.Mouvement list) (boucle: bool) (fond: bool) =
         arreter ()
         arretDemande <- false
         enBoucle <- boucle
@@ -89,7 +90,7 @@ type Service(config: Config, racine: string) =
         let nommer (liste: Doctor.Mouvement list) =
             titres <- liste |> List.map (fun m -> Path.GetFileName(joue m), m.Titre) |> Map.ofList
         nommer choisis
-        changer (fun e -> { e with Playing = true; Error = ""; Total = choisis.Length; Rank = 0 })
+        changer (fun e -> { e with Playing = true; Error = ""; Total = choisis.Length; Rank = 0; Background = fond })
         let mutable rang = 0   // rang du mouvement en cours dans la passe en cours (1 = premier)
         let publier (p: Player.Etat) =
             volume <- p.Volume
@@ -138,11 +139,12 @@ type Service(config: Config, racine: string) =
                                 liste <- parDefaut ()
                                 enBoucle <- true
                                 nommer liste
+                                changer (fun e -> { e with Background = true; Total = liste.Length })
                                 liste |> List.map (fun m -> m.Mid)
                         if restants.IsEmpty then
                             changer (fun e -> { e with Error = "nothing to play in the bank" })
                             silence ()
-                changer (fun e -> { e with Playing = false; Movement = ""; Title = ""; Bar = -1; Paused = false })),
+                changer (fun e -> { e with Playing = false; Movement = ""; Title = ""; Bar = -1; Paused = false; Background = false })),
                    IsBackground = true, Name = "music")
         lecture <- Some t
         t.Start()
@@ -165,13 +167,13 @@ type Service(config: Config, racine: string) =
     member _.Play(what: string, loop: bool) =
         let quoi = what.Split([| ' '; ',' |], StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
         if quoi.IsEmpty then failwith "what to play? (numbers, works or keywords, as for bank play)"
-        lancer (Selection.designer racine quoi) loop   // designer lève une erreur lisible si rien ne correspond
+        lancer (Selection.designer racine quoi) loop false   // designer lève une erreur lisible si rien ne correspond
 
     /// Joue en boucle la musique de fond : les mouvements dont la partition est gravée (sinon les validés).
     member _.PlayEngraved() =
         let liste = parDefaut ()
         if liste.IsEmpty then failwith "nothing to play in the bank"
-        lancer liste true
+        lancer liste true true
 
     member _.Pause() = if etat.Playing then commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
     member _.Loop = enBoucle
