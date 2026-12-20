@@ -323,7 +323,7 @@ let graverDavance (scoreFsx: string) (outils: string list) (partitions: string l
 let afficherSansAttendre (scoreFsx: string) (outils: string list) (partition: string) =
     let dossier = dossierDe scoreFsx outils partition
     let pages = pagesDe dossier
-    let titre = Path.GetFileNameWithoutExtension partition
+    let titre = Banque.Doctor.enTete partition
     lock verrou (fun () ->
         etat <- { etat with
                     Id = Path.GetFileName dossier + (if pages.IsEmpty then "-pending" else "")

@@ -57,6 +57,7 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `POST /api/music/volume` | `{ "value": 85 }` : volume général (0-100) |
 | `GET /api/relay/state` | le relais du stream diffuse-t-il ? (par SSH) |
 | `POST /api/relay/stop`, `/start` | arrête le relais (chaîne hors ligne) / le relance |
+| `POST /api/relay/music-delay?ms=2250` | règle le retard du son de Pd du serveur à la coupure (relais : `MUSIC_DELAY_FILE`), sans redémarrer le relais |
 
 ---
 

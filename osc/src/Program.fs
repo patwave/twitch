@@ -117,7 +117,7 @@ let main args =
     // relais du stream sur le serveur : diffuse en continu ; le dock peut l'arrêter et le relancer (par SSH)
     let relais = Relay.Service config
     let relaisJson (ctx: HttpContext) (e: Relay.State) =
-        ctx.Response.WriteAsJsonAsync {| configured = e.Configured; broadcasting = Option.toNullable e.Broadcasting; error = e.Error |}
+        ctx.Response.WriteAsJsonAsync {| configured = e.Configured; broadcasting = Option.toNullable e.Broadcasting; musicDelayMs = Option.toNullable e.MusicDelayMs; error = e.Error |}
     app.MapGet("/api/relay/state", route (fun ctx -> task { let e = relais.Refresh() in do! relaisJson ctx e })) |> ignore
     for chemin, diffuser in [ "/api/relay/start", true; "/api/relay/stop", false ] do
         app.MapPost(chemin, route (fun ctx ->
@@ -129,6 +129,17 @@ let main args =
                     ctx.Response.StatusCode <- 400
                     do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
             })) |> ignore
+    // part fixe du retard du son de Pd du serveur à la coupure (relay/ : MUSIC_DELAY_MS), en ms : ?ms=2250
+    app.MapPost("/api/relay/music-delay", route (fun ctx ->
+        task {
+            try
+                let ms = match Int32.TryParse(string ctx.Request.Query["ms"]) with | true, v -> v | _ -> failwith "ms is required"
+                let e = relais.SetMusicDelay ms
+                do! relaisJson ctx e
+            with ex ->
+                ctx.Response.StatusCode <- 400
+                do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+        })) |> ignore
 
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
     if config.Music.Brain <> "" then

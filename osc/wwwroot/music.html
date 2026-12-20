@@ -47,6 +47,7 @@
 </head>
 <body>
   <div class="row relay"><span id="relay">Server: …</span><button id="relaybtn" style="flex:none;padding:4px 10px" disabled>…</button></div>
+  <div class="row relay" id="delayrow" hidden><span>Server music delay at cut: <b id="delay">…</b> ms</span><button id="delaydown" style="flex:none;padding:4px 10px">−</button><button id="delayup" style="flex:none;padding:4px 10px">+</button></div>
   <div class="load" id="load" hidden></div>
   <div class="now" id="now"><div class="meta">Connecting…</div></div>
 
@@ -100,7 +101,7 @@ function renderState() {
   else if (s.playing) {
     const title = s.title.includes(' — ') ? s.title.split(' — ') : ['', s.title];
     html = `<div class="title">${esc(title[1])}</div>` +
-           `<div class="meta">${esc(title[0])}</div>` +
+           `<div class="meta">${esc([s.composer, title[0]].filter(Boolean).join(" — "))}</div>` +
            (s.background === undefined ? "" : `<div class="mode">${s.background ? "⟳ background loop: all with a score" : "▶ selection"}</div>`) +
            `<div class="meta">${s.rank} / ${s.total} · bar ${s.bar < 0 ? '–' : s.bar}${s.paused ? ' · paused' : ''}</div>`;
   } else html = '<div class="meta">Stopped</div>';
@@ -173,9 +174,20 @@ function renderRelay(r) {
   if (r.broadcasting === null) { span.innerHTML = 'Server: <span class="off">unreachable</span> ' + esc(r.error || ''); btn.disabled = true; return; }
   span.innerHTML = 'Server: ' + (r.broadcasting ? '<span class="on">broadcasting</span>' : '<span class="off">stopped (channel offline)</span>');
   btn.disabled = false; btn.textContent = r.broadcasting ? 'Stop' : 'Start';
+  // part fixe du retard du son de Pd du serveur à la coupure : le relais la prend sans redémarrer
+  const row = $('delayrow');
+  row.hidden = typeof r.musicDelayMs !== 'number';
+  if (!row.hidden) { $('delay').textContent = r.musicDelayMs; $('delaydown').disabled = $('delayup').disabled = false; }
 }
+// pas de 50 ms ; chaque clic écrit la valeur sur le serveur (une connexion SSH, une à deux secondes)
+for (const [id, step] of [['delaydown', -50], ['delayup', 50]]) $(id).onclick = () => {
+  if (!relay || typeof relay.musicDelayMs !== 'number') return;
+  const ms = Math.max(0, relay.musicDelayMs + step);
+  $('delaydown').disabled = $('delayup').disabled = true; $('delay').textContent = ms + '…';
+  relayCall('music-delay?ms=' + ms, 'POST');
+};
 const relayCall = (path, method) => fetch('/api/relay/' + path, { method }).then(r => r.json())
-  .then(j => { if (j.error && j.configured === undefined) showError(j.error); else renderRelay(j); }).catch(e => showError(String(e)));
+  .then(j => { if (j.error && j.configured === undefined) { showError(j.error); renderRelay(relay); } else renderRelay(j); }).catch(e => showError(String(e)));
 $('relaybtn').onclick = () => {
   if (!relay) return;
   if (relay.broadcasting) {

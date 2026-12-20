@@ -7,8 +7,19 @@ services:
       dockerfile: server/Dockerfile
     image: twitch-music
     restart: unless-stopped
-    # deux cœurs au plus : l'encodage vidéo du relais (x264) doit garder les siens
-    cpus: 2.0
+    # cœurs 0 et 1 : JACK et Pd y tournent en temps réel et passeraient devant le relais, qui a les cœurs 2 et 3
+    # (relay/compose.yaml) ; sur les mêmes cœurs, l'entrée SRT arrivait par à-coups et le direct ne revenait plus
+    cpuset: "0,1"
+    # temps réel pour JACK et Pd (music.sh) : sans lui, le moindre concurrent (une compilation, un autre
+    # conteneur) fait décrocher le son ; le noyau d'Oracle n'a pas RT_GROUP_SCHED, le conteneur n'a besoin que du
+    # droit et des limites
+    cap_add:
+      - SYS_NICE
+    ulimits:
+      rtprio: 95
+      memlock: -1
+    # mémoire partagée de JACK (plus de 64 Mo, la valeur par défaut de Docker : au-delà, « Bus error » au démarrage)
+    shm_size: 256m
     # le son part en RTP vers le relais, qui tourne dans le réseau de l'hôte (MUSIC_RTP_PORT=5004)
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -17,3 +28,6 @@ services:
       - "127.0.0.1:3000:3000"
     volumes:
       - ../../stream-midi:/srv/stream-midi
+      # le script de démarrage, monté plutôt que copié : le changer ne demande qu'un redémarrage, pas une
+      # reconstruction (compiler sur Oracle pendant un live fait décrocher le son)
+      - ./music.sh:/usr/local/bin/music.sh:ro

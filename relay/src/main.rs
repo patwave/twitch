@@ -79,6 +79,7 @@ struct Config {
     live_delay_ms: u64,
     music_gain: f64,
     music_delay_ms: u64,
+    music_delay_file: String,
 }
 
 impl Config {
@@ -116,8 +117,12 @@ impl Config {
             ),
             music_gain: gain("MUSIC_GAIN", 1.0),
             // Son de Pd du serveur (MUSIC_RTP_PORT) : avance du direct sur lui, hors décalage des pads (encodage
-            // d'OBS, transport SRT, départ du Mac après le cerveau). À mesurer une fois (un clic des deux Pd).
+            // d'OBS, transport SRT, départ du Mac après le cerveau) ; à peu près la latence SRT d'OBS. Valeur de départ :
+            // MUSIC_DELAY_FILE la remplace en marche.
             music_delay_ms: num("MUSIC_DELAY_MS", 0),
+            // Fichier relu chaque seconde pour changer MUSIC_DELAY_MS sans redémarrer (écrit par le dock, par SSH) :
+            // un nombre de millisecondes. Absent ou illisible : la valeur garde son dernier réglage.
+            music_delay_file: var("MUSIC_DELAY_FILE", "/state/music-delay-ms"),
         }
     }
 }
@@ -596,6 +601,9 @@ fn main() {
     let mut steady_since: Option<u64> = None; // début du flux continu en cours, en ms
     // nouveau retard du son de Pd, et l'instant (ms) où le poser : la fin du fondu vers le direct
     let mut music_shift_next: Option<(u64, i64)> = None;
+    // part fixe du retard du son de Pd (MUSIC_DELAY_MS), changeable en marche par MUSIC_DELAY_FILE
+    let mut music_delay = c.music_delay_ms;
+    let mut music_delay_read = 0u64;
     log!("mode: rescue (waiting for input)");
 
     let fallback_src = pipeline.by_name("src");
@@ -652,6 +660,26 @@ fn main() {
         let now = now_ms() + 1;
         let last = last_main.load(Ordering::Relaxed);
         let alive = last != 0 && now.saturating_sub(last) < c.loss_ms;
+        // nouveau réglage du retard du son de Pd : en direct (son de Pd muet), posé tout de suite ; pendant le
+        // secours, gardé pour le prochain retour au direct (un saut du son qu'on entend s'entendrait)
+        if c.music_rtp_port > 0 && now >= music_delay_read + 1000 {
+            music_delay_read = now;
+            if let Some(v) = std::fs::read_to_string(&c.music_delay_file)
+                .ok()
+                .and_then(|t| t.trim().parse::<u64>().ok())
+                .filter(|v| *v <= 30000)
+            {
+                if v != music_delay {
+                    music_delay = v;
+                    log!("music delay set to {} ms", v);
+                    if mode == Mode::Live {
+                        let at = music_shift_next.map(|(at, _)| at).unwrap_or(now);
+                        music_shift_next =
+                            Some((at, shift.load(Ordering::Relaxed) + (v * 1_000_000) as i64));
+                    }
+                }
+            }
+        }
         // retard du son de Pd : posé une fois le fondu vers le direct fini, ou tout de suite à une nouvelle perte
         if let Some((at, s)) = music_shift_next {
             if now >= at || (mode == Mode::Live && !alive) {
@@ -721,7 +749,7 @@ fn main() {
                     if c.music_rtp_port > 0 {
                         music_shift_next = Some((
                             now + c.live_delay_ms + c.crossfade_ms + 500,
-                            offset + (c.music_delay_ms * 1_000_000) as i64,
+                            offset + (music_delay * 1_000_000) as i64,
                         ));
                     }
                     log!(

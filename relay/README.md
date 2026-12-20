@@ -229,7 +229,8 @@ Variables de `.env` (valeurs par défaut entre parenthèses) :
 | `CROSSFADE_MS` | fondu croisé secours → direct au retour (3000) |
 | `LIVE_DELAY_MS` | retard volontaire du direct, réserve du fondu à la coupure (`LOSS_MS` + `FADE_IN_MS` + 500, soit 2500) ; plus court, le fondu est écourté ; s'ajoute à la latence sur Twitch |
 | `MUSIC_GAIN` | volume de la playlist, 1.0 = tel quel (1.0) |
-| `MUSIC_DELAY_MS` | retard du son de Pd du serveur, en plus du décalage du direct : encodage d’OBS et transport SRT, pour qu’il tombe à la même mesure que le son du Mac ; à mesurer une fois (0) |
+| `MUSIC_DELAY_MS` | retard du son de Pd du serveur, en plus du décalage du direct : encodage d’OBS et transport SRT, pour qu’il tombe à la même mesure que le son du Mac ; à peu près la latence SRT d’OBS (2000 pour `latency=2000000`) ; valeur de départ, voir `MUSIC_DELAY_FILE` (0) |
+| `MUSIC_DELAY_FILE` | fichier relu chaque seconde qui remplace `MUSIC_DELAY_MS` en marche, sans redémarrer (défaut `/state/music-delay-ms`, monté depuis `./state` ; écrit par le dock du Mac par SSH). En direct, la valeur est posée tout de suite (son de Pd muet) ; pendant le secours, au retour suivant au direct |
 
 ## Points à surveiller
 

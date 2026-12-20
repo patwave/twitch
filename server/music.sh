@@ -7,11 +7,13 @@ set -euo pipefail
 RATE="${JACK_RATE:-48000}"
 RTP="${MUSIC_RTP:-rtp://host.docker.internal:5004}"
 
-jackd --no-realtime -d dummy -r "$RATE" -p 1024 &
+# temps réel (-R, priorité 70) : droits donnés par compose.yaml (SYS_NICE, rtprio, memlock)
+jackd -R -P 70 -d dummy -r "$RATE" -p 1024 &
 until jack_lsp >/dev/null 2>&1; do sleep 0.2; done
 
 # client JACK nommé « pd » (sinon « Pure Data », avec une espace)
-pd -nogui -jack -jackname pd -nojackconnect -r "$RATE" -lib else -open /srv/twitch/pd/stream.pd &
+pd -rt -nogui -jack -jackname pd -nojackconnect -r "$RATE" -lib else -open /srv/twitch/pd/stream.pd &
+PD=$!
 
 # client JACK « relay » de ffmpeg, deux entrées ; PCM 16 bits en RTP (L16), lu par le relais
 ffmpeg -nostdin -hide_banner -loglevel warning -f jack -channels 2 -i relay \
@@ -24,6 +26,10 @@ for i in $(seq 1 100); do
 done
 jack_connect pd:output_1 relay:input_1
 jack_connect pd:output_2 relay:input_2
+
+# le fil principal de Pd (celui qui calcule le son) en temps réel, sous JACK (70) et ses clients (65) : Pd ne
+# le fait pas lui-même sans pd-watchdog, absent du paquet ; le noyau garde 5 % du temps aux autres tâches
+chrt -f -p 60 "$PD" || echo "music: no real-time priority for Pd" >&2
 
 cd /srv/brain && ./TwitchOsc &
 

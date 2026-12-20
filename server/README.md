@@ -19,7 +19,13 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
 - **JACK, pilote dummy** : l'horloge audio de Pd sans carte son. ffmpeg lit JACK et envoie en RTP
   (GStreamer d'Ubuntu 26.04 n'a pas d'élément JACK). Si le conteneur s'arrête, le relais ne reçoit plus de
   paquets et le secours se tait, sans couper la diffusion.
-- **Deux cœurs au plus** (`cpus: 2.0`) : l'encodage vidéo du relais garde les siens.
+- **Temps réel, sur ses propres cœurs** : JACK (FIFO 70), ses clients (65) et le fil principal de Pd (60,
+  posé par `chrt` dans `music.sh` : le paquet n'a pas `pd-watchdog`) passent devant tout le reste. Sans cela,
+  le moindre concurrent faisait décrocher le son ; avec, ce sont eux qui affamaient le relais quand ils
+  partageaient ses cœurs (entrée SRT par à-coups, direct qui ne revenait plus). D'où `cpuset: "0,1"` ici et
+  `"2,3"` pour le relais. Le conteneur reçoit `SYS_NICE`, `rtprio`, `memlock` et 256 Mo de `/dev/shm` (avec les
+  64 Mo par défaut de Docker, JACK plante en « Bus error »).
+- **`music.sh` est monté**, pas copié dans l'image : le changer ne demande qu'un redémarrage.
 
 ## Installer
 
@@ -33,7 +39,8 @@ Disposition sur le serveur, comme sous `~/repo` sur le Mac : `~/twitch` (ce dép
 3. Échantillons, téléchargés par le serveur lui-même depuis leurs sources (voir
    `stream-midi/soundfonts/README.md`) : VSCO-2-CE (branche SFZ), SalamanderGrandPiano, GeneralUser-GS,
    FluidR3. Les SFZ dérivés (`*-xfade.sfz`, `salamander.sfz`) viennent de l'étape 2.
-4. Image et conteneur, sur le serveur (`--cpuset-cpus` : la construction laisse deux cœurs au relais) :
+4. Image et conteneur, sur le serveur, **hors direct** : même cantonnée aux cœurs 2 et 3, une construction fait
+   décrocher le son (30 décrochages en 3 min le 2026-12-20, surtout au chargement de l'image) :
    `cd ~/twitch && DOCKER_BUILDKIT=0 docker build --cpuset-cpus=2,3 -f server/Dockerfile -t twitch-music .`
    puis `cd server && docker compose up -d`.
 5. Relais : `MUSIC_RTP_PORT=5004` dans `~/relay/.env`, puis reconstruire le relais.
@@ -67,7 +74,8 @@ mesures devant la mesure du cerveau.
 Le son du Mac arrive au relais en retard (encodage d'OBS, SRT, décalage du direct) : le relais retarde le son
 de Pd du serveur du décalage du direct plus `MUSIC_DELAY_MS`, la part fixe. Elle vaut à peu près la latence
 SRT réglée dans OBS (`latency=2000000` dans l'adresse, soit 2 s) : avec `MUSIC_DELAY_MS=2000`, l'écart restant
-à la coupure est presque imperceptible (essai du 2026-12-20).
+à la coupure est presque imperceptible (essai du 2026-12-20). Le dock la règle en marche (− / +, pas de 50 ms) :
+elle est écrite dans `~/relay/state/music-delay-ms`, que le relais relit chaque seconde.
 
 Le son de Pd du Mac doit arriver dans OBS par un périphérique virtuel, pas par la capture d'application
 (« Capture audio macOS »), qui l'a rendu plus faible et faux à côté de celui du serveur. Pd sort sur
@@ -79,6 +87,7 @@ d'entrée audio », avec l'écoute (« Écouter et sortir ») vers la sortie hab
 Le cerveau mesure la charge du serveur (`MUSIC_MONITOR=true`, mis par le Dockerfile) : processeur, part du
 conteneur et de Pd, fréquence réelle de JACK, et les décrochages du son de Pd (silence brutal d'au moins
 256 échantillons, relevé par un client JACK « watch »). Le dock l'affiche sous le morceau en cours (deux
-minutes d'historique) ; l'API est `GET /api/music/server`. Pour essayer avec moins de cœurs :
-`docker update --cpuset-cpus 0,1 server-music-1 relay-relay-1` (2 cœurs tiennent, essai du 2026-12-20) ;
-`--cpuset-cpus 0-3` pour revenir aux quatre.
+minutes d'historique) ; l'API est `GET /api/music/server`. Pour essayer avec moins de cœurs, sans redémarrer :
+`docker update --cpuset-cpus 0 server-music-1` et `docker update --cpuset-cpus 1 relay-relay-1` (un cœur
+chacun, comme sur une instance Always Free à 2 OCPU : direct stable, ~50 % par cœur, essai du 2026-12-20) ;
+`0,1` et `2,3` pour revenir.

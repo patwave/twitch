@@ -25,6 +25,7 @@ type State =
     { Playing: bool
       Movement: string   // fichier joué, "" à l'arrêt
       Title: string
+      Composer: string   // compositeur du mouvement joué (descriptif), "" s'il manque
       Rank: int
       Total: int
       Bar: int
@@ -38,12 +39,12 @@ type Service(config: Config, racine: string) =
     let commandes = ConcurrentQueue<Player.Commande>()
     let verrou = obj ()
     let mutable lecture: Thread option = None
-    let mutable titres: Map<string, string> = Map.empty   // fichier joué → titre du mouvement
+    let mutable titres: Map<string, string * string> = Map.empty   // fichier joué → (titre, compositeur)
     let mutable volume = 85
     let mutable arretDemande = false   // arrêt voulu : une boucle ne repart pas
     let mutable enBoucle = false
     let mutable etat =
-        { Playing = false; Movement = ""; Title = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Error = ""; Background = false }
+        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Error = ""; Background = false }
     let mutable version = 0L
     let changer f =
         lock verrou (fun () ->
@@ -89,7 +90,7 @@ type Service(config: Config, racine: string) =
         // le lecteur annonce le fichier joué : la version interprétée si elle existe
         let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
         let nommer (liste: Doctor.Mouvement list) =
-            titres <- liste |> List.map (fun m -> Path.GetFileName(joue m), m.Titre) |> Map.ofList
+            titres <- liste |> List.map (fun m -> Path.GetFileName(joue m), (m.Titre, m.Compositeur)) |> Map.ofList
         nommer choisis
         changer (fun e -> { e with Playing = true; Error = ""; Total = choisis.Length; Rank = 0; Background = fond })
         let mutable rang = 0   // rang du mouvement en cours dans la passe en cours (1 = premier)
@@ -102,7 +103,8 @@ type Service(config: Config, racine: string) =
             changer (fun e ->
                 { e with
                     Movement = p.Mouvement
-                    Title = titres.TryFind p.Mouvement |> Option.defaultValue ""
+                    Title = titres.TryFind p.Mouvement |> Option.map fst |> Option.defaultValue ""
+                    Composer = titres.TryFind p.Mouvement |> Option.map snd |> Option.defaultValue ""
                     Rank = p.Rang
                     Total = p.Total
                     Bar = p.Mesure
@@ -133,7 +135,7 @@ type Service(config: Config, racine: string) =
                         if erreur <> "" then
                             eprintfn "music: %s (silence, then the next movement)" erreur
                             hub.Fin()
-                            changer (fun e -> { e with Movement = ""; Title = ""; Bar = -1; Paused = false; Error = erreur })
+                            changer (fun e -> { e with Movement = ""; Title = ""; Composer = ""; Bar = -1; Paused = false; Error = erreur })
                             silence ()
                         let suite = if erreur = "" then [] else restants |> List.skip (min restants.Length (max 1 rang))
                         restants <-

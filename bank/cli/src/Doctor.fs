@@ -12,6 +12,7 @@ type Mouvement =
       Oeuvre: Oeuvre
       Mid: string
       Titre: string
+      Compositeur: string      // champ composer du descriptif, "" s'il manque
       Statut: string
       Duree: float
       Texte: string            // tout le texte du descriptif, normalisé, pour la recherche
@@ -68,12 +69,23 @@ let mouvementsDe (racine: string) =
     |> List.mapi (fun i (_, (o, m, toml)) ->
         let titre = toml |> Option.map (fun t -> chaine t "title") |> Option.filter ((<>) "") |> Option.defaultValue (Path.GetFileNameWithoutExtension m)
         let statut = toml |> Option.map (fun t -> chaine t "status") |> Option.defaultValue "?"
+        let compositeur = toml |> Option.map (fun t -> chaine t "composer") |> Option.defaultValue ""
         let joue = joue m
         let duree = Etapes.duree (if File.Exists joue then joue else m)
         let texte =
             normaliser (String.Join(" ", [ yield o.Nom; yield Path.GetFileNameWithoutExtension m
                                            match toml with Some t -> yield! chaines t | None -> () ]))
-        { Numero = i + 1; Oeuvre = o; Mid = m; Titre = titre; Statut = statut; Duree = duree; Texte = texte; Descriptif = toml })
+        { Numero = i + 1; Oeuvre = o; Mid = m; Titre = titre; Compositeur = compositeur; Statut = statut; Duree = duree; Texte = texte; Descriptif = toml })
+
+/// En-tête d'un mouvement d'après son descriptif (le .toml à côté du MIDI) : « Compositeur — Titre », le titre
+/// seul sans compositeur, le nom du fichier sans descriptif.
+let enTete (mid: string) =
+    let d = descriptif mid
+    let toml = if File.Exists d then (try Some(Tomlyn.Toml.ToModel(File.ReadAllText d)) with _ -> None) else None
+    let titre = toml |> Option.map (fun t -> chaine t "title") |> Option.filter ((<>) "") |> Option.defaultValue (Path.GetFileNameWithoutExtension mid)
+    match toml |> Option.map (fun t -> chaine t "composer") |> Option.filter ((<>) "") with
+    | Some c -> c + " — " + titre
+    | None -> titre
 
 /// Mouvements qui contiennent tous les mots (accents et majuscules ignorés).
 let chercher (mots: string list) (ms: Mouvement list) =
