@@ -123,15 +123,26 @@ $('bank').addEventListener('click', e => {
   const what = $('what');
   what.value = (what.value.trim() + ' ' + li.dataset.n).trim();
 });
+// Protection contre le double GO (comme le réglage de QLab) : après un lancement, tout autre lancement
+// est ignoré pendant DOUBLE_GO_MS, quel que soit le morceau visé ; un second clic par mégarde ne relance
+// donc rien. Durée réglable dans l'adresse du dock : music.html?doublego=2000 (0 = sans protection).
+const DOUBLE_GO_MS = Number(new URLSearchParams(location.search).get('doublego') ?? 1500);
+let lastGo = -Infinity;
+function go(path, body) {
+  const now = performance.now();
+  if (now - lastGo < DOUBLE_GO_MS) { console.log(`double GO ignored: ${path}`); return; }
+  lastGo = now;
+  post(path, body);
+}
 $('bank').addEventListener('dblclick', e => {
   const li = e.target.closest('li[data-n]');
-  if (li) { $('what').value = li.dataset.n; post('play', { what: li.dataset.n }); }
+  if (li) { $('what').value = li.dataset.n; go('play', { what: li.dataset.n }); }
 });
-$('play').onclick = () => post('play', { what: $('what').value, loop: $('loop').checked });
-$('what').addEventListener('keydown', e => { if (e.key === 'Enter') post('play', { what: $('what').value, loop: $('loop').checked }); });
-$('engraved').onclick = () => post('play-engraved');
+$('play').onclick = () => go('play', { what: $('what').value, loop: $('loop').checked });
+$('what').addEventListener('keydown', e => { if (e.key === 'Enter') go('play', { what: $('what').value, loop: $('loop').checked }); });
+$('engraved').onclick = () => go('play-engraved');
 $('pause').onclick = () => post('pause');
-$('next').onclick = () => post('next');
+$('next').onclick = () => go('next');
 $('stop').onclick = () => post('stop');
 $('volume').addEventListener('input', e => { volumeDragging = true; $('volval').textContent = e.target.value; });
 $('volume').addEventListener('change', e => { volumeDragging = false; post('volume', { value: Number(e.target.value) }); });
