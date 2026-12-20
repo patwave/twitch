@@ -38,10 +38,16 @@
     .relay span { flex: 1; }
     .relay .on { color: #7ee787; } .relay .off { color: #ff7b72; }
     .hint { color: #7d7d88; font-size: 11px; margin: -4px 0 8px; }
+    /* charge du serveur (Oracle) et décrochages du son, si l'observateur tourne (MUSIC_MONITOR) */
+    .load { padding: 6px 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; font-size: 12px; color: #a0a0aa; }
+    .load b { color: #e4e4e8; font-weight: 600; } .load .warn { color: #e3b341; } .load .bad { color: #ff7b72; }
+    .load canvas { display: block; width: 100%; height: 34px; margin-top: 4px; }
+    .load .drops { margin-top: 3px; }
   </style>
 </head>
 <body>
   <div class="row relay"><span id="relay">Server: …</span><button id="relaybtn" style="flex:none;padding:4px 10px" disabled>…</button></div>
+  <div class="load" id="load" hidden></div>
   <div class="now" id="now"><div class="meta">Connecting…</div></div>
 
   <div class="row">
@@ -179,6 +185,36 @@ $('relaybtn').onclick = () => {
 };
 relayCall('state', 'GET');
 setInterval(() => relayCall('state', 'GET'), 60000);
+
+// charge d'Oracle : machine, cœurs, Pd (un seul fil : 100 % = décrochages), décrochages datés ; toutes les 2 s
+const level = (v, warn, bad) => v >= bad ? 'bad' : v >= warn ? 'warn' : '';
+function renderLoad(m) {
+  const box = $('load');
+  if (!m || !m.enabled) { box.hidden = true; return; }
+  box.hidden = false;
+  const pct = v => Math.round(v) + ' %';
+  const cores = m.cores.map(c => `<span class="${level(c, 70, 90)}">${Math.round(c)}</span>`).join(' · ');
+  const rate = m.rate > 0 && Math.abs(m.rate - 48000) > 480 ? ` · <span class="bad">JACK ${Math.round(m.rate)} Hz</span>` : '';
+  const last = m.recent.length ? m.recent[0] : null;
+  const time = d => new Date(d).toLocaleTimeString();
+  box.innerHTML =
+    `Oracle: CPU <b class="${level(m.cpu, 60, 85)}">${pct(m.cpu)}</b> · Pd <b class="${level(m.pd, 70, 90)}">${pct(m.pd)}</b> · cores ${cores}${rate}` +
+    `<canvas id="loadgraph" width="300" height="34" title="CPU (grey) and Pd (blue), last 2 minutes"></canvas>` +
+    `<div class="drops">Dropouts: <b class="${m.dropouts ? 'bad' : ''}">${m.dropouts}</b>` +
+    (last ? ` · last ${time(last.at)}, ${Math.round(last.ms)} ms` : '') + `</div>` +
+    (m.error ? `<div class="bad">${esc(m.error)}</div>` : '');
+  const c = $('loadgraph'), g = c.getContext('2d'), w = c.width, h = c.height;
+  const line = (vals, color) => {
+    g.strokeStyle = color; g.beginPath();
+    vals.forEach((v, i) => { const x = w - (vals.length - 1 - i) * (w / 59), y = h - Math.min(100, v) / 100 * (h - 2) - 1; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  };
+  g.strokeStyle = '#3c3f4a'; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+  line(m.cpuHistory, '#a0a0aa'); line(m.pdHistory, '#4f6bed');
+}
+const loadCall = () => fetch('/api/music/server').then(r => r.ok ? r.json() : null).then(renderLoad).catch(() => renderLoad(null));
+loadCall();
+setInterval(loadCall, 2000);
 
 function listen() {
   const es = new EventSource('/api/music/events');

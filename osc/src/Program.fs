@@ -175,6 +175,9 @@ let main args =
         match Music.start config with
         | None -> ()
         | Some music ->
+            // charge du serveur et décrochages du son (MUSIC_MONITOR=true, sur Oracle), pour le dock
+            let moniteur = Monitor.start config.Music.Monitor
+            app.MapGet("/api/music/server", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Monitor.snapshot moniteur))) |> ignore
             // séance : les suiveurs (le serveur de musique du Mac) s'y connectent
             app.Map("/api/music/session", route (fun ctx ->
                 task {

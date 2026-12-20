@@ -65,4 +65,20 @@ relaie le dock vers le cerveau : rien ne change dans OBS. Une liaison coupée la
 mesures devant la mesure du cerveau.
 
 Le son du Mac arrive au relais en retard (encodage d'OBS, SRT, décalage du direct) : le relais retarde le son
-de Pd du serveur du décalage du direct plus `MUSIC_DELAY_MS`, la part fixe, à mesurer une fois.
+de Pd du serveur du décalage du direct plus `MUSIC_DELAY_MS`, la part fixe. Elle vaut à peu près la latence
+SRT réglée dans OBS (`latency=2000000` dans l'adresse, soit 2 s) : avec `MUSIC_DELAY_MS=2000`, l'écart restant
+à la coupure est presque imperceptible (essai du 2026-12-20).
+
+Le son de Pd du Mac doit arriver dans OBS par un périphérique virtuel, pas par la capture d'application
+(« Capture audio macOS »), qui l'a rendu plus faible et faux à côté de celui du serveur. Pd sort sur
+BlackHole 2ch (choisi et enregistré dans ses préférences audio, à 48 kHz) ; OBS le prend en « Capture
+d'entrée audio », avec l'écoute (« Écouter et sortir ») vers la sortie habituelle.
+
+## Surveiller la charge
+
+Le cerveau mesure la charge du serveur (`MUSIC_MONITOR=true`, mis par le Dockerfile) : processeur, part du
+conteneur et de Pd, fréquence réelle de JACK, et les décrochages du son de Pd (silence brutal d'au moins
+256 échantillons, relevé par un client JACK « watch »). Le dock l'affiche sous le morceau en cours (deux
+minutes d'historique) ; l'API est `GET /api/music/server`. Pour essayer avec moins de cœurs :
+`docker update --cpuset-cpus 0,1 server-music-1 relay-relay-1` (2 cœurs tiennent, essai du 2026-12-20) ;
+`--cpuset-cpus 0-3` pour revenir aux quatre.

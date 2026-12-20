@@ -39,7 +39,10 @@ type MusicConfig =
       SyncWait: int
       /// Cerveau : avance donnée à un suiveur qui rejoint en cours de mouvement (MUSIC_JOIN_BARS, défaut 4),
       /// doublée à chaque mesure manquée
-      JoinBars: int }
+      JoinBars: int
+      /// Observateur du serveur (MUSIC_MONITOR=true, sur Oracle) : charge du processeur et décrochages du son,
+      /// pour le dock
+      Monitor: bool }
 
 type Config =
     { Twitch: TwitchConfig
@@ -110,6 +113,7 @@ let load () : Config =
           Brain = env "MUSIC_BRAIN" ""
           Tunnel = env "MUSIC_TUNNEL" ""
           SyncWait = envInt "MUSIC_SYNC_WAIT" 20
-          JoinBars = envInt "MUSIC_JOIN_BARS" 4 }
+          JoinBars = envInt "MUSIC_JOIN_BARS" 4
+          Monitor = env "MUSIC_MONITOR" "" = "true" }
       RelaySsh = env "RELAY_SSH" ""
       RelayDir = env "RELAY_DIR" "relay" }

@@ -35,6 +35,6 @@ COPY --from=brain /out /srv/brain
 # `declare -path ../../stream-midi/soundfonts`, la banque est montée en /srv/stream-midi
 COPY pd /srv/twitch/pd
 COPY server/music.sh /usr/local/bin/music.sh
-ENV BANK=/srv/stream-midi BANK_VST=false ENGRAVE=false CHAT_ENABLED=false
+ENV BANK=/srv/stream-midi BANK_VST=false ENGRAVE=false CHAT_ENABLED=false MUSIC_MONITOR=true
 EXPOSE 3000
 ENTRYPOINT ["/usr/local/bin/music.sh"]
