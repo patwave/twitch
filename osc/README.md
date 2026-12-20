@@ -123,6 +123,10 @@ En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui
 | `ENGRAVE` | `false` : aucune gravure de partition (pendant un stream, LilyPond prend le processeur à Pd) ; défaut `true` |
 | `SILENCE_SECONDS` | Silence après une erreur de lecture, avant le mouvement suivant (défaut 10) |
 | `MUSIC_AUTOSTART` | `false` : pas de musique de fond au démarrage (défaut `true`) |
+| `MUSIC_BRAIN` | Séance avec un cerveau distant (ex. `ws://127.0.0.1:3100/api/music/session`) : ce serveur devient suiveur, son Pd joue ce que joue le cerveau, à la même mesure, et le dock parle au cerveau à travers lui. Vide : ce serveur est le cerveau |
+| `MUSIC_TUNNEL` | Suiveur : tunnel SSH vers le cerveau, ouvert et rouvert tout seul (argument de `ssh -L`, ex. `3100:127.0.0.1:3000`, vers `RELAY_SSH`) |
+| `MUSIC_SYNC_WAIT` | Cerveau : attente maximale des suiveurs avant un départ commun, en secondes (défaut 20) |
+| `MUSIC_JOIN_BARS` | Cerveau : avance donnée à un suiveur qui rejoint en cours de mouvement, en mesures, doublée à chaque raté (défaut 4) |
 | `RELAY_SSH` | Hôte SSH du relais du stream (`opc@…`), pour le bouton Stop/Start du dock ; vide = pas de bouton |
 | `RELAY_DIR` | Dossier du relais sur cet hôte (défaut `relay`) |
 

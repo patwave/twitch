@@ -44,3 +44,25 @@ Disposition sur le serveur, comme sous `~/repo` sur le Mac : `~/twitch` (ce dép
 
 Tunnel depuis le Mac, puis le dock comme en local : `ssh -x -N -L 3000:127.0.0.1:3000 opc@<ip>`
 (le dock d'OBS sur `http://127.0.0.1:3000/music.html`, après avoir arrêté le serveur de musique du Mac).
+
+## Le Mac suit le cerveau
+
+Le serveur de musique d'Oracle est le **cerveau** : il décide quoi jouer. Celui du Mac le **suit** : son Pd
+(avec les VST) joue le même mouvement, à la même mesure, et sa vue montre la partition. Pendant une coupure du
+téléphone, le Pd du serveur, qui jouait la même chose en silence, prend la suite sans saut (voir
+`osc/src/Session.fs` pour le protocole).
+
+Dans `osc/.env` du Mac :
+
+```
+MUSIC_BRAIN=ws://127.0.0.1:3100/api/music/session
+MUSIC_TUNNEL=3100:127.0.0.1:3000
+```
+
+Le serveur du Mac ouvre alors le tunnel SSH lui-même (vers `RELAY_SSH`, rouvert après une coupure) et
+relaie le dock vers le cerveau : rien ne change dans OBS. Une liaison coupée laisse le Mac finir son mouvement ;
+à la reconnexion, s'il est toujours au bon endroit, il continue sans couper, sinon il rejoint à quelques
+mesures devant la mesure du cerveau.
+
+Le son du Mac arrive au relais en retard (encodage d'OBS, SRT, décalage du direct) : le relais retarde le son
+de Pd du serveur du décalage du direct plus `MUSIC_DELAY_MS`, la part fixe, à mesurer une fois.

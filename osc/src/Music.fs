@@ -34,6 +34,7 @@ type State =
       Background: bool }   // joue la musique de fond (tout ce qui est gravé, en boucle), pas une sélection
 
 type Service(config: Config, racine: string) =
+    let hub = Session.Hub(config, racine)
     let commandes = ConcurrentQueue<Player.Commande>()
     let verrou = obj ()
     let mutable lecture: Thread option = None
@@ -94,6 +95,9 @@ type Service(config: Config, racine: string) =
         let mutable rang = 0   // rang du mouvement en cours dans la passe en cours (1 = premier)
         let publier (p: Player.Etat) =
             volume <- p.Volume
+            hub.Mesure p.Mesure
+            hub.Pause p.Pause
+            hub.Volume p.Volume
             rang <- p.Rang
             changer (fun e ->
                 { e with
@@ -119,7 +123,7 @@ type Service(config: Config, racine: string) =
                     let opts = options ()   // volume courant
                     let erreur =
                         try
-                            Player.run racine restants opts false lire publier
+                            Player.runAvec (fun partition -> hub.Depart(partition, (fun () -> arretDemande))) racine restants opts false lire publier
                             ""
                         with
                         | Player.ErreurLecture(message, _) -> message
@@ -128,6 +132,7 @@ type Service(config: Config, racine: string) =
                         // après une erreur : un silence, puis le mouvement suivant (celui qui a échoué est sauté)
                         if erreur <> "" then
                             eprintfn "music: %s (silence, then the next movement)" erreur
+                            hub.Fin()
                             changer (fun e -> { e with Movement = ""; Title = ""; Bar = -1; Paused = false; Error = erreur })
                             silence ()
                         let suite = if erreur = "" then [] else restants |> List.skip (min restants.Length (max 1 rang))
@@ -144,12 +149,16 @@ type Service(config: Config, racine: string) =
                         if restants.IsEmpty then
                             changer (fun e -> { e with Error = "nothing to play in the bank" })
                             silence ()
+                hub.Fin()
                 changer (fun e -> { e with Playing = false; Movement = ""; Title = ""; Bar = -1; Paused = false; Background = false })),
                    IsBackground = true, Name = "music")
         lecture <- Some t
         t.Start()
 
     member _.Root = racine
+
+    /// Les suiveurs (le Mac) : départ commun, même mesure.
+    member _.Hub = hub
 
     /// Les mouvements de la banque, dans l'ordre de bank list.
     member _.Bank() =

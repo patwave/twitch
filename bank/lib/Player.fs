@@ -174,9 +174,21 @@ exception ErreurLecture of message: string * code: int
 
 let private echouer code fmt = Printf.kprintf (fun s -> raise (ErreurLecture(s, code))) fmt
 
+/// Début de la mesure `mesure`, numérotée comme la mesure publiée pendant la lecture (Midi.position, d'après les
+/// signatures du fichier) et non comme la partition gravée (--bars) : c'est la numérotation que partagent le
+/// cerveau et ses suiveurs. None si le fichier n'a pas cette mesure.
+let debutMesure (f: Midi.Fichier) (mesure: int) =
+    let sigs = Midi.signatures f
+    let fin = f.Pistes |> List.collect (fun p -> p.Evenements) |> List.fold (fun m h -> max m h.Tick) 0
+    seq { 0 .. max 1 (f.Division / 8) .. fin }
+    |> Seq.tryFind (fun t -> let (m, _, _, _) = Midi.position f.Division sigs t in m >= mesure)
+    |> Option.filter (fun t -> let (m, _, _, _) = Midi.position f.Division sigs t in m = mesure)
+
 /// Joue les mouvements. `interactif` : affichage pour un terminal (mesure en cours réécrite sur place, aide des
-/// touches). `lire` rend la commande en attente, s'il y en a une.
-let run (racine: string) (partitions: string list) (opts: Map<string, string>) (interactif: bool) (lire: unit -> Commande option) (publier: Etat -> unit) =
+/// touches). `lire` rend la commande en attente, s'il y en a une. `depart` est appelé pour chaque mouvement
+/// (sa partition), sons chargés, juste avant de lancer la lecture : il peut attendre (départ commun du cerveau
+/// et de ses suiveurs) ; false abandonne la lecture, comme q.
+let runAvec (depart: string -> bool) (racine: string) (partitions: string list) (opts: Map<string, string>) (interactif: bool) (lire: unit -> Commande option) (publier: Etat -> unit) =
     let opt cle defaut = opts.TryFind cle |> Option.defaultValue defaut
     let brut = opts.ContainsKey "--score"
     let midis =
@@ -184,18 +196,27 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) (
             let j = Path.ChangeExtension(mid, ".played.mid")
             if not brut && not (mid.EndsWith ".played.mid") && File.Exists j then j else mid)
 
-    // --marker / --bars : vérifiés sur chaque fichier avant de parler à Pd, pour échouer tout de suite et proprement.
-    if opts.ContainsKey "--marker" && opts.ContainsKey "--bars" then
-        echouer 2 "--marker or --bars, not both"
+    // --marker / --bars / --join-bar : vérifiés sur chaque fichier avant de parler à Pd, pour échouer tout de
+    // suite et proprement.
+    if [ "--marker"; "--bars"; "--join-bar" ] |> List.filter opts.ContainsKey |> List.length > 1 then
+        echouer 2 "one of --marker, --bars or --join-bar"
     let extraitDe (midi: string) (f: Midi.Fichier) =
-        match opts.TryFind "--marker", opts.TryFind "--bars" with
-        | Some spec, _ ->
+        match opts.TryFind "--marker", opts.TryFind "--bars", opts.TryFind "--join-bar" with
+        | Some spec, _, _ ->
             let start, finish, first, last = Excerpt.span midi f spec
             Some(start, finish, (if first = last then "mark " + first else sprintf "marks %s to %s" first last))
-        | None, Some spec ->
+        | None, Some spec, _ ->
             let start, finish, a, b = Excerpt.barsSpan midi f spec
             Some(start, finish, (if a = b then sprintf "bar %d" a else sprintf "bars %d-%d" a b))
-        | None, None -> None
+        | None, None, Some n ->
+            // un suiveur qui rejoint en cours de route : du début de cette mesure à la fin
+            match Int32.TryParse n with
+            | true, mesure ->
+                match debutMesure f mesure with
+                | Some t -> Some(t, Int32.MaxValue, sprintf "joining at bar %d" mesure)
+                | None -> failwithf "--join-bar %d: no such bar" mesure
+            | _ -> failwithf "--join-bar %s: expected a bar number" n
+        | None, None, None -> None
     for m in midis do
         try extraitDe m (Midi.lire m) |> ignore
         with e ->
@@ -354,6 +375,10 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) (
         pd.Send("/lecteur/ping", [])
         if pretRecu.WaitOne 60000 then printfn "   sounds loaded in %.1f s" chargement.Elapsed.TotalSeconds
         else eprintfn "   Pd did not answer within 60 s after loading the sounds; starting anyway"
+        if not (depart partition) then
+            if fichier <> midi then (try File.Delete fichier with _ -> ())
+            false
+        else
         finRecue.Reset() |> ignore
         pd.Send("/lecteur/lecture", [ I 1 ])
         let debut = DateTime.Now
@@ -598,3 +623,6 @@ let run (racine: string) (partitions: string list) (opts: Map<string, string>) (
     for partition in aReinterpreter do
         printfn "\n%s: settings saved, interpreting again…" (Path.GetFileNameWithoutExtension partition)
         Banque.Etapes.interpreter racine { Banque.Lieux.Nom = ""; Banque.Lieux.Dossier = Path.GetDirectoryName partition } partition
+
+/// Joue les mouvements sans attente au départ (bank play, serveur de musique seul).
+let run racine partitions opts interactif lire publier = runAvec (fun _ -> true) racine partitions opts interactif lire publier

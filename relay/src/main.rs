@@ -78,6 +78,7 @@ struct Config {
     crossfade_ms: u64,
     live_delay_ms: u64,
     music_gain: f64,
+    music_delay_ms: u64,
 }
 
 impl Config {
@@ -114,6 +115,9 @@ impl Config {
                 num("LOSS_MS", 1000) + num("FADE_IN_MS", 1000) + 500,
             ),
             music_gain: gain("MUSIC_GAIN", 1.0),
+            // Son de Pd du serveur (MUSIC_RTP_PORT) : avance du direct sur lui, hors décalage des pads (encodage
+            // d'OBS, transport SRT, départ du Mac après le cerveau). À mesurer une fois (un clic des deux Pd).
+            music_delay_ms: num("MUSIC_DELAY_MS", 0),
         }
     }
 }
@@ -448,6 +452,29 @@ fn main() {
             gst::PadProbeReturn::Ok
         });
     }
+    // Son de Pd du serveur : il joue en même temps que le Pd du Mac (séance du serveur de musique), mais le
+    // son du Mac arrive ici en retard (encodage, SRT, puis le décalage du direct). On le retarde d'autant :
+    // décalage du direct + MUSIC_DELAY_MS, posé tampon par tampon comme pour le direct. Il ne change que quand
+    // ce son est muet (après le fondu vers le direct) : un saut s'entendrait.
+    let music_shift = Arc::new(AtomicI64::new((c.music_delay_ms * 1_000_000) as i64));
+    if c.music_rtp_port > 0 {
+        let music_shift = music_shift.clone();
+        rescue.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            let s = music_shift.load(Ordering::Relaxed);
+            if s != 0 {
+                if let Some(buffer) = info.buffer_mut() {
+                    let b = buffer.make_mut();
+                    if let Some(pts) = b.pts() {
+                        b.set_pts(gst::ClockTime::from_nseconds(
+                            (pts.nseconds() as i64 + s).max(0) as u64,
+                        ));
+                    }
+                    b.set_dts(gst::ClockTime::NONE);
+                }
+            }
+            gst::PadProbeReturn::Ok
+        });
+    }
     // Retard du direct : après une connexion hachée, les tampons de l'entrée peuvent arriver plusieurs
     // secondes après leur horodatage (mesuré : jusqu'à 4,7 s), au-delà de la marge des mélangeurs, qui les
     // jettent (image du direct absente). On mesure le plus grand retard pendant la période de stabilité, et
@@ -567,6 +594,8 @@ fn main() {
     rescue_ramp.go(stream_now(), c.music_gain, c.fade_in_ms);
     let mut mode = Mode::Rescue;
     let mut steady_since: Option<u64> = None; // début du flux continu en cours, en ms
+    // nouveau retard du son de Pd, et l'instant (ms) où le poser : la fin du fondu vers le direct
+    let mut music_shift_next: Option<(u64, i64)> = None;
     log!("mode: rescue (waiting for input)");
 
     let fallback_src = pipeline.by_name("src");
@@ -623,6 +652,14 @@ fn main() {
         let now = now_ms() + 1;
         let last = last_main.load(Ordering::Relaxed);
         let alive = last != 0 && now.saturating_sub(last) < c.loss_ms;
+        // retard du son de Pd : posé une fois le fondu vers le direct fini, ou tout de suite à une nouvelle perte
+        if let Some((at, s)) = music_shift_next {
+            if now >= at || (mode == Mode::Live && !alive) {
+                music_shift.store(s, Ordering::Relaxed);
+                music_shift_next = None;
+                log!("server music delayed by {} ms", s / 1_000_000);
+            }
+        }
         steady_since = match (alive, steady_since) {
             (true, None) => {
                 // Nouvelle période de flux continu : on remesure le retard de l'entrée.
@@ -681,6 +718,12 @@ fn main() {
                     // (décalage actuel + retard mesuré) remet l'entrée à l'heure ; on y ajoute le retard voulu.
                     let offset = (shift.load(Ordering::Relaxed) + lag).max(0) + delay;
                     shift.store(offset, Ordering::Relaxed);
+                    if c.music_rtp_port > 0 {
+                        music_shift_next = Some((
+                            now + c.live_delay_ms + c.crossfade_ms + 500,
+                            offset + (c.music_delay_ms * 1_000_000) as i64,
+                        ));
+                    }
                     log!(
                         "input delay: {} ms late, pads shifted by {} ms",
                         lag / 1_000_000,

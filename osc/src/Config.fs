@@ -27,7 +27,19 @@ type MusicConfig =
       /// Silence après une erreur de lecture, avant le mouvement suivant (SILENCE_SECONDS, défaut 10)
       SilenceSeconds: int
       /// Musique de fond lancée au démarrage du serveur (MUSIC_AUTOSTART, true par défaut)
-      Autostart: bool }
+      Autostart: bool
+      /// Séance avec un cerveau distant (MUSIC_BRAIN, ex. ws://127.0.0.1:3100/api/music/session) : ce serveur
+      /// devient suiveur, il joue ce que le cerveau joue, à la même mesure, et lui renvoie les commandes du dock.
+      /// Vide : ce serveur est lui-même le cerveau (et accueille des suiveurs).
+      Brain: string
+      /// Tunnel SSH vers le cerveau, ouvert et rouvert par le suiveur (MUSIC_TUNNEL, ex. 3100:127.0.0.1:3000,
+      /// argument de ssh -L, vers l'hôte RELAY_SSH). Vide : pas de tunnel.
+      Tunnel: string
+      /// Cerveau : attente maximale des suiveurs avant un départ commun (MUSIC_SYNC_WAIT, secondes, défaut 20)
+      SyncWait: int
+      /// Cerveau : avance donnée à un suiveur qui rejoint en cours de mouvement (MUSIC_JOIN_BARS, défaut 4),
+      /// doublée à chaque mesure manquée
+      JoinBars: int }
 
 type Config =
     { Twitch: TwitchConfig
@@ -94,6 +106,10 @@ let load () : Config =
           ScorePort = envInt "SCORE_PORT" 9180
           Engrave = env "ENGRAVE" "true" <> "false"
           SilenceSeconds = envInt "SILENCE_SECONDS" 10
-          Autostart = env "MUSIC_AUTOSTART" "true" <> "false" }
+          Autostart = env "MUSIC_AUTOSTART" "true" <> "false"
+          Brain = env "MUSIC_BRAIN" ""
+          Tunnel = env "MUSIC_TUNNEL" ""
+          SyncWait = envInt "MUSIC_SYNC_WAIT" 20
+          JoinBars = envInt "MUSIC_JOIN_BARS" 4 }
       RelaySsh = env "RELAY_SSH" ""
       RelayDir = env "RELAY_DIR" "relay" }

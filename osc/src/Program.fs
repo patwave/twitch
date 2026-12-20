@@ -131,57 +131,108 @@ let main args =
             })) |> ignore
 
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
-    match Music.start config with
-    | None -> ()
-    | Some music ->
-        let corps (ctx: HttpContext) =
+    if config.Music.Brain <> "" then
+        // suiveur : le Pd de ce poste joue ce que joue le cerveau ; le dock parle au cerveau, par ce serveur
+        Session.suivre config
+        let cerveau =
+            let u = Uri config.Music.Brain
+            Uri(sprintf "%s://%s:%d/" (if u.Scheme = "wss" then "https" else "http") u.Host u.Port)
+        let client = new Net.Http.HttpClient(BaseAddress = cerveau, Timeout = Threading.Timeout.InfiniteTimeSpan)
+        let relayer (ctx: HttpContext) : Task =
             task {
-                use lecteur = new StreamReader(ctx.Request.Body)
-                let! texte = lecteur.ReadToEndAsync()
-                return if String.IsNullOrWhiteSpace texte then JsonDocument.Parse "{}" else JsonDocument.Parse texte
+                try
+                    use requete = new Net.Http.HttpRequestMessage(Net.Http.HttpMethod(ctx.Request.Method), ctx.Request.Path.Value.TrimStart('/') + ctx.Request.QueryString.Value)
+                    if HttpMethods.IsPost ctx.Request.Method then
+                        use lecteur = new StreamReader(ctx.Request.Body)
+                        let! texte = lecteur.ReadToEndAsync()
+                        requete.Content <- new Net.Http.StringContent(texte, Text.Encoding.UTF8, "application/json")
+                    use! reponse = client.SendAsync(requete, Net.Http.HttpCompletionOption.ResponseHeadersRead, ctx.RequestAborted)
+                    ctx.Response.StatusCode <- int reponse.StatusCode
+                    match reponse.Content.Headers.ContentType with
+                    | null -> ()
+                    | t -> ctx.Response.ContentType <- string t
+                    if ctx.Request.Path.Value.EndsWith "/events" then ctx.Response.Headers.CacheControl <- "no-cache"
+                    use! flux = reponse.Content.ReadAsStreamAsync(ctx.RequestAborted)
+                    // copie au fil de l'eau : les événements SSE passent dès qu'ils arrivent
+                    let tampon = Array.zeroCreate<byte> 8192
+                    let mutable n = 1
+                    while n > 0 do
+                        let! lu = flux.ReadAsync(tampon, 0, tampon.Length, ctx.RequestAborted)
+                        n <- lu
+                        if n > 0 then
+                            do! ctx.Response.Body.WriteAsync(tampon, 0, n, ctx.RequestAborted)
+                            do! ctx.Response.Body.FlushAsync(ctx.RequestAborted)
+                with
+                | :? OperationCanceledException -> ()
+                | e when not ctx.Response.HasStarted ->
+                    ctx.Response.StatusCode <- 502
+                    do! ctx.Response.WriteAsJsonAsync {| error = sprintf "music brain unreachable (%s)" (e.GetBaseException().Message) |}
+                | _ -> ()
             }
-        let essayer (ctx: HttpContext) (action: unit -> unit) : Task =
-            try
-                action ()
-                ctx.Response.WriteAsJsonAsync(fst (music.Snapshot()))
-            with e ->
-                ctx.Response.StatusCode <- 400
-                ctx.Response.WriteAsJsonAsync {| error = e.Message |}
-        app.MapGet("/api/music/bank", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Bank()))) |> ignore
-        app.MapGet("/api/music/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync(fst (music.Snapshot())))) |> ignore
-        app.MapPost("/api/music/play", route (fun ctx ->
-            task {
-                use! doc = corps ctx
-                let quoi = match doc.RootElement.TryGetProperty "what" with | true, v -> v.GetString() | _ -> ""
-                let boucle = match doc.RootElement.TryGetProperty "loop" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
-                do! essayer ctx (fun () -> music.Play(quoi, boucle))
-            })) |> ignore
-        // en boucle, tous les mouvements dont la partition est déjà gravée
-        app.MapPost("/api/music/play-engraved", route (fun ctx -> essayer ctx music.PlayEngraved)) |> ignore
-        app.MapPost("/api/music/pause", route (fun ctx -> essayer ctx music.Pause)) |> ignore
-        app.MapPost("/api/music/next", route (fun ctx -> essayer ctx music.Next)) |> ignore
-        app.MapPost("/api/music/stop", route (fun ctx -> essayer ctx music.Stop)) |> ignore
-        app.MapPost("/api/music/volume", route (fun ctx ->
-            task {
-                use! doc = corps ctx
-                let v = match doc.RootElement.TryGetProperty "value" with | true, v -> v.GetInt32() | _ -> 85
-                do! essayer ctx (fun () -> music.SetVolume v)
-            })) |> ignore
-        // SSE : l'état à chaque changement (relu toutes les 100 ms)
-        app.MapGet("/api/music/events", route (fun ctx ->
-            task {
-                ctx.Response.ContentType <- "text/event-stream"
-                ctx.Response.Headers.CacheControl <- "no-cache"
-                let mutable vu = -1L
-                let options = JsonSerializerOptions(JsonSerializerDefaults.Web)
-                while not ctx.RequestAborted.IsCancellationRequested do
-                    let etat, version = music.Snapshot()
-                    if version <> vu then
-                        vu <- version
-                        do! ctx.Response.WriteAsync("data: " + JsonSerializer.Serialize(etat, options) + "\n\n")
-                        do! ctx.Response.Body.FlushAsync()
-                    try do! Task.Delay(100, ctx.RequestAborted) with _ -> ()
-            })) |> ignore
+        app.Map("/api/music/{**rest}", route relayer) |> ignore
+    else
+        app.UseWebSockets(WebSocketOptions(KeepAliveInterval = TimeSpan.FromSeconds 5.0, KeepAliveTimeout = TimeSpan.FromSeconds 10.0)) |> ignore
+        match Music.start config with
+        | None -> ()
+        | Some music ->
+            // séance : les suiveurs (le serveur de musique du Mac) s'y connectent
+            app.Map("/api/music/session", route (fun ctx ->
+                task {
+                    if not ctx.WebSockets.IsWebSocketRequest then
+                        ctx.Response.StatusCode <- 400
+                    else
+                        use! ws = ctx.WebSockets.AcceptWebSocketAsync()
+                        let nom = string ctx.Connection.RemoteIpAddress + ":" + string ctx.Connection.RemotePort
+                        do! music.Hub.Accueillir(ws, nom, ctx.RequestAborted)
+                })) |> ignore
+            let corps (ctx: HttpContext) =
+                task {
+                    use lecteur = new StreamReader(ctx.Request.Body)
+                    let! texte = lecteur.ReadToEndAsync()
+                    return if String.IsNullOrWhiteSpace texte then JsonDocument.Parse "{}" else JsonDocument.Parse texte
+                }
+            let essayer (ctx: HttpContext) (action: unit -> unit) : Task =
+                try
+                    action ()
+                    ctx.Response.WriteAsJsonAsync(fst (music.Snapshot()))
+                with e ->
+                    ctx.Response.StatusCode <- 400
+                    ctx.Response.WriteAsJsonAsync {| error = e.Message |}
+            app.MapGet("/api/music/bank", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Bank()))) |> ignore
+            app.MapGet("/api/music/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync(fst (music.Snapshot())))) |> ignore
+            app.MapPost("/api/music/play", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    let quoi = match doc.RootElement.TryGetProperty "what" with | true, v -> v.GetString() | _ -> ""
+                    let boucle = match doc.RootElement.TryGetProperty "loop" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                    do! essayer ctx (fun () -> music.Play(quoi, boucle))
+                })) |> ignore
+            // en boucle, tous les mouvements dont la partition est déjà gravée
+            app.MapPost("/api/music/play-engraved", route (fun ctx -> essayer ctx music.PlayEngraved)) |> ignore
+            app.MapPost("/api/music/pause", route (fun ctx -> essayer ctx music.Pause)) |> ignore
+            app.MapPost("/api/music/next", route (fun ctx -> essayer ctx music.Next)) |> ignore
+            app.MapPost("/api/music/stop", route (fun ctx -> essayer ctx music.Stop)) |> ignore
+            app.MapPost("/api/music/volume", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    let v = match doc.RootElement.TryGetProperty "value" with | true, v -> v.GetInt32() | _ -> 85
+                    do! essayer ctx (fun () -> music.SetVolume v)
+                })) |> ignore
+            // SSE : l'état à chaque changement (relu toutes les 100 ms)
+            app.MapGet("/api/music/events", route (fun ctx ->
+                task {
+                    ctx.Response.ContentType <- "text/event-stream"
+                    ctx.Response.Headers.CacheControl <- "no-cache"
+                    let mutable vu = -1L
+                    let options = JsonSerializerOptions(JsonSerializerDefaults.Web)
+                    while not ctx.RequestAborted.IsCancellationRequested do
+                        let etat, version = music.Snapshot()
+                        if version <> vu then
+                            vu <- version
+                            do! ctx.Response.WriteAsync("data: " + JsonSerializer.Serialize(etat, options) + "\n\n")
+                            do! ctx.Response.Body.FlushAsync()
+                        try do! Task.Delay(100, ctx.RequestAborted) with _ -> ()
+                })) |> ignore
 
     app.StartAsync().Wait()
     printfn "Serveur HTTP sur le port %d. Webhook : POST /webhooks/twitch. OSC → %s:%d" config.Port config.OscHost config.OscPort
