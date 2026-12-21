@@ -229,10 +229,10 @@ setInterval(() => relayCall('state', 'GET'), 60000);
 function renderChat(c) {
   $('chatrow').hidden = !c || !c.enabled;
   if (!c || !c.enabled) return;
-  $('chat').innerHTML = c.connected ? `Chat: <b class="on">#${esc(c.channel)}</b>`
+  $('chat').innerHTML = c.connected && !c.code ? `Chat: <b class="on">#${esc(c.channel)}</b>` + (c.canWrite ? '' : ' (cannot reply, connect again)')
     : c.code ? `Chat: enter <b>${esc(c.code)}</b> on <a href="${esc(c.url)}" target="_blank" rel="noopener" style="color:#8fa4ff">twitch.tv/activate</a>`
     : `Chat: <b class="off">not connected</b>` + (c.error ? ` (${esc(c.error)})` : '');
-  $('chatbtn').hidden = c.connected || !!c.code;
+  $('chatbtn').hidden = (c.connected && c.canWrite) || !!c.code;
 }
 const chatCall = (path, method) => fetch('/api/chat/' + path, { method }).then(async r => {
   const c = await r.json();

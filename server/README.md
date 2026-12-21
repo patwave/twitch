@@ -95,6 +95,20 @@ serveur obtient le sien par un code à approuver, puis le renouvelle seul (`osc/
 4. Dans le dock, « Connect » à la ligne Chat : entrer le code sur twitch.tv/activate avec le compte de la chaîne
    (un autre compte est refusé). Les tokens vont dans `~/twitch/server/state/`, qui survit aux redémarrages.
 
+Le code donne aussi le droit d'écrire dans le chat (`chat:edit`), pour les réponses aux commandes ; un accès obtenu
+sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
+
+| Commande | Qui | Effet |
+|---|---|---|
+| `!list` | tous | les compositeurs, avec leur nombre de morceaux |
+| `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
+| `!more` | tous | la suite de la dernière liste |
+| `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend |
+| `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
+
+Morceaux validés seulement. 30 s au moins entre deux changements demandés par les followers ; les modérateurs et la
+chaîne passent outre. Musique arrêtée au dock : seule la chaîne peut la relancer (`osc/src/Commands.fs`).
+
 Sans webhook sur le serveur, la liste des followers est relue toutes les 5 minutes.
 
 ## Surveiller la charge

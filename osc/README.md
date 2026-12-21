@@ -178,6 +178,7 @@ twitch/
 │   ├── Chat.fs            # chat IRC (TLS) → OSC
 │   ├── OAuth.fs           # « Renouveler le token »
 │   ├── Music.fs           # musique : la banque jouée par Pd (moteur de bank play)
+│   ├── Commands.fs        # commandes du chat : !list, !more, !play, !next (voir server/README.md)
 │   └── Program.fs         # serveur HTTP, routes
 ├── wwwroot/               # UI (index.html), dock de musique (music.html)
 ├── scripts/start-live.sh  # serveur + ngrok

@@ -119,6 +119,7 @@ let main args =
             {| enabled = config.Chat.Enabled
                connected = Chat.connected
                channel = config.Chat.Channel
+               canWrite = tokens.CanWrite
                code = (match tokens.Pending with Some p -> p.Code | None -> "")
                url = (match tokens.Pending with Some p -> p.Url | None -> "")
                error = tokens.Error |}
@@ -177,6 +178,8 @@ let main args =
                 do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
         })) |> ignore
 
+    // réponses aux commandes du chat ; sans musique sur ce serveur, aucune
+    let mutable commandes: Commands.Service option = None
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
     if config.Music.Brain <> "" then
         // suiveur : le Pd de ce poste joue ce que joue le cerveau ; le dock parle au cerveau, par ce serveur
@@ -225,6 +228,7 @@ let main args =
         match Music.start config with
         | None -> ()
         | Some music ->
+            commandes <- Some(Commands.creer music)
             // charge du serveur et décrochages du son (MUSIC_MONITOR=true, sur Oracle), pour le dock
             let moniteur = Monitor.start config.Music.Monitor
             app.MapGet("/api/music/server", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Monitor.snapshot moniteur))) |> ignore
@@ -320,7 +324,16 @@ let main args =
         }
         |> ignore
 
-        Chat.start config.Chat tokens osc fin
+        let commandesMusique = commandes
+        let repondre (d: Chat.Request) =
+            match commandesMusique with
+            | None -> []
+            | Some c ->
+                let auteur: Commands.Author =
+                    { Name = d.Name; Follower = Followers.isAllowed d.UserId; Moderator = d.Moderator; Broadcaster = d.Broadcaster }
+                c.Traiter(auteur, d.Command, d.Args)
+
+        Chat.start config.Chat tokens repondre osc fin
 
     app.WaitForShutdown()
     0

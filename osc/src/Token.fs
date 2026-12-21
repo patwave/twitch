@@ -17,7 +17,7 @@ open System.Threading
 open System.Threading.Tasks
 open TwitchOsc.Config
 
-let private scopes = "chat:read moderator:read:followers"
+let private scopes = "chat:read chat:edit moderator:read:followers"
 
 type private Tokens = { Access: string; Refresh: string }
 
@@ -31,6 +31,8 @@ type Service(config: Config) =
     let verrou = new SemaphoreSlim(1, 1)
     let mutable attente: Pending option = None
     let mutable erreur = ""
+    let mutable connexions = 0
+    let mutable peutEcrire = false
 
     let mutable tokens =
         try
@@ -78,7 +80,7 @@ type Service(config: Config) =
         | "" -> $"HTTP {statut}"
         | m -> m
 
-    /// Compte à qui appartient un token.
+    /// Compte à qui appartient un token, et s'il permet d'écrire dans le chat.
     let compte (acces: string) =
         task {
             use req = new HttpRequestMessage(HttpMethod.Get, "/oauth2/validate")
@@ -86,7 +88,13 @@ type Service(config: Config) =
             use! res = http.SendAsync req
             let! corps = res.Content.ReadAsStringAsync()
             res.EnsureSuccessStatusCode() |> ignore
-            return texte (JsonDocument.Parse(corps).RootElement) "login"
+            let json = JsonDocument.Parse(corps).RootElement
+            let ecrire =
+                match json.TryGetProperty "scopes" with
+                | true, s when s.ValueKind = JsonValueKind.Array ->
+                    s.EnumerateArray() |> Seq.exists (fun x -> x.GetString() = "chat:edit")
+                | _ -> false
+            return texte json "login", ecrire
         }
 
     let attendu =
@@ -113,13 +121,14 @@ type Service(config: Config) =
                             encours <- false
                             let nouveau = { Access = texte json "access_token"; Refresh = texte json "refresh_token" }
                             // n'importe qui peut approuver un code : seul le compte du chat est accepté
-                            let! qui = compte nouveau.Access
+                            let! qui, _ = compte nouveau.Access
                             if qui <> attendu then
                                 erreur <- $"approved with the account {qui}, expected {attendu}"
                             else
                                 do! verrou.WaitAsync()
                                 try garder nouveau finally verrou.Release() |> ignore
                                 erreur <- ""
+                                connexions <- connexions + 1
                                 printfn "Token du chat obtenu pour %s." qui
                         elif statut < 500 && texte json "message" <> "authorization_pending" then
                             encours <- false
@@ -135,6 +144,18 @@ type Service(config: Config) =
     member _.Access = tokens.Access
     member _.Pending = attente
     member _.Error = erreur
+    /// Nombre de connexions faites à la main : le chat se rouvre avec le nouveau token quand il change.
+    member _.Logins = connexions
+    /// Le token permet d'écrire dans le chat (chat:edit) ; vérifié par CheckRights.
+    member _.CanWrite = peutEcrire
+
+    member _.CheckRights() =
+        task {
+            try
+                let! _, ecrire = compte tokens.Access
+                peutEcrire <- ecrire
+            with _ -> ()   // token refusé ou panne : la connexion au chat le dira
+        }
 
     /// Après un refus de Twitch : remplace le token refusé. false : il faut se connecter à la main (Login).
     /// Une panne réseau lève une exception, à réessayer plus tard.

@@ -1,6 +1,7 @@
 /// Chat Twitch en IRC brut (TLS, irc.chat.twitch.tv:6697), sans tmi.js.
 /// - Tous les messages → /twitch/chat s username s message
 /// - Commandes (préfixe !) des followers uniquement → /twitch/command s username s command s args
+/// - Commandes de la musique (Commands.fs) : leurs réponses sont écrites dans le chat
 module TwitchOsc.Chat
 
 open System
@@ -95,7 +96,17 @@ let parseCommand (prefix: string) (message: string) =
     else
         None
 
-let private handleMessage (osc: Sender) (prefix: string) (line: IrcLine) =
+/// Auteur et commande d'un message, pour les commandes de la musique.
+type Request =
+    { Name: string
+      UserId: string
+      Moderator: bool
+      Broadcaster: bool
+      Command: string
+      Args: string }
+
+/// Publie le message en OSC ; rend la commande qu'il porte, s'il en porte une.
+let private handleMessage (osc: Sender) (prefix: string) (line: IrcLine) : Request option =
     let message =
         match line.Params with
         | [ _; msg ] -> msg
@@ -115,9 +126,18 @@ let private handleMessage (osc: Sender) (prefix: string) (line: IrcLine) =
     osc.Send("/twitch/chat", [ S name; S message ])
 
     match parseCommand prefix message with
-    | Some(command, args) when Followers.isAllowed (tag "user-id") ->
-        osc.Send("/twitch/command", [ S name; S command; S args ])
-    | _ -> ()
+    | Some(command, args) ->
+        if Followers.isAllowed (tag "user-id") then
+            osc.Send("/twitch/command", [ S name; S command; S args ])
+
+        Some
+            { Name = name
+              UserId = tag "user-id"
+              Moderator = (tag "mod" = "1")
+              Broadcaster = (tag "badges").Split(',') |> Array.exists (fun b -> b.StartsWith "broadcaster/")
+              Command = command
+              Args = args }
+    | None -> None
 
 /// Canal rejoint, pour le dock.
 let mutable connected = false
@@ -128,7 +148,7 @@ let private silenceMax = TimeSpan.FromMinutes 8.0
 
 /// Une session : connexion, authentification, lecture jusqu'à coupure.
 /// Renvoie false si l'authentification a échoué (inutile de réessayer).
-let private session (chat: ChatConfig) (token: string) (osc: Sender) (ct: CancellationToken) =
+let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer: Request -> string list) (osc: Sender) (ct: CancellationToken) =
     task {
         use tcp = new TcpClient()
         do! tcp.ConnectAsync("irc.chat.twitch.tv", 6697, ct)
@@ -149,6 +169,44 @@ let private session (chat: ChatConfig) (token: string) (osc: Sender) (ct: Cancel
         do! writer.WriteLineAsync $"NICK {login}"
         do! writer.WriteLineAsync $"JOIN #{chat.Channel}"
 
+        // les réponses partent d'une autre tâche que la lecture (lancer un morceau peut prendre quelques secondes) :
+        // une seule écriture à la fois
+        let ecriture = new SemaphoreSlim(1, 1)
+
+        let ecrire (texte: string) =
+            task {
+                do! ecriture.WaitAsync ct
+                try
+                    do! writer.WriteLineAsync texte
+                finally
+                    ecriture.Release() |> ignore
+            }
+
+        // Twitch rend muet un compte qui dépasse 20 messages en 30 s : on s'arrête bien avant
+        let envois = Collections.Generic.Queue<DateTime>()
+
+        let repondre (demande: Request) =
+            task {
+                try
+                    for texte in answer demande do
+                        let libre =
+                            lock envois (fun () ->
+                                while envois.Count > 0 && DateTime.UtcNow - envois.Peek() > TimeSpan.FromSeconds 30.0 do
+                                    envois.Dequeue() |> ignore
+
+                                if envois.Count < 12 then
+                                    envois.Enqueue DateTime.UtcNow
+                                    true
+                                else
+                                    false)
+
+                        if canWrite && libre then
+                            do! ecrire $"PRIVMSG #{chat.Channel} :{texte}"
+                with
+                | :? OperationCanceledException -> ()
+                | e -> eprintfn "Réponse dans le chat : %s" e.Message
+            }
+
         let mutable authOk = true
         let mutable running = true
 
@@ -161,8 +219,11 @@ let private session (chat: ChatConfig) (token: string) (osc: Sender) (ct: Cancel
                 let line = parseLine raw
 
                 match line.Command with
-                | "PING" -> do! writer.WriteLineAsync $"PONG :{List.tryHead line.Params |> Option.defaultValue String.Empty}"
-                | "PRIVMSG" -> handleMessage osc prefix line
+                | "PING" -> do! ecrire $"PONG :{List.tryHead line.Params |> Option.defaultValue String.Empty}"
+                | "PRIVMSG" ->
+                    match handleMessage osc prefix line with
+                    | Some demande -> Task.Run(Func<Task>(fun () -> repondre demande :> Task)) |> ignore
+                    | None -> ()
                 | "RECONNECT" -> running <- false
                 | "001" -> ()
                 | "JOIN" when line.Prefix.StartsWith(login + "!") ->
@@ -181,7 +242,7 @@ let private session (chat: ChatConfig) (token: string) (osc: Sender) (ct: Cancel
     }
 
 /// Lance le client chat en tâche de fond, avec reconnexion automatique.
-let start (chat: ChatConfig) (tokens: Token.Service) (osc: Sender) (ct: CancellationToken) =
+let start (chat: ChatConfig) (tokens: Token.Service) (answer: Request -> string list) (osc: Sender) (ct: CancellationToken) =
     if chat.Channel = "" then
         eprintfn "Chat désactivé : CHAT_CHANNEL requis."
     else
@@ -207,7 +268,23 @@ let start (chat: ChatConfig) (tokens: Token.Service) (osc: Sender) (ct: Cancella
                             if token = "" then
                                 do! attendreUnAutre token
                             else
-                                let! ok = session chat token osc ct
+                                do! tokens.CheckRights()
+                                let connexion = tokens.Logins
+                                // une nouvelle connexion à la main (autres droits) rouvre le chat avec son token
+                                use fin = CancellationTokenSource.CreateLinkedTokenSource ct
+
+                                use _veille =
+                                    new Timer(
+                                        (fun _ -> if tokens.Logins <> connexion then try fin.Cancel() with _ -> ()),
+                                        null, 1000, 1000)
+
+                                let! ok =
+                                    task {
+                                        try
+                                            return! session chat token tokens.CanWrite answer osc fin.Token
+                                        with :? OperationCanceledException when not ct.IsCancellationRequested ->
+                                            return true
+                                    }
 
                                 if ok then
                                     delay <- 1
