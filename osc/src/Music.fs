@@ -36,12 +36,30 @@ type State =
       /// Fondu en cours : le suivant se charge, ou le précédent résonne encore. Play et Next sont ignorés.
       Mixing: bool }   // joue la musique de fond (tout ce qui est gravé, en boucle), pas une sélection
 
+/// Ordre de la musique de fond : les œuvres au hasard, chacune avec ses mouvements à la suite et dans l'ordre.
+/// Les œuvres jouées le plus récemment (au plus la moitié) passent à la fin, pour ne pas revenir aussitôt quand la
+/// musique de fond reprend après une demande. `oeuvre` : à quelle œuvre appartient un mouvement ; `dernier` : rang
+/// de sa dernière lecture, 0 s'il n'a pas été joué.
+let melanger (hasard: Random) (oeuvre: 'a -> string) (dernier: 'a -> int64) (mouvements: 'a list) : 'a list =
+    let oeuvres = mouvements |> List.groupBy oeuvre |> List.map snd
+    let lecture ms = ms |> List.map dernier |> List.max
+    let recentes, autres =
+        oeuvres
+        |> List.sortByDescending lecture
+        |> List.indexed
+        |> List.partition (fun (i, ms) -> lecture ms > 0L && i < oeuvres.Length / 2)
+    let battre l = l |> List.map snd |> Array.ofList |> (fun a -> hasard.Shuffle a; List.ofArray a)
+    battre autres @ battre recentes |> List.concat
+
 type Service(config: Config, racine: string) =
     let hub = Session.Hub(config, racine)
     let commandes = ConcurrentQueue<Player.Commande>()
     let verrou = obj ()
     let mutable lecture: Thread option = None
     let mutable titres: Map<string, string * string> = Map.empty   // fichier joué → (titre, compositeur)
+    // rang de la dernière lecture de chaque fichier joué, pour l'ordre de la musique de fond
+    let lectures = ConcurrentDictionary<string, int64>()
+    let mutable nbLectures = 0L
     let mutable volume = 85
     let mutable arretDemande = false   // arrêt voulu : une boucle ne repart pas
     let mutable enBoucle = false
@@ -95,14 +113,20 @@ type Service(config: Config, racine: string) =
             t.Join() |> ignore
         | _ -> ()
 
-    /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours.
+    // le lecteur annonce le fichier joué : la version interprétée si elle existe
+    let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
+
     /// La musique de fond, quand rien d'autre n'est demandé : les mouvements dont la partition est gravée (la
-    /// vue a de quoi montrer), sinon les validés, dans l'ordre de bank list.
+    /// vue a de quoi montrer), sinon les validés, mélangés (melanger).
     let parDefaut () =
         let tous = Doctor.mouvementsDe racine
         match tous |> List.filter (fun m -> Player.estGrave m.Mid) with
         | [] -> tous |> List.filter (fun m -> m.Statut = "validated")
         | graves -> graves
+        |> melanger Random.Shared (fun m -> m.Oeuvre.Dossier) (fun m ->
+            match lectures.TryGetValue(Path.GetFileName(joue m)) with
+            | true, n -> n
+            | _ -> 0L)
 
     /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours. La musique ne s'arrête jamais
     /// d'elle-même : une erreur devient un silence de SILENCE_SECONDS puis la suite repart au mouvement suivant,
@@ -112,8 +136,6 @@ type Service(config: Config, racine: string) =
         arretDemande <- false
         enBoucle <- boucle
         commandes.Clear()
-        // le lecteur annonce le fichier joué : la version interprétée si elle existe
-        let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
         let nommer (liste: Doctor.Mouvement list) =
             titres <- liste |> List.map (fun m -> Path.GetFileName(joue m), (m.Titre, m.Compositeur)) |> Map.ofList
         nommer choisis
@@ -126,6 +148,9 @@ type Service(config: Config, racine: string) =
             if p.Enchaine then commencerFondu ()
             elif p.Mouvement <> "" && p.Mesure = -1 then finirFondu resonance
             rang <- p.Rang
+            if p.Mouvement <> "" && p.Mouvement <> etat.Movement then
+                nbLectures <- nbLectures + 1L
+                lectures[p.Mouvement] <- nbLectures
             changer (fun e ->
                 { e with
                     Movement = p.Mouvement
@@ -172,7 +197,13 @@ type Service(config: Config, racine: string) =
                         let suite = if erreur = "" then [] else restants |> List.skip (min restants.Length (max 1 rang))
                         restants <-
                             if not suite.IsEmpty then suite
-                            elif enBoucle then liste |> List.map (fun m -> m.Mid)
+                            elif enBoucle then
+                                // la musique de fond change d'ordre à chaque tour ; une sélection en boucle garde le sien
+                                if etat.Background then
+                                    liste <- parDefaut ()
+                                    nommer liste
+                                    changer (fun e -> { e with Total = liste.Length })
+                                liste |> List.map (fun m -> m.Mid)
                             else
                                 // sélection finie : la musique de fond prend le relais, en boucle
                                 liste <- parDefaut ()
