@@ -8,13 +8,18 @@ type TwitchConfig =
     { ClientId: string
       ClientSecret: string
       WebhookSecret: string
-      OAuthRedirectUri: string }
+      OAuthRedirectUri: string
+      /// Serveurs de Twitch (TWITCH_ID_URL, TWITCH_API_URL) : à ne changer que pour un essai contre un faux Twitch
+      IdUrl: string
+      ApiUrl: string }
 
 type ChatConfig =
     { Enabled: bool
       Channel: string
       Username: string
       OAuthToken: string
+      /// Tokens obtenus et renouvelés par le serveur (CHAT_TOKEN_FILE, défaut state/chat-token.json) ; voir Token.fs
+      TokenFile: string
       CommandPrefix: string }
 
 /// Musique : la banque (BANK, sinon trouvée comme par bank : dépôt voisin stream-midi), le port où Pd
@@ -90,7 +95,9 @@ let load () : Config =
         { ClientId = env "TWITCH_CLIENT_ID" ""
           ClientSecret = env "TWITCH_CLIENT_SECRET" ""
           WebhookSecret = env "TWITCH_WEBHOOK_SECRET" ""
-          OAuthRedirectUri = env "OAUTH_REDIRECT_URI" "http://localhost:3000/oauth/callback" }
+          OAuthRedirectUri = env "OAUTH_REDIRECT_URI" "http://localhost:3000/oauth/callback"
+          IdUrl = env "TWITCH_ID_URL" "https://id.twitch.tv"
+          ApiUrl = env "TWITCH_API_URL" "https://api.twitch.tv" }
       Port = envInt "PORT" 3000
       OscHost = env "OSC_HOST" "127.0.0.1"
       OscPort = envInt "OSC_PORT" 9000
@@ -99,6 +106,7 @@ let load () : Config =
           Channel = (env "CHAT_CHANNEL" "").ToLowerInvariant().TrimStart('#')
           Username = env "CHAT_USERNAME" ""
           OAuthToken = env "CHAT_OAUTH_TOKEN" ""
+          TokenFile = env "CHAT_TOKEN_FILE" (Path.Combine("state", "chat-token.json"))
           CommandPrefix = env "CHAT_COMMAND_PREFIX" "!" }
       Music =
         { Bank = env "BANK" ""

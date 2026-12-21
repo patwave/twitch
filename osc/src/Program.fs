@@ -61,10 +61,10 @@ let private webhook (config: Config) (osc: Osc.Sender) (ctx: HttpContext) : Task
             | _ -> ctx.Response.StatusCode <- 204
     }
 
-let private refreshFollowers (config: Config) (ctx: HttpContext) : Task =
+let private refreshFollowers (config: Config) (tokens: Token.Service) (ctx: HttpContext) : Task =
     task {
         try
-            let! count = Followers.refreshFromHelix config
+            let! count = Followers.refreshFromHelix config tokens
             do! ctx.Response.WriteAsJsonAsync {| count = count |}
         with ex ->
             eprintfn "Rafraîchissement followers : %s" ex.Message
@@ -98,6 +98,9 @@ let private oauthCallback (config: Config) (ctx: HttpContext) : Task =
 let main args =
     let config = Config.load ()
     let osc = Osc.Sender(config.OscHost, config.OscPort)
+    let tokens = Token.Service config
+    // suiveur sans chat : c'est le cerveau qui le tient ; ce serveur lui relaie la page des followers et le dock
+    let chatDistant = config.Music.Brain <> "" && not config.Chat.Enabled
 
     let builder = WebApplication.CreateBuilder args
     builder.WebHost.UseUrls($"http://0.0.0.0:{config.Port}") |> ignore
@@ -108,8 +111,28 @@ let main args =
 
     app.UseDefaultFiles().UseStaticFiles() |> ignore
     app.MapGet("/health", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| ok = true |})) |> ignore
-    app.MapGet("/api/followers", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Followers.getAll ()))) |> ignore
-    app.MapPost("/api/refresh-followers", route (refreshFollowers config)) |> ignore
+    if not chatDistant then
+        app.MapGet("/api/followers", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Followers.getAll ()))) |> ignore
+        app.MapPost("/api/refresh-followers", route (refreshFollowers config tokens)) |> ignore
+        // état du chat et connexion à Twitch par code (Token.fs), pour le dock
+        let etatChat () =
+            {| enabled = config.Chat.Enabled
+               connected = Chat.connected
+               channel = config.Chat.Channel
+               code = (match tokens.Pending with Some p -> p.Code | None -> "")
+               url = (match tokens.Pending with Some p -> p.Url | None -> "")
+               error = tokens.Error |}
+        app.MapGet("/api/chat/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync(etatChat ()))) |> ignore
+        app.MapPost("/api/chat/login", route (fun ctx ->
+            task {
+                try
+                    if not config.Chat.Enabled then failwith "the chat is off (CHAT_ENABLED)"
+                    let! _ = tokens.Login()
+                    do! ctx.Response.WriteAsJsonAsync(etatChat ())
+                with e ->
+                    ctx.Response.StatusCode <- 400
+                    do! ctx.Response.WriteAsJsonAsync {| error = e.GetBaseException().Message |}
+            })) |> ignore
     app.MapGet("/oauth/start", route (oauthStart config)) |> ignore
     app.MapGet("/oauth/callback", route (oauthCallback config)) |> ignore
     app.MapPost("/webhooks/twitch", route (webhook config osc)) |> ignore
@@ -194,6 +217,9 @@ let main args =
                 | _ -> ()
             }
         app.Map("/api/music/{**rest}", route relayer) |> ignore
+        if chatDistant then
+            for chemin in [ "/api/chat/{**rest}"; "/api/followers"; "/api/refresh-followers" ] do
+                app.Map(chemin, route relayer) |> ignore
     else
         app.UseWebSockets(WebSocketOptions(KeepAliveInterval = TimeSpan.FromSeconds 5.0, KeepAliveTimeout = TimeSpan.FromSeconds 10.0)) |> ignore
         match Music.start config with
@@ -272,12 +298,29 @@ let main args =
     printfn "Serveur HTTP sur le port %d. Webhook : POST /webhooks/twitch. OSC → %s:%d" config.Port config.OscHost config.OscPort
 
     if config.Chat.Enabled then
-        try
-            Followers.refreshFromHelix(config).Wait()
-        with ex ->
-            eprintfn "Chargement initial des followers : %s" (ex.GetBaseException().Message)
+        let fin = app.Lifetime.ApplicationStopping
+        // les followers, relus toutes les 5 minutes (sans webhook, le serveur ne voit pas passer les nouveaux) et
+        // dès que le token change
+        task {
+            let mutable derniere = ""
+            while not fin.IsCancellationRequested do
+                let token = tokens.Access
+                if token <> "" then
+                    try
+                        let! _ = Followers.refreshFromHelix config tokens
+                        derniere <- ""
+                    with ex ->
+                        let m = ex.GetBaseException().Message
+                        if m <> derniere then eprintfn "Followers : %s" m
+                        derniere <- m
+                let suite = DateTime.UtcNow.AddMinutes 5.0
+                let courant = tokens.Access
+                while DateTime.UtcNow < suite && tokens.Access = courant && not fin.IsCancellationRequested do
+                    do! Task.Delay 1000
+        }
+        |> ignore
 
-        Chat.start config.Chat osc app.Lifetime.ApplicationStopping
+        Chat.start config.Chat tokens osc fin
 
     app.WaitForShutdown()
     0

@@ -9,5 +9,9 @@ obj/
 # cerveau compilé pour Oracle (server/compose.yaml), jamais commité
 server/brain/
 
+# chat sur Oracle : identifiants et tokens
+server/chat.env
+server/state/
+
 # réglages propres au poste (tampon audio de Pd)
 osc/state/

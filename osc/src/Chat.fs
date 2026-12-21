@@ -119,9 +119,16 @@ let private handleMessage (osc: Sender) (prefix: string) (line: IrcLine) =
         osc.Send("/twitch/command", [ S name; S command; S args ])
     | _ -> ()
 
+/// Canal rejoint, pour le dock.
+let mutable connected = false
+
+/// Twitch envoie un PING toutes les 5 minutes environ : un silence plus long est une liaison morte, que TCP
+/// peut ne jamais signaler (téléphone, tunnel).
+let private silenceMax = TimeSpan.FromMinutes 8.0
+
 /// Une session : connexion, authentification, lecture jusqu'à coupure.
 /// Renvoie false si l'authentification a échoué (inutile de réessayer).
-let private session (chat: ChatConfig) (osc: Sender) (ct: CancellationToken) =
+let private session (chat: ChatConfig) (token: string) (osc: Sender) (ct: CancellationToken) =
     task {
         use tcp = new TcpClient()
         do! tcp.ConnectAsync("irc.chat.twitch.tv", 6697, ct)
@@ -131,7 +138,6 @@ let private session (chat: ChatConfig) (osc: Sender) (ct: CancellationToken) =
         use writer = new StreamWriter(ssl, UTF8Encoding false, NewLine = "\r\n", AutoFlush = true)
 
         let login = (if chat.Username <> "" then chat.Username else chat.Channel).ToLowerInvariant()
-        let token = Helix.normalizeToken chat.OAuthToken
 
         let prefix =
             match chat.CommandPrefix.Trim() with
@@ -147,7 +153,7 @@ let private session (chat: ChatConfig) (osc: Sender) (ct: CancellationToken) =
         let mutable running = true
 
         while running && not ct.IsCancellationRequested do
-            let! raw = reader.ReadLineAsync ct
+            let! raw = reader.ReadLineAsync(ct).AsTask().WaitAsync(silenceMax, ct)
 
             if isNull raw then
                 running <- false
@@ -159,7 +165,9 @@ let private session (chat: ChatConfig) (osc: Sender) (ct: CancellationToken) =
                 | "PRIVMSG" -> handleMessage osc prefix line
                 | "RECONNECT" -> running <- false
                 | "001" -> ()
-                | "JOIN" when line.Prefix.StartsWith(login + "!") -> printfn "Chat connecté au canal #%s" chat.Channel
+                | "JOIN" when line.Prefix.StartsWith(login + "!") ->
+                    connected <- true
+                    printfn "Chat connecté au canal #%s" chat.Channel
                 | "NOTICE" ->
                     let text = List.tryLast line.Params |> Option.defaultValue ""
                     eprintfn "Chat Twitch : %s" text
@@ -173,9 +181,9 @@ let private session (chat: ChatConfig) (osc: Sender) (ct: CancellationToken) =
     }
 
 /// Lance le client chat en tâche de fond, avec reconnexion automatique.
-let start (chat: ChatConfig) (osc: Sender) (ct: CancellationToken) =
-    if chat.Channel = "" || chat.OAuthToken = "" then
-        eprintfn "Chat désactivé : CHAT_CHANNEL et CHAT_OAUTH_TOKEN requis."
+let start (chat: ChatConfig) (tokens: Token.Service) (osc: Sender) (ct: CancellationToken) =
+    if chat.Channel = "" then
+        eprintfn "Chat désactivé : CHAT_CHANNEL requis."
     else
         Task.Run(
             Func<Task>(fun () ->
@@ -183,18 +191,34 @@ let start (chat: ChatConfig) (osc: Sender) (ct: CancellationToken) =
                     let mutable delay = 1
                     let mutable again = true
 
+                    // token refusé et impossible à renouveler : on attend qu'une connexion en donne un autre
+                    let attendreUnAutre (refuse: string) =
+                        task {
+                            eprintfn "Chat en attente : connecter le chat à Twitch depuis le dock."
+
+                            while tokens.Access = refuse do
+                                do! Task.Delay(1000, ct)
+                        }
+
                     while again && not ct.IsCancellationRequested do
                         try
-                            let! ok = session chat osc ct
+                            let token = tokens.Access
 
-                            if not ok then
-                                eprintfn "Chat arrêté : token refusé, utiliser « Renouveler le token » sur la page locale."
-                                again <- false
+                            if token = "" then
+                                do! attendreUnAutre token
                             else
-                                delay <- 1
+                                let! ok = session chat token osc ct
+
+                                if ok then
+                                    delay <- 1
+                                else
+                                    let! renouvele = tokens.Renew token
+                                    if not renouvele then do! attendreUnAutre token
                         with
                         | :? OperationCanceledException -> again <- false
                         | ex -> eprintfn "Erreur connexion chat Twitch : %s" ex.Message
+
+                        connected <- false
 
                         if again && not ct.IsCancellationRequested then
                             do! Task.Delay(TimeSpan.FromSeconds(float delay), ct)

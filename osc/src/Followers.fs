@@ -25,23 +25,45 @@ let isAllowed (userId: string) =
 
 let getAll () = store.Values |> Seq.toArray
 
-/// Recharge la liste depuis Helix (CHAT_OAUTH_TOKEN + CHAT_CHANNEL).
-let refreshFromHelix (config: Config) =
+/// Recharge la liste depuis Helix (token du chat, renouvelé une fois s'il est refusé). La liste reste lisible
+/// pendant ce temps : on ajoute les nouveaux et on retire les partis, sans la vider.
+let refreshFromHelix (config: Config) (tokens: Token.Service) =
     task {
         let clientId = config.Twitch.ClientId
-        let chat = config.Chat
+        let api = config.Twitch.ApiUrl
 
-        if clientId = "" || chat.Channel = "" || chat.OAuthToken = "" then
-            eprintfn "Impossible de rafraîchir les followers : TWITCH_CLIENT_ID, CHAT_CHANNEL et CHAT_OAUTH_TOKEN requis."
-            return 0
+        if clientId = "" || config.Chat.Channel = "" || tokens.Access = "" then
+            return failwith "TWITCH_CLIENT_ID, CHAT_CHANNEL et un token du chat requis"
         else
-            let! broadcasterId = Helix.getBroadcasterId clientId chat.OAuthToken chat.Channel
-            let! followers = Helix.getAllFollowers clientId chat.OAuthToken broadcasterId
-            store.Clear()
+            let lire (token: string) =
+                task {
+                    let! broadcasterId = Helix.getBroadcasterId api clientId token config.Chat.Channel
+                    return! Helix.getAllFollowers api clientId token broadcasterId
+                }
+
+            let token = tokens.Access
+            let mutable followers = []
+
+            try
+                let! liste = lire token
+                followers <- liste
+            with Helix.Unauthorized m ->
+                let! renouvele = tokens.Renew token
+                if not renouvele then failwithf "token refusé (%s)" m
+                let! liste = lire tokens.Access
+                followers <- liste
+
+            let avant = store.Count
+            let presents = followers |> List.map fst |> set
+
+            for id in List.ofSeq store.Keys do
+                if not (presents.Contains id) then store.TryRemove id |> ignore
 
             for (id, name) in followers do
-                add id name
+                if not (store.ContainsKey id) then add id name
 
-            printfn "Viewers autorisés (followers) : %d chargés." store.Count
+            if store.Count <> avant then
+                printfn "Viewers autorisés (followers) : %d." store.Count
+
             return store.Count
     }

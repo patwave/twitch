@@ -20,6 +20,7 @@
     <Compile Include="src/Signature.fs" />
     <Compile Include="src/Events.fs" />
     <Compile Include="src/Helix.fs" />
+    <Compile Include="src/Token.fs" />
     <Compile Include="src/Followers.fs" />
     <Compile Include="src/Chat.fs" />
     <Compile Include="src/OAuth.fs" />

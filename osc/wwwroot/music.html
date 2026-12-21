@@ -50,6 +50,7 @@
   <div class="row relay"><span id="relay">Server: …</span><button id="relaybtn" style="flex:none;padding:4px 10px" disabled>…</button></div>
   <div class="row relay" id="delayrow" hidden><span>Server music delay at cut: <b id="delay">…</b> ms</span><button id="delaydown" style="flex:none;padding:4px 10px">−</button><button id="delayup" style="flex:none;padding:4px 10px">+</button></div>
   <div class="row relay" id="audiorow" hidden><span title="Pd's audio buffer: larger hides the short freezes when instruments load. The score is delayed by the same amount.">Pd audio delay: <b id="audiodelay">…</b> ms <span id="audionote"></span></span><button id="audiodown" style="flex:none;padding:4px 10px">−</button><button id="audioup" style="flex:none;padding:4px 10px">+</button></div>
+  <div class="row relay" id="chatrow" hidden><span id="chat">Chat: …</span><button id="chatbtn" style="flex:none;padding:4px 10px">Connect</button></div>
   <div class="load" id="load" hidden></div>
   <div class="load" id="clock" hidden></div>
   <div class="now" id="now"><div class="meta">Connecting…</div></div>
@@ -222,6 +223,24 @@ $('relaybtn').onclick = () => {
 };
 relayCall('state', 'GET');
 setInterval(() => relayCall('state', 'GET'), 60000);
+
+// chat Twitch, tenu par le cerveau : son état, et la connexion par code (à approuver sur la page de Twitch, sur
+// n'importe quel appareil, avec le compte de la chaîne)
+function renderChat(c) {
+  $('chatrow').hidden = !c || !c.enabled;
+  if (!c || !c.enabled) return;
+  $('chat').innerHTML = c.connected ? `Chat: <b class="on">#${esc(c.channel)}</b>`
+    : c.code ? `Chat: enter <b>${esc(c.code)}</b> on <a href="${esc(c.url)}" target="_blank" rel="noopener" style="color:#8fa4ff">twitch.tv/activate</a>`
+    : `Chat: <b class="off">not connected</b>` + (c.error ? ` (${esc(c.error)})` : '');
+  $('chatbtn').hidden = c.connected || !!c.code;
+}
+const chatCall = (path, method) => fetch('/api/chat/' + path, { method }).then(async r => {
+  const c = await r.json();
+  if (r.ok) renderChat(c); else if (method === 'POST') showError(c.error); else renderChat(null);
+}).catch(() => renderChat(null));
+$('chatbtn').onclick = () => chatCall('login', 'POST');
+chatCall('state', 'GET');
+setInterval(() => chatCall('state', 'GET'), 5000);
 
 // tampon audio du Pd de ce poste : pris par Pd à son ouverture (script OBS), et la partition suit
 let audio = null;

@@ -5,14 +5,17 @@ open System
 open System.Net.Http
 open System.Text.Json
 
-let private http = new HttpClient(BaseAddress = Uri "https://api.twitch.tv")
+let private http = new HttpClient()
+
+/// Token refusé (HTTP 401) : périmé ou révoqué, à renouveler.
+exception Unauthorized of string
 
 let normalizeToken (token: string) =
     if not (isNull token) && token.StartsWith "oauth:" then token.Substring 6 else token
 
-let private getJson (clientId: string) (token: string) (path: string) =
+let private getJson (api: string) (clientId: string) (token: string) (path: string) =
     task {
-        use req = new HttpRequestMessage(HttpMethod.Get, path)
+        use req = new HttpRequestMessage(HttpMethod.Get, Uri(Uri api, path))
         req.Headers.Add("Client-Id", clientId)
         req.Headers.Add("Authorization", $"Bearer {normalizeToken token}")
         use! res = http.SendAsync req
@@ -32,16 +35,18 @@ let private getJson (clientId: string) (token: string) (path: string) =
                 | _ -> $"HTTP {int res.StatusCode}"
             | None -> $"HTTP {int res.StatusCode}"
 
-        if not res.IsSuccessStatusCode || doc.IsNone then
+        if int res.StatusCode = 401 then
+            return raise (Unauthorized(message ()))
+        elif not res.IsSuccessStatusCode || doc.IsNone then
             return failwith (message ())
         else
             return doc.Value.RootElement.Clone()
     }
 
 /// ID du broadcaster à partir de son login.
-let getBroadcasterId clientId token (login: string) =
+let getBroadcasterId api clientId token (login: string) =
     task {
-        let! json = getJson clientId token $"/helix/users?login={Uri.EscapeDataString login}"
+        let! json = getJson api clientId token $"/helix/users?login={Uri.EscapeDataString login}"
         let data = json.GetProperty "data"
 
         if data.GetArrayLength() = 0 then
@@ -51,7 +56,7 @@ let getBroadcasterId clientId token (login: string) =
     }
 
 /// Tous les followers (pagination par 100). Scope requis : moderator:read:followers.
-let getAllFollowers clientId token (broadcasterId: string) =
+let getAllFollowers api clientId token (broadcasterId: string) =
     task {
         let list = ResizeArray<string * string>()
         let mutable cursor: string = null
@@ -62,7 +67,7 @@ let getAllFollowers clientId token (broadcasterId: string) =
                 if isNull cursor then "" else $"&after={Uri.EscapeDataString cursor}"
 
             let! json =
-                getJson clientId token $"/helix/channels/followers?broadcaster_id={broadcasterId}&first=100{after}"
+                getJson api clientId token $"/helix/channels/followers?broadcaster_id={broadcasterId}&first=100{after}"
 
             for f in json.GetProperty("data").EnumerateArray() do
                 let name =

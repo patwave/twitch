@@ -26,7 +26,15 @@ services:
     # le cerveau (dock, API) n'est joignable que depuis le serveur lui-même : tunnel SSH depuis le Mac
     ports:
       - "127.0.0.1:3000:3000"
+    # chat Twitch : canal et identifiants dans chat.env (secrets, jamais dans le dépôt ; voir README.md) ; sans ce
+    # fichier, le chat reste éteint. Les tokens, eux, sont obtenus et renouvelés par le cerveau, dans state/
+    env_file:
+      - path: chat.env
+        required: false
+    environment:
+      CHAT_TOKEN_FILE: /srv/state/chat-token.json
     volumes:
+      - ./state:/srv/state
       - ../../stream-midi:/srv/stream-midi
       # le script de démarrage, monté plutôt que copié : le changer ne demande qu'un redémarrage, pas une
       # reconstruction (compiler sur Oracle pendant un live fait décrocher le son)

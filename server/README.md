@@ -82,6 +82,21 @@ Le son de Pd du Mac doit arriver dans OBS par un périphérique virtuel, pas par
 BlackHole 2ch (choisi et enregistré dans ses préférences audio, à 48 kHz) ; OBS le prend en « Capture
 d'entrée audio », avec l'écoute (« Écouter et sortir ») vers la sortie habituelle.
 
+## Le chat Twitch
+
+Le cerveau peut tenir lui-même la connexion au chat, Mac éteint compris. Un token Twitch dure environ 4 h : le
+serveur obtient le sien par un code à approuver, puis le renouvelle seul (`osc/src/Token.fs`).
+
+1. Sur le serveur, `~/twitch/server/chat.env` (`chmod 600`) : `CHAT_ENABLED=true`, `CHAT_CHANNEL`,
+   `CHAT_USERNAME`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`. Pas de `CHAT_OAUTH_TOKEN`.
+2. `docker compose up -d` dans `~/twitch/server` (le son de secours s'interrompt le temps du redémarrage).
+3. Sur le Mac, `CHAT_ENABLED=false` dans `osc/.env`, puis relancer le serveur de musique : son dock et sa page
+   des followers passent alors par le cerveau. Un seul des deux tient le chat.
+4. Dans le dock, « Connect » à la ligne Chat : entrer le code sur twitch.tv/activate avec le compte de la chaîne
+   (un autre compte est refusé). Les tokens vont dans `~/twitch/server/state/`, qui survit aux redémarrages.
+
+Sans webhook sur le serveur, la liste des followers est relue toutes les 5 minutes.
+
 ## Surveiller la charge
 
 Le cerveau mesure la charge du serveur (`MUSIC_MONITOR=true`, mis par le Dockerfile) : processeur, part du

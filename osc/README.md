@@ -117,6 +117,7 @@ En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui
 | `CHAT_CHANNEL` | Nom du canal (sans #) |
 | `CHAT_USERNAME` | Optionnel (sinon = canal) |
 | `CHAT_OAUTH_TOKEN` | Token OAuth (scopes `chat:read` + `moderator:read:followers`) |
+| `CHAT_TOKEN_FILE` | Tokens obtenus par « Connect » dans le dock et renouvelés par le serveur (défaut `state/chat-token.json`) ; passe avant `CHAT_OAUTH_TOKEN`, qui n'est pas renouvelé et expire en 4 h environ |
 | `CHAT_COMMAND_PREFIX` | Préfixe des commandes (défaut `!`) |
 | `OAUTH_REDIRECT_URI` | URL de callback pour « Renouveler le token » (ex. `http://localhost:3000/oauth/callback`), à déclarer dans la console Twitch |
 | `BANK` | Dossier de la banque musicale (défaut : le dépôt voisin `stream-midi`) |
@@ -172,6 +173,7 @@ twitch/
 │   ├── Signature.fs       # vérif HMAC EventSub
 │   ├── Events.fs          # EventSub → événement typé → adresse OSC
 │   ├── Helix.fs           # API Helix (broadcaster, followers)
+│   ├── Token.fs           # token du chat : connexion par code, renouvellement
 │   ├── Followers.fs       # liste followers (viewers autorisés)
 │   ├── Chat.fs            # chat IRC (TLS) → OSC
 │   ├── OAuth.fs           # « Renouveler le token »
