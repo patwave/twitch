@@ -1,0 +1,13 @@
+# Mode maintenance : carton loop/maintenance.mp4 et playlist de music/, l'entrée d'OBS est ignorée.
+#   entrer : docker compose -f compose.yaml -f maintenance.yaml up -d
+#   sortir : docker compose up -d
+# Chaque passage relance le relais : Twitch perd l'image quelques secondes.
+services:
+  relay:
+    environment:
+      LOOP_FILE: /loop/maintenance.mp4
+      # le serveur de musique peut s'arrêter pendant les travaux : la playlist au lieu de son RTP
+      MUSIC_RTP_PORT: "0"
+      MUSIC_GAIN: "0.5"
+      # jamais de retour au direct
+      STABLE_MS: "1000000000000"

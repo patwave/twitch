@@ -10,7 +10,7 @@ en fondu croisé lui aussi.
 OBS (partage de connexion) ──SRT, chiffré──► relais ──RTMP──► Twitch
                                               │
                     coupure : fondu croisé d'1 s vers carton + playlist, sans silence
-                    retour  : fondu croisé de 3 s vers le direct, après 3 s stables
+                    retour  : fondu croisé de 3 s vers le direct, après 5 s sans trou
 ```
 
 - **SRT** plutôt que RTMP sur le lien fragile : il retransmet les paquets perdus dans une fenêtre de
@@ -48,7 +48,8 @@ OBS (partage de connexion) ──SRT, chiffré──► relais ──RTMP──�
   après leur horodatage (mesuré jusqu'à 4,7 s), au-delà de la marge des mélangeurs, qui les jettent.
   Le plus grand retard est mesuré pendant la période de stabilité et ajouté au décalage au passage au
   direct (image et son du même écart : la synchronisation est conservée).
-- **Retour** : données continues pendant `STABLE_MS` (3 s) → fondu croisé de `CROSSFADE_MS` (3 s),
+- **Retour** : image et son reçus tous les deux, sans trou de plus de `MAX_GAP_MS` (300 ms), pendant
+  `STABLE_MS` (5 s) → fondu croisé de `CROSSFADE_MS` (3 s),
   qui part quand le direct retardé arrive. L'attente de stabilité évite le va-et-vient.
 - **Playlist** : les fichiers audio de `music/` (mp3, flac, ogg, wav, m4a…), dans l'ordre alphabétique,
   en boucle. Elle joue en permanence, à volume nul pendant le direct : à une coupure, elle reprend là
@@ -71,6 +72,7 @@ OBS (partage de connexion) ──SRT, chiffré──► relais ──RTMP──�
 | `Dockerfile`, `compose.yaml` | l'image (compilation Rust, puis Ubuntu 26.04) et le service |
 | `.env.example` | modèle de `.env` (clé de stream, phrase SRT) ; `.env` n'est jamais commité |
 | `loop/loop.mp4` | boucle vidéo de secours, à fournir (hors dépôt) |
+| `maintenance.yaml` | mode maintenance ; son carton, `loop/maintenance.mp4`, est à fournir aussi |
 | `music/` | playlist de secours, à fournir (hors dépôt) ; musique libre de droits pour Twitch |
 | `test/local-test.sh` | essai complet sur le Mac, sans Twitch |
 
@@ -163,6 +165,14 @@ puis :
 cd relay && docker compose up -d --build && docker compose logs -f
 ```
 
+**Maintenance** : carton `loop/maintenance.mp4` et playlist de `music/`, sans tenir compte d'OBS (chaque passage
+relance le relais, Twitch perd l'image quelques secondes) :
+
+```bash
+docker compose -f compose.yaml -f maintenance.yaml up -d   # entrer
+docker compose up -d                                       # sortir
+```
+
 **Dès que le relais tourne, la chaîne est en direct** (sur la boucle). L'arrêter après le stream :
 
 ```bash
@@ -224,7 +234,8 @@ Variables de `.env` (valeurs par défaut entre parenthèses) :
 | `MUSIC_DIR` | dossier de la playlist dans le conteneur (`/music`) |
 | `MUSIC_RTP_PORT` | port RTP (L16) du son de secours venu du serveur de musique (`server/`, Pd) ; il remplace alors la playlist ; 0 = la playlist (0) |
 | `LOSS_MS` | délai sans données du direct avant le fondu vers la playlist (1000) |
-| `STABLE_MS` | durée de direct continu exigée avant d'y revenir (3000) |
+| `STABLE_MS` | durée de direct sans trou, image et son, exigée avant d'y revenir (5000) |
+| `MAX_GAP_MS` | trou de l'image ou du son qui remet cette attente à zéro (300) |
 | `FADE_IN_MS` | fondu croisé direct → secours à la coupure (1000) |
 | `CROSSFADE_MS` | fondu croisé secours → direct au retour (3000) |
 | `LIVE_DELAY_MS` | retard volontaire du direct, réserve du fondu à la coupure (`LOSS_MS` + `FADE_IN_MS` + 500, soit 2500) ; plus court, le fondu est écourté ; s'ajoute à la latence sur Twitch |

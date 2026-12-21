@@ -74,6 +74,7 @@ struct Config {
     mux_latency_ms: u64,
     loss_ms: u64,
     stable_ms: u64,
+    max_gap_ms: u64,
     fade_in_ms: u64,
     crossfade_ms: u64,
     live_delay_ms: u64,
@@ -106,7 +107,11 @@ impl Config {
             // latence) ; sans marge, audiomixer et flvmux les jettent et Twitch reçoit un trou.
             mux_latency_ms: num("MUX_LATENCY_MS", 3000),
             loss_ms: num("LOSS_MS", 1000),
-            stable_ms: num("STABLE_MS", 3000),
+            // Retour au direct : l'image et le son doivent arriver, chacun sans trou de plus de MAX_GAP_MS, pendant
+            // STABLE_MS. Avant, un seul des deux suffisait et un trou plus court que LOSS_MS ne comptait pas : le
+            // fondu partait vers une entrée encore hachée (2026-12-21, trous de 4,9 s pendant et après le fondu).
+            stable_ms: num("STABLE_MS", 5000),
+            max_gap_ms: num("MAX_GAP_MS", 300),
             fade_in_ms: num("FADE_IN_MS", 1000),
             crossfade_ms: num("CROSSFADE_MS", 3000),
             // Retard volontaire du direct : la réserve qui permet un vrai fondu croisé à la coupure. Doit
@@ -349,6 +354,36 @@ impl Ramp {
     }
 }
 
+/// Arrivée d'un des deux flux de l'entrée (image ou son), en ms depuis le départ (+1 ; 0 = jamais).
+#[derive(Default)]
+struct Flow {
+    /// dernier tampon reçu
+    last: AtomicU64,
+    /// premier tampon depuis le dernier trou
+    since: AtomicU64,
+}
+
+impl Flow {
+    /// Un tampon arrive ; rend la durée du trou qui le précède, s'il y en a un.
+    fn receive(&self, now: u64, max_gap: u64) -> Option<u64> {
+        let before = self.last.load(Ordering::SeqCst);
+        let gap = now.saturating_sub(before);
+        let broken = before == 0 || gap > max_gap;
+        if broken {
+            self.since.store(now, Ordering::SeqCst);
+        }
+        self.last.store(now, Ordering::SeqCst);
+        (broken && before != 0).then_some(gap)
+    }
+
+    /// Début du flux sans trou en cours ; None si rien n'arrive en ce moment.
+    fn steady_since(&self, now: u64, max_gap: u64) -> Option<u64> {
+        let last = self.last.load(Ordering::SeqCst);
+        (last != 0 && now.saturating_sub(last) <= max_gap)
+            .then(|| self.since.load(Ordering::SeqCst))
+    }
+}
+
 #[derive(PartialEq, Clone, Copy, Debug)]
 enum Mode {
     Live,
@@ -363,11 +398,14 @@ fn main() {
         .downcast::<gst::Pipeline>()
         .expect("pipeline");
 
-    // Horodatage (ms depuis le départ, +1) du dernier tampon reçu sur un pad principal ; 0 = jamais.
+    // Arrivée de l'image et du son de l'entrée, relevée sur les pads principaux.
     now_ms();
-    let last_main = Arc::new(AtomicU64::new(0));
+    let video_flow = Arc::new(Flow::default());
+    let audio_flow = Arc::new(Flow::default());
+    let max_gap = c.max_gap_ms;
     {
-        let last_main = last_main.clone();
+        let video_flow = video_flow.clone();
+        let audio_flow = audio_flow.clone();
         pipeline.connect_deep_element_added(move |_, _, element| {
             let is_switch = element
                 .factory()
@@ -377,11 +415,12 @@ fn main() {
                 return;
             }
             let watch = {
-                let last_main = last_main.clone();
+                let video_flow = video_flow.clone();
+                let audio_flow = audio_flow.clone();
                 move |pad: &gst::Pad| {
-                    let last_main = last_main.clone();
+                    let video_flow = video_flow.clone();
+                    let audio_flow = audio_flow.clone();
                     let first = std::sync::atomic::AtomicBool::new(true);
-                    let last_here = AtomicU64::new(0);
                     pad.add_probe(gst::PadProbeType::BUFFER, move |pad, _| {
                         // Priorités mesurées dans fallbacksrc : 0 = entrée SRT, 1 = boucle, 2 = noir et silence.
                         let priority = pad.property::<u32>("priority");
@@ -395,12 +434,18 @@ fn main() {
                             );
                         }
                         if priority == 0 {
-                            let now = now_ms() + 1;
-                            let before = last_here.swap(now, Ordering::Relaxed);
-                            if before != 0 && now - before > 300 {
-                                log!("input gap of {} ms on {}", now - before, pad.name());
+                            let is_audio = pad
+                                .current_caps()
+                                .and_then(|c| c.structure(0).map(|s| s.name().starts_with("audio")))
+                                .unwrap_or(false);
+                            let (flow, label) = if is_audio {
+                                (&audio_flow, "sound")
+                            } else {
+                                (&video_flow, "image")
+                            };
+                            if let Some(gap) = flow.receive(now_ms() + 1, max_gap) {
+                                log!("input gap of {gap} ms on {label}");
                             }
-                            last_main.store(now, Ordering::Relaxed);
                         }
                         gst::PadProbeReturn::Ok
                     });
@@ -547,9 +592,10 @@ fn main() {
         c.srt_latency_ms
     );
     log!(
-        "switching: lost after {} ms without data, live again after {} ms stable; fade in {} ms, crossfade {} ms, live delayed by {} ms",
+        "switching: lost after {} ms without data, live again after {} ms without gaps over {} ms; fade in {} ms, crossfade {} ms, live delayed by {} ms",
         c.loss_ms,
         c.stable_ms,
+        c.max_gap_ms,
         c.fade_in_ms,
         c.crossfade_ms,
         c.live_delay_ms
@@ -658,7 +704,10 @@ fn main() {
             }
         }
         let now = now_ms() + 1;
-        let last = last_main.load(Ordering::Relaxed);
+        let last = video_flow
+            .last
+            .load(Ordering::SeqCst)
+            .max(audio_flow.last.load(Ordering::SeqCst));
         let alive = last != 0 && now.saturating_sub(last) < c.loss_ms;
         // nouveau réglage du retard du son de Pd : en direct (son de Pd muet), posé tout de suite ; pendant le
         // secours, gardé pour le prochain retour au direct (un saut du son qu'on entend s'entendrait)
@@ -688,16 +737,16 @@ fn main() {
                 log!("server music delayed by {} ms", s / 1_000_000);
             }
         }
-        steady_since = match (alive, steady_since) {
-            (true, None) => {
-                // Nouvelle période de flux continu : on remesure le retard de l'entrée.
-                lag_video.store(i64::MIN, Ordering::Relaxed);
-                lag_audio.store(i64::MIN, Ordering::Relaxed);
-                Some(now)
-            }
-            (true, s) => s,
-            (false, _) => None,
-        };
+        // Direct sans trou depuis quand, image et son ensemble. Nouvelle période : on remesure le retard de l'entrée.
+        let steady = video_flow
+            .steady_since(now, c.max_gap_ms)
+            .zip(audio_flow.steady_since(now, c.max_gap_ms))
+            .map(|(video, audio)| video.max(audio));
+        if steady.is_some() && steady != steady_since {
+            lag_video.store(i64::MIN, Ordering::Relaxed);
+            lag_audio.store(i64::MIN, Ordering::Relaxed);
+        }
+        steady_since = steady;
 
         match mode {
             Mode::Live if !alive => {
@@ -734,7 +783,7 @@ fn main() {
             }
             Mode::Rescue
                 if steady_since
-                    .map(|s| now - s >= c.stable_ms)
+                    .map(|s| now.saturating_sub(s) >= c.stable_ms)
                     .unwrap_or(false) =>
             {
                 mode = Mode::Live;
