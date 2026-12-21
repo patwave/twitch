@@ -58,6 +58,7 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `GET /api/relay/state` | le relais du stream diffuse-t-il ? (par SSH) |
 | `POST /api/relay/stop`, `/start` | arrête le relais (chaîne hors ligne) / le relance |
 | `POST /api/relay/music-delay?ms=2250` | règle le retard du son de Pd du serveur à la coupure (relais : `MUSIC_DELAY_FILE`), sans redémarrer le relais |
+| `GET /api/audio-delay`, `POST /api/audio-delay?ms=300` | tampon audio du Pd de ce poste : gardé dans `state/audio-delay-ms`, donné à Pd par le script OBS à son ouverture (`-audiobuf`), et la partition est retardée d'autant |
 
 ---
 

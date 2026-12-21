@@ -32,7 +32,9 @@ type State =
       Paused: bool
       Volume: int
       Error: string
-      Background: bool }   // joue la musique de fond (tout ce qui est gravé, en boucle), pas une sélection
+      Background: bool
+      /// Fondu en cours : le suivant se charge, ou le précédent résonne encore. Play et Next sont ignorés.
+      Mixing: bool }   // joue la musique de fond (tout ce qui est gravé, en boucle), pas une sélection
 
 type Service(config: Config, racine: string) =
     let hub = Session.Hub(config, racine)
@@ -43,13 +45,36 @@ type Service(config: Config, racine: string) =
     let mutable volume = 85
     let mutable arretDemande = false   // arrêt voulu : une boucle ne repart pas
     let mutable enBoucle = false
+    let mutable suite: string list = []   // partitions de la passe en cours, pour l'état partagé
     let mutable etat =
-        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Error = ""; Background = false }
+        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Error = ""; Background = false; Mixing = false }
     let mutable version = 0L
     let changer f =
         lock verrou (fun () ->
             etat <- f etat
             version <- version + 1L)
+
+    // Double GO : deux platines seulement, donc un lancement pendant un fondu couperait la résonance du morceau qui
+    // s'éteint. Du GO (ou de la fin d'un morceau) au départ du suivant, plus le temps qu'il lui faut pour s'éteindre.
+    let resonance = 3000
+    let mutable fondu = 0   // numéro du fondu : une fin différée ne clôt que le sien
+    let commencerFondu () =
+        lock verrou (fun () ->
+            fondu <- fondu + 1
+            if not etat.Mixing then changer (fun e -> { e with Mixing = true }))
+    let finirFondu (delai: int) =
+        let n = fondu
+        Tasks.Task.Delay(delai).ContinueWith(fun (_: Tasks.Task) ->
+            lock verrou (fun () -> if fondu = n && etat.Mixing then changer (fun e -> { e with Mixing = false }))) |> ignore
+    /// Un GO : vrai s'il est accepté (le fondu commence), faux pendant un fondu.
+    let go (quoi: string) =
+        lock verrou (fun () ->
+            if etat.Mixing then
+                printfn "music: %s ignored, still mixing" quoi
+                false
+            else
+                commencerFondu ()
+                true)
 
     let touche (c: char) (k: ConsoleKey) = Player.Touche(ConsoleKeyInfo(c, k, false, false, false))
 
@@ -66,7 +91,7 @@ type Service(config: Config, racine: string) =
         match lecture with
         | Some t when t.IsAlive ->
             arretDemande <- true
-            commandes.Enqueue(touche 'q' ConsoleKey.Q)
+            commandes.Enqueue Player.Remplacer   // il joue jusqu'au départ du suivant
             t.Join() |> ignore
         | _ -> ()
 
@@ -96,6 +121,10 @@ type Service(config: Config, racine: string) =
         let mutable rang = 0   // rang du mouvement en cours dans la passe en cours (1 = premier)
         let publier (p: Player.Etat) =
             volume <- p.Volume
+            hub.Etat(p, suite, etat.Background)
+            // départ d'un morceau : l'ancien vient d'être relâché
+            if p.Enchaine then commencerFondu ()
+            elif p.Mouvement <> "" && p.Mesure = -1 then finirFondu resonance
             hub.Mesure p.Mesure
             hub.Pause p.Pause
             hub.Volume p.Volume
@@ -122,6 +151,7 @@ type Service(config: Config, racine: string) =
                 let mutable restants = liste |> List.map (fun m -> m.Mid)
                 while not arretDemande do
                     rang <- 0
+                    suite <- restants
                     let opts = options ()   // volume courant
                     let erreur =
                         try
@@ -135,6 +165,7 @@ type Service(config: Config, racine: string) =
                         if erreur <> "" then
                             eprintfn "music: %s (silence, then the next movement)" erreur
                             hub.Fin()
+                            finirFondu 0
                             changer (fun e -> { e with Movement = ""; Title = ""; Composer = ""; Bar = -1; Paused = false; Error = erreur })
                             silence ()
                         let suite = if erreur = "" then [] else restants |> List.skip (min restants.Length (max 1 rang))
@@ -152,6 +183,7 @@ type Service(config: Config, racine: string) =
                             changer (fun e -> { e with Error = "nothing to play in the bank" })
                             silence ()
                 hub.Fin()
+                finirFondu resonance
                 changer (fun e -> { e with Playing = false; Movement = ""; Title = ""; Bar = -1; Paused = false; Background = false })),
                    IsBackground = true, Name = "music")
         lecture <- Some t
@@ -178,7 +210,9 @@ type Service(config: Config, racine: string) =
     member _.Play(what: string, loop: bool) =
         let quoi = what.Split([| ' '; ',' |], StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
         if quoi.IsEmpty then failwith "what to play? (numbers, works or keywords, as for bank play)"
-        lancer (Selection.designer racine quoi) loop false   // designer lève une erreur lisible si rien ne correspond
+        let choisis = Selection.designer racine quoi   // designer lève une erreur lisible si rien ne correspond
+
+        if go "play" then lancer choisis loop false
 
     /// Joue en boucle la musique de fond : les mouvements dont la partition est gravée (sinon les validés).
     /// Déjà en cours : rien n'est relancé (un second clic recommençait la boucle depuis le début).
@@ -186,11 +220,11 @@ type Service(config: Config, racine: string) =
         if not (etat.Playing && etat.Background) then
             let liste = parDefaut ()
             if liste.IsEmpty then failwith "nothing to play in the bank"
-            lancer liste true true
+            if go "play" then lancer liste true true
 
     member _.Pause() = if etat.Playing then commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
     member _.Loop = enBoucle
-    member _.Next() = if etat.Playing then commandes.Enqueue(touche 'n' ConsoleKey.N)
+    member _.Next() = if etat.Playing && go "next" then commandes.Enqueue(touche 'n' ConsoleKey.N)
     // sans attendre : le lecteur s'arrête à sa prochaine lecture de commandes (après la gravure de la partition,
     // la première fois qu'un mouvement est joué)
     member _.Stop() =

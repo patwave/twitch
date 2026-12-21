@@ -49,6 +49,7 @@
 <body>
   <div class="row relay"><span id="relay">Server: …</span><button id="relaybtn" style="flex:none;padding:4px 10px" disabled>…</button></div>
   <div class="row relay" id="delayrow" hidden><span>Server music delay at cut: <b id="delay">…</b> ms</span><button id="delaydown" style="flex:none;padding:4px 10px">−</button><button id="delayup" style="flex:none;padding:4px 10px">+</button></div>
+  <div class="row relay" id="audiorow" hidden><span title="Pd's audio buffer: larger hides the short freezes when instruments load. The score is delayed by the same amount.">Pd audio delay: <b id="audiodelay">…</b> ms <span id="audionote"></span></span><button id="audiodown" style="flex:none;padding:4px 10px">−</button><button id="audioup" style="flex:none;padding:4px 10px">+</button></div>
   <div class="load" id="load" hidden></div>
   <div class="load" id="clock" hidden></div>
   <div class="now" id="now"><div class="meta">Connecting…</div></div>
@@ -105,10 +106,11 @@ function renderState() {
     html = `<div class="title">${esc(title[1])}</div>` +
            `<div class="meta">${esc([s.composer, title[0]].filter(Boolean).join(" — "))}</div>` +
            (s.background === undefined ? "" : `<div class="mode">${s.background ? "⟳ background loop: all with a score" : "▶ selection"}</div>`) +
-           `<div class="meta">${s.rank} / ${s.total} · bar ${s.bar < 0 ? '–' : s.bar}${s.paused ? ' · paused' : ''}</div>`;
+           `<div class="meta">${s.rank} / ${s.total} · bar ${s.bar < 0 ? '–' : s.bar}${s.paused ? ' · paused' : ''}${s.mixing ? ' · mixing…' : ''}</div>`;
   } else html = '<div class="meta">Stopped</div>';
   if (s && s.error) html += `<div class="error">${esc(s.error)}</div>`;
   $('now').innerHTML = html;
+  $('play').disabled = $('next').disabled = !!(s && s.mixing);
   if (s && !volumeDragging) { $('volume').value = s.volume; $('volval').textContent = s.volume; }
   renderBank();
 }
@@ -141,11 +143,13 @@ $('bank').addEventListener('click', e => {
 });
 // Protection contre le double GO (comme le réglage de QLab) : après un lancement, tout autre lancement
 // est ignoré pendant DOUBLE_GO_MS, quel que soit le morceau visé ; un second clic par mégarde ne relance
-// donc rien. Durée réglable dans l'adresse du dock : music.html?doublego=2000 (0 = sans protection).
+// donc rien. Le serveur prend le relais : il refuse tout lancement pendant un fondu (state.mixing), et les
+// boutons s'éteignent jusqu'à sa fin. Durée réglable dans l'adresse du dock : music.html?doublego=2000 (0 = sans protection).
 const DOUBLE_GO_MS = Number(new URLSearchParams(location.search).get('doublego') ?? 1500);
 let lastGo = -Infinity;
 function go(path, body) {
   const now = performance.now();
+  if (state && state.mixing) { console.log(`still mixing, ignored: ${path}`); return; }
   if (now - lastGo < DOUBLE_GO_MS) { console.log(`double GO ignored: ${path}`); return; }
   lastGo = now;
   post(path, body);
@@ -219,6 +223,26 @@ $('relaybtn').onclick = () => {
 relayCall('state', 'GET');
 setInterval(() => relayCall('state', 'GET'), 60000);
 
+// tampon audio du Pd de ce poste : pris par Pd à son ouverture (script OBS), et la partition suit
+let audio = null;
+function renderAudio(a) {
+  if (!a || a.error) return;
+  audio = a;
+  $('audiorow').hidden = false;
+  $('audiodelay').textContent = a.ms ?? 'Pd’s own';
+  $('audionote').textContent = a.applied !== null && a.ms !== null && a.applied !== a.ms ? `(now ${a.applied}, reopen Pd to apply)` : '';
+}
+const audioCall = (query, method) => fetch('/api/audio-delay' + (query || ''), { method: method || 'GET' })
+  .then(r => r.json()).then(a => { if (a.error) showError(a.error); renderAudio(a); }).catch(() => {});
+for (const [id, step] of [['audiodown', -50], ['audioup', 50]]) $(id).onclick = () => {
+  if (!audio) return;
+  const ms = Math.min(1000, Math.max(50, (audio.ms ?? 100) + step));
+  audio.ms = ms;   // les clics s'additionnent sans attendre la réponse
+  audioCall('?ms=' + ms, 'POST');
+};
+audioCall();
+setInterval(audioCall, 5000);
+
 // charge d'Oracle : machine, cœurs, Pd (un seul fil : 100 % = décrochages), décrochages datés ; toutes les 2 s
 const level = (v, warn, bad) => v >= bad ? 'bad' : v >= warn ? 'warn' : '';
 function renderLoad(m) {
@@ -259,7 +283,8 @@ function renderClock(list) {
   box.innerHTML = list.map(c =>
     `Clock ${esc(c.name)}: offset <b>${ms(c.offsetMs)} ms</b>` +
     ` <span title="spread of the offsets of the 5 shortest round trips, last minute">± ${c.spreadMs === null ? '…' : c.spreadMs.toFixed(1)}</span>` +
-    ` · round trip ${c.rttMs === null ? '…' : Math.round(c.rttMs)} ms`).join('<br>');
+    ` · round trip ${c.rttMs === null ? '…' : Math.round(c.rttMs)} ms` +
+    (c.driftMs === null || c.driftMs === undefined ? '' : ` · <span title="its position in the movement minus the server's, at the same instant">drift <b class="${Math.abs(c.driftMs) > 100 ? 'warn' : ''}">${ms(c.driftMs)} ms</b></span>`)).join('<br>');
 }
 const clockCall = () => fetch('/api/music/clock').then(r => r.ok ? r.json() : null).then(renderClock).catch(() => renderClock(null));
 clockCall();

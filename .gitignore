@@ -8,3 +8,6 @@ obj/
 
 # cerveau compilé pour Oracle (server/compose.yaml), jamais commité
 server/brain/
+
+# réglages propres au poste (tampon audio de Pd)
+osc/state/

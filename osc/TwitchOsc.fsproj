@@ -27,6 +27,7 @@
     <Compile Include="src/Session.fs" />
     <Compile Include="src/Music.fs" />
     <Compile Include="src/Relay.fs" />
+    <Compile Include="src/AudioDelay.fs" />
     <Compile Include="src/Program.fs" />
   </ItemGroup>
 

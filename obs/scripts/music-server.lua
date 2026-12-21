@@ -78,13 +78,25 @@ local function wait_for_pd()
 	end
 end
 
+-- Tampon audio de Pd réglé dans le dock (osc/state/audio-delay-ms, écrit par le serveur) : donné à Pd à son
+-- ouverture, la partition est retardée d'autant. Jamais réglé : Pd garde ses propres réglages.
+local function audio_delay_option()
+	local file = io.open(repo_root() .. "/osc/state/audio-delay-ms", "r")
+	if file == nil then return "" end
+	local ms = tonumber(file:read("*l") or "")
+	file:close()
+	if ms == nil or ms < 10 or ms > 2000 then return "" end
+	return string.format(" -audiobuf %d", ms)
+end
+
 local function open_pd()
 	if pd_running() then
 		obs.script_log(obs.LOG_INFO, "Pd is already running")
 		return
 	end
-	obs.script_log(obs.LOG_INFO, "opening Pd: " .. pd_command)
-	shell(pd_command, false)
+	local command = pd_command .. audio_delay_option()
+	obs.script_log(obs.LOG_INFO, "opening Pd: " .. command)
+	shell(command, false)
 	wait_left = 60
 	obs.timer_add(wait_for_pd, 1000)
 end

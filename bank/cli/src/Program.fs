@@ -27,7 +27,8 @@ let aide = """bank — the stream's music bank
                                 --duration <s>   stop each movement after s seconds
                                 --no-view        no score in the browser (otherwise shown at
                                                  http://127.0.0.1:9180, current bar highlighted;
-                                                 --view-port <n> to change the port)
+                                                 --view-port <n> to change the port,
+                                                 --audio-delay <ms>: Pd's audio delay)
                                 --volume <0-100> --speed <%>   --port 9000 --reply 9011 --host
                                 --threshold <dB> --ratio <n>   compression of the mix (default -3 dB, 20)
                                 keys while playing:
@@ -219,7 +220,7 @@ let info racine (quoi: string list) =
 
 // ── jouer ───────────────────────────────────────────────────────────────────────────────────────
 
-let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker"; "--bars"; "--passage"; "--view-port" ]
+let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker"; "--bars"; "--passage"; "--view-port"; "--audio-delay" ]
 
 let jouer racine (args: string list) =
     let rec separer quoi (opts: Map<string, string>) = function

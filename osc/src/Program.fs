@@ -114,6 +114,19 @@ let main args =
     app.MapGet("/oauth/callback", route (oauthCallback config)) |> ignore
     app.MapPost("/webhooks/twitch", route (webhook config osc)) |> ignore
 
+    // tampon audio du Pd de ce poste, jamais relayé au cerveau
+    AudioDelay.demarrer ()
+    app.MapGet("/api/audio-delay", route (fun ctx -> ctx.Response.WriteAsJsonAsync(AudioDelay.etat ()))) |> ignore
+    app.MapPost("/api/audio-delay", route (fun ctx ->
+        task {
+            try
+                AudioDelay.regler (match Int32.TryParse(string ctx.Request.Query["ms"]) with | true, v -> v | _ -> failwith "ms is required")
+                do! ctx.Response.WriteAsJsonAsync(AudioDelay.etat ())
+            with ex ->
+                ctx.Response.StatusCode <- 400
+                do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+        })) |> ignore
+
     // relais du stream sur le serveur : diffuse en continu ; le dock peut l'arrêter et le relancer (par SSH)
     let relais = Relay.Service config
     let relaisJson (ctx: HttpContext) (e: Relay.State) =
@@ -214,6 +227,11 @@ let main args =
                     ctx.Response.WriteAsJsonAsync {| error = e.Message |}
             app.MapGet("/api/music/bank", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Bank()))) |> ignore
             // heure commune : écart d'horloge de chaque suiveur avec le cerveau
+            // l'état de lecture partagé (synchro maître / esclave)
+            app.MapGet("/api/music/playback", route (fun ctx ->
+                match music.Hub.Partage with
+                | Some e -> ctx.Response.WriteAsJsonAsync e
+                | None -> ctx.Response.WriteAsJsonAsync {| movement = "" |})) |> ignore
             app.MapGet("/api/music/clock", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Hub.Horloges()))) |> ignore
             app.MapGet("/api/music/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync(fst (music.Snapshot())))) |> ignore
             app.MapPost("/api/music/play", route (fun ctx ->
