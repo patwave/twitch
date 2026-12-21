@@ -101,7 +101,52 @@ local function open_pd()
 	obs.timer_add(wait_for_pd, 1000)
 end
 
+-- Une source Navigateur ouverte avant que le serveur réponde (OBS démarre plus vite que lui) reste sur une page
+-- d'erreur : la partition ne s'affichait pas. On recharge les sources qui visent ce poste, comme le bouton
+-- « Actualiser le cache de la page actuelle » de leurs propriétés. Rend le nombre de sources.
+local function refresh_local_pages()
+	local count = 0
+	local sources = obs.obs_enum_sources()
+	if sources ~= nil then
+		for _, source in ipairs(sources) do
+			if obs.obs_source_get_unversioned_id(source) == "browser_source" then
+				local settings = obs.obs_source_get_settings(source)
+				local url = obs.obs_data_get_string(settings, "url")
+				obs.obs_data_release(settings)
+				if url:find("://127.0.0.1", 1, true) or url:find("://localhost", 1, true) then
+					local props = obs.obs_source_properties(source)
+					local button = obs.obs_properties_get(props, "refreshnocache")
+					if button ~= nil then
+						obs.obs_property_button_clicked(button, source)
+						count = count + 1
+					end
+					obs.obs_properties_destroy(props)
+				end
+			end
+		end
+		obs.source_list_release(sources)
+	end
+	obs.script_log(obs.LOG_INFO, "local pages refreshed in " .. count .. " browser source(s)")
+	return count
+end
+
+-- Attendre que le serveur réponde (compilation comprise), au plus 2 min, puis recharger les pages.
+local server_wait_left = 0
+local function wait_for_server()
+	server_wait_left = server_wait_left - 1
+	if server_running() then
+		obs.remove_current_callback()
+		refresh_local_pages()
+	elseif server_wait_left <= 0 then
+		obs.remove_current_callback()
+		obs.script_log(obs.LOG_WARNING, "the music server did not answer within 2 min")
+	end
+end
+
 local function start_server()
+	server_wait_left = 60
+	obs.timer_remove(wait_for_server)
+	obs.timer_add(wait_for_server, 2000)
 	if server_running() then
 		obs.script_log(obs.LOG_INFO, "music server already answers on port " .. server_port)
 		return
@@ -129,6 +174,10 @@ function script_properties()
 	end)
 	obs.obs_properties_add_button(props, "refresh_capture", "Refresh Pd audio capture", function()
 		refresh_pd_capture()
+		return false
+	end)
+	obs.obs_properties_add_button(props, "refresh_pages", "Refresh local pages (score)", function()
+		refresh_local_pages()
 		return false
 	end)
 	obs.obs_properties_add_button(props, "start_server", "Start server", function()
