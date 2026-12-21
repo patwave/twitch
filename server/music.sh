@@ -6,13 +6,17 @@ set -euo pipefail
 
 RATE="${JACK_RATE:-48000}"
 RTP="${MUSIC_RTP:-rtp://host.docker.internal:5004}"
+# réserve de son de Pd, en ms : ouvrir un instrument bloque Pd (jusqu'à 0,5 s d'affilée, plusieurs fois de suite), et
+# avec les 25 ms par défaut le son coupait à chaque changement de morceau. Elle retarde d'autant le son du serveur :
+# la changer demande de corriger le décalage du relais (dock, « Server music delay ») de la même durée, en sens inverse
+BUFFER="${AUDIO_BUFFER_MS:-1000}"
 
 # temps réel (-R, priorité 70) : droits donnés par compose.yaml (SYS_NICE, rtprio, memlock)
 jackd -R -P 70 -d dummy -r "$RATE" -p 1024 &
 until jack_lsp >/dev/null 2>&1; do sleep 0.2; done
 
 # client JACK nommé « pd » (sinon « Pure Data », avec une espace)
-pd -rt -nogui -jack -jackname pd -nojackconnect -r "$RATE" -lib else -open /srv/twitch/pd/stream.pd &
+pd -rt -nogui -jack -jackname pd -nojackconnect -r "$RATE" -audiobuf "$BUFFER" -lib else -open /srv/twitch/pd/stream.pd &
 PD=$!
 
 # client JACK « relay » de ffmpeg, deux entrées ; PCM 16 bits en RTP (L16), lu par le relais

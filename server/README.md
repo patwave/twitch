@@ -25,6 +25,9 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
   partageaient ses cœurs (entrée SRT par à-coups, direct qui ne revenait plus). D'où `cpuset: "0,1"` ici et
   `"2,3"` pour le relais. Le conteneur reçoit `SYS_NICE`, `rtprio`, `memlock` et 256 Mo de `/dev/shm` (avec les
   64 Mo par défaut de Docker, JACK plante en « Bus error »).
+- **Une seconde de réserve de son** (`-audiobuf`, `AUDIO_BUFFER_MS`) : ouvrir un instrument bloque Pd, et le son
+  coupait à chaque changement de morceau (jusqu'à 0,5 s d'affilée, 1,1 s en tout, avec les 25 ms par défaut). Le son du serveur
+  sort d'autant plus tard : le décalage réglé dans le dock doit baisser de la même durée.
 - **`music.sh` est monté**, pas copié dans l'image : le changer ne demande qu'un redémarrage.
 
 ## Installer
@@ -100,10 +103,11 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 
 | Commande | Qui | Effet |
 |---|---|---|
+| `!help`, `!commands` | tous | la liste des commandes |
 | `!list` | tous | les compositeurs, avec leur nombre de morceaux |
 | `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
 | `!more` | tous | la suite de la dernière liste |
-| `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend |
+| `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
 
 Morceaux validés seulement. 30 s au moins entre deux changements demandés par les followers ; les modérateurs et la
