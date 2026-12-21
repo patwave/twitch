@@ -236,10 +236,25 @@ if svg.IsSome && plage.IsSome then echouer "--svg engraves the whole movement: n
 do
     let wrapper = Path.Combine(tmp, ly)
     let texte = File.ReadAllText wrapper
-    if not (texte.Contains "\\layout") then
-        let m = Text.RegularExpressions.Regex.Match(texte, @"\\midi\s*\{")
-        if not m.Success then echouer (sprintf "%s: neither \\layout nor \\midi" ly)
-        File.WriteAllText(wrapper, texte.Insert(m.Index, "\\layout { }\n  "))
+    // \layout et \midi peuvent venir d'un fichier inclus dans le bloc (\include "paper.ly", "midi.ly" : Grieg,
+    // Pachelbel) : un \include compte comme son contenu.
+    let inclus (m: Text.RegularExpressions.Match) =
+        let f = Path.Combine(Path.GetDirectoryName wrapper, m.Groups[1].Value)
+        if File.Exists f then File.ReadAllText f else ""
+    let includes = Text.RegularExpressions.Regex.Matches(texte, "\\\\include\\s+\"([^\"]+)\"") |> Seq.toList
+    // Le \midi, écrit ici ou dans un fichier inclus ; le \layout qui compte est celui du même bloc \score (un
+    // \layout global en tête de fichier ne grave rien : Schumann, Kinderszenen n° 4).
+    let m = Text.RegularExpressions.Regex.Match(texte, @"\\midi\s*\{")
+    let position =
+        if m.Success then Some m.Index
+        else includes |> List.tryFind (fun i -> Text.RegularExpressions.Regex.IsMatch(inclus i, @"\\midi\s*\{")) |> Option.map (fun i -> i.Index)
+    match position with
+    | None -> if not (texte.Contains "\\layout") then echouer (sprintf "%s: neither \\layout nor \\midi" ly)
+    | Some p ->
+        let debut = max 0 (texte.LastIndexOf("\\score", p))
+        let bloc = texte.Substring(debut, p - debut)
+        let aUnLayout = bloc.Contains "\\layout" || includes |> List.exists (fun i -> i.Index >= debut && i.Index < p && (inclus i).Contains "\\layout")
+        if not aUnLayout then File.WriteAllText(wrapper, texte.Insert(p, "\\layout { }\n  "))
 let journal = lilypond sortie ((if svg.IsSome then [ "-dbackend=svg" ] else []) @ [ "-dinclude-settings=" + reglages ])
 match svg with
 | Some dossier ->

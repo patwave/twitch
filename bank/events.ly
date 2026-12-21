@@ -13,6 +13,7 @@
 % en rondes> (au moment 0, s'il y a une levée : la mesure 1 commence après elle, comme la gravure la numérote),
 % measure <numéro> (début d'une mesure, quand le numéro de LilyPond change : une cadence \cadenzaOn n'en
 % commence pas, la mesure qui la contient s'allonge d'autant ; une pause de plusieurs mesures saute plusieurs numéros).
+% Une ligne de nuances (\new Dynamics) écrit ses événements comme une portée sans notes, sous son nom ou « dynamics ».
 
 \version "2.24.0"
 
@@ -32,7 +33,11 @@
 
 #(define (evenements-id ctx type)
    (let ((c (ly:context-find ctx type)))
-     (if (and c (not (string-null? (ly:context-id c)))) (ly:context-id c) "-")))
+     (cond ((and c (not (string-null? (ly:context-id c)))) (ly:context-id c))
+           ;; ligne de nuances (\new Dynamics) sans nom : elle a les alias Staff et Voice, et ne doit pas passer
+           ;; pour un événement de partition (« - »)
+           ((and c (eq? (ly:context-name c) 'Dynamics)) "dynamics")
+           (else "-"))))
 
 #(define (evenements-ecrire ctx . valeurs)
    (let ((p (open-file (string-append (ly:parser-output-name) ".events.tsv") "a")))
@@ -123,5 +128,7 @@
 
 \midi {
   \context { \Voice \consists #evenements-voix }
+  % ligne de nuances entre les portées d'un piano : ses nuances, soufflets et textes (rit.) ne sont dans aucune voix
+  \context { \Dynamics \consists #evenements-voix }
   \context { \Score \consists #evenements-partition \consists #evenements-barres }
 }

@@ -52,13 +52,21 @@ let run (args: string[]) =
     let signes = Map [ "pp", "pianissimo"; "p", "piano"; "mp", "mezzo-piano"; "mf", "mezzo-forte"
                        "f", "forte"; "ff", "fortissimo"; "ppp", "pianissimo"; "fff", "fortissimo" ]
 
+    /// Un signe en tête d'une nuance composée (« p très doux », « p espress. », « mf espr. ») : ce signe ;
+    /// « più p » : più piano, « più pp » : pianissimo. Le mot de caractère qui suit n'est pas encore joué.
+    let signeEnTete (e: Evenement) =
+        match (normaliser (String.Join(" ", e.Valeurs))).Trim().Split(' ') |> List.ofArray with
+        | "piu" :: "p" :: _ -> Some "piu-piano"
+        | "piu" :: s :: _ -> signes |> Map.tryFind s
+        | s :: _ -> signes |> Map.tryFind s
+        | [] -> None
     let nuanceDe (e: Evenement) =
         match e.Type with
         | "dynamic" when String.Join("", e.Valeurs) = "fp" || String.Join("", e.Valeurs) = "sfp" -> Some "piano"
-        | "dynamic" -> signes |> Map.tryFind (String.Join("", e.Valeurs))
+        | "dynamic" -> signes |> Map.tryFind (String.Join("", e.Valeurs)) |> Option.orElse (signeEnTete e)
         | "text" ->
             let n = normaliser (String.Join(" ", e.Valeurs))
-            mots |> List.tryFind (fun (m, _) -> n.Contains(" " + m + " ")) |> Option.map snd
+            mots |> List.tryFind (fun (m, _) -> n.Contains(" " + m + " ")) |> Option.map snd |> Option.orElse (signeEnTete e)
         | _ -> None
 
     /// Nuances ajoutées par le descriptif ([[dynamics]] bar, level) : (tick, nom).
@@ -135,6 +143,12 @@ let run (args: string[]) =
                 |> List.filter (fun (t, _) -> not (instants.Contains t))
                 |> List.distinctBy fst
             siennes @ autres |> List.sortBy fst
+    /// Lignes de nuances (\new Dynamics entre les portées d'un piano) : des portées sans notes. Leurs soufflets
+    /// et leurs accents valent pour les portées hors soliste, comme leurs nuances (voir changements).
+    let lignes =
+        let avecNotes = evs |> List.filter (fun e -> e.Type = "note") |> List.map (fun e -> e.Portee) |> Set.ofList
+        evs |> List.map (fun e -> e.Portee) |> List.filter (fun q -> q <> "-" && not (avecNotes.Contains q)) |> Set.ofList
+    let vautPour portee (e: Evenement) = e.Portee = portee || (lignes.Contains e.Portee && Some portee <> soliste)
     let enSolo t = passages |> List.exists (fun (a, b) -> t >= a && t < b)
     let bonusSoliste = int (nombre st "soloist_in_solo")
     let retraitOrchestre = int (nombre st "orchestra_under_solo")
@@ -162,7 +176,7 @@ let run (args: string[]) =
     let niveauDe n = int (nombre tn n)
     /// Accents d'une portée : tick → (niveau imposé à la note, s'il y en a un ; vélocité ajoutée).
     let accents portee =
-        evs |> List.filter (fun e -> e.Portee = portee && e.Type = "dynamic")
+        evs |> List.filter (fun e -> vautPour portee e && e.Type = "dynamic")
         |> List.choose (fun e ->
             let t = tick div e.Rondes
             match String.Join("", e.Valeurs) with
@@ -175,7 +189,7 @@ let run (args: string[]) =
     /// soufflets écrits en texte.
     let soufflets portee (ch: (int * string) list) =
         let marques =
-            evs |> List.filter (fun e -> e.Portee = portee && (e.Type = "cresc" || e.Type = "decresc"))
+            evs |> List.filter (fun e -> vautPour portee e && (e.Type = "cresc" || e.Type = "decresc"))
             |> List.map (fun e -> tick div e.Rondes, (if e.Type = "cresc" then 1 else -1), List.head e.Valeurs = "-1")
             |> List.sortBy (fun (t, _, _) -> t)
         [ for (t0, sens, debut) in marques do

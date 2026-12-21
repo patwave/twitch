@@ -19,6 +19,9 @@ la main », on s'arrête et on demande** : ce sont des choix musicaux ou du code
   compilées dans `bank`) : `dotnet fsi ~/repo/twitch/bank/cli/installer.fsx`.
 - **Mesurer, ne pas déduire** : une valeur (tempo, numéro de mesure, durée) se lit dans les fichiers produits,
   pas en calculant de tête.
+- **Aucun son de soundfont dans un descriptif** (les `sound` dont le rendu est `sfont` dans
+  `instrumentation.toml` : `strings`, `solo-violin`, `piano`…). Chaque voix de Pd en charge sa propre copie
+  (environ 180 Mo pour FluidR3, mesuré) et ne la libère jamais. Prendre les sons SFZ (VSCO, Salamander) ou VST.
 
 ## 1. Droits : peut-on prendre ce morceau ?
 
@@ -119,7 +122,10 @@ En tête :
 - Les tables `[[tempo]]`, `[[dynamics]]`… viennent **après** toutes les clés de tête : en TOML, une clé écrite
   après une table lui appartient (`bars` placé après un `[[tempo]]` disparaît de la tête).
 - **Nuance** : si la partition n'écrit rien au début, `[[dynamics]] bar = 1, level = "piano"` (niveaux :
-  `[dynamics]` de `interpretation.toml`).
+  `[dynamics]` de `interpretation.toml`). Regarder d'abord `events.tsv` : une ligne de nuances entre les portées
+  (`\new Dynamics`) y sort sous son nom (ou « dynamics ») et vaut pour tout le piano. Ne pas recopier en
+  `[[dynamics]]` ce que la partition écrit déjà : à la même mesure, le descriptif l'emporte sur la partition.
+  « più p », « p très doux », « pp espressivo » sont lus (le signe en tête ; « più p » = `piu-piano`).
 
 `[[voices]]` : une par piste, `track` = le nom de la piste **avec ses deux-points** (`upper:`), `instrument`
 (en français), `sound` (une clé de `[sounds]` de `instrumentation.toml`), `role` (`melody`, `countermelody`,
@@ -164,3 +170,27 @@ candidats que de places au vote est signalé : élargir ses tags ou sa durée, o
 - `perl -i` sur un fichier UTF-8 peut réencoder tout le fichier : préférer l'outil d'édition ou un script F#.
 - Le `.mid` de la banque change quand on renomme les portées : c'est voulu, les notes restent identiques à la référence.
 - `bank` installé n'est pas `bank/cli` compilé : réinstaller après chaque changement de la CLI.
+- Collection Mutopia en sous-dossiers (Préludes de Debussy) : `acquire.fsx` sur la collection aplatit et casse
+  les `\include` ; acquérir chaque sous-dossier (`…/L117-prel-N/L117-prel-N-lys`). Même nom de fichier dans deux
+  sous-dossiers (K. 525, `cello.ily`) : l'outil s'arrête (`two source files have the same name`).
+- `\score` MIDI dans un `.ily` inclus : `prepare` dit `no \score block at the start of a line`. Retouche `review`
+  qui recopie le bloc à la place du `\include`, plus `scoreFile`.
+- MIDI de référence nommés `score.mid`, `score-1.mid` (sans « -score ») : `prepare` ne les rapproche pas (`no
+  published reference`). Comparer avec `bank cmp`, puis les déclarer dans `build.json` ; un nouveau `prepare` les efface.
+- Premier `[[tempo]]` : `bar = 0`, avec ou sans levée (`bar = 1` laisse le tout début au tempo du terme, vu sur Bach, double concerto III). Un changement de chiffrage ramène le tempo au
+  milieu de la plage du terme : une entrée `[[tempo]]` à chaque changement.
+- `tempo_marking` doit être un terme de `interpretation.toml` ; un tempo écrit seulement dans le bloc gravé
+  n'apparaît pas dans `events.tsv`, le descriptif doit le redonner. Ajouter un terme rend toute la banque « out of date ».
+- `refdiff.fsx` compare les pistes par numéro : une piste vide en plus dans la référence donne un faux écart
+  énorme ; se fier à `bank cmp`.
+- Noms de pistes `portée:voix` (`lower:3`, `:SoloViolinI`, deux-points initial compris) : la voix du descriptif
+  reprend le nom complet.
+- `events.tsv` existe dès `bank run`, même si l'interprétation échoue faute de tempo : on peut écrire passages
+  et description avant de trancher le tempo.
+- Notes rangées dans l'autre piste que la référence (mêmes attaques, autre portée) : ne pas accepter sans
+  regarder. Ce peut être un `\change Staff` sans retour dans la source (Saisons, août : la main droite restait
+  sur la portée du bas, mélodie comprise), que l'interprétation jouerait comme un accompagnement. Corriger par
+  une retouche qui ajoute la remontée, puis comparer de nouveau piste par piste.
+- Notes répétées (cordes surtout) : l'interprétation ne les humanise pas partout (Beethoven, concerto : elles
+  sonnent mécaniques, contrairement à Vivaldi). En écrivant un descriptif, repérer les passages de notes
+  répétées et les noter dans `[to_listen]` avec leurs mesures.
