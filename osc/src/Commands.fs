@@ -1,5 +1,6 @@
-/// Commandes du chat sur la musique : !list, !more, !next, !play <numéro>. Sans réseau ni Pd : `Traiter` reçoit
-/// un auteur et une commande, et rend les réponses à écrire dans le chat.
+/// Commandes du chat sur la musique : !help, !list, !more, !next, !play <numéro>. Sans réseau ni Pd : `Traiter` reçoit
+/// un auteur et une commande, et rend les réponses à écrire dans le chat, en français : elles s'adressent aux spectateurs.
+/// - !help (ou !commands) : tout le monde, la liste des commandes
 /// - !list, !more : tout le monde ; la banque peut être très grande, donc on y navigue, un message à la fois :
 ///   !list donne les compositeurs, !list <mots> cherche des morceaux, !more donne la suite de la dernière liste.
 ///   Morceaux validés seulement, avec les numéros de bank list (ceux du dock)
@@ -23,6 +24,11 @@ type Music =
       State: unit -> Music.State
       Play: int -> unit
       Next: unit -> unit }
+
+let private aide =
+    "Commandes : !list (compositeurs) · !list vivaldi (chercher un morceau) · !more (suite de la liste) · "
+    + "!play 28 (jouer un morceau par son numéro) · !next (morceau suivant). "
+    + "!play et !next sont réservés aux followers."
 
 /// Longueur maximale d'un message (500 pour Twitch), en gardant la place de l'invitation à continuer.
 let private longueurMax = 440
@@ -58,10 +64,10 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
     /// Prochain message de la liste en cours, avec l'invitation à continuer s'il en reste.
     let page () =
         match suite with
-        | [] -> [ "Nothing more, see !list." ]
+        | [] -> [ "C'est tout, voir !list." ]
         | m :: reste ->
             suite <- reste
-            [ if reste.IsEmpty then m else $"{m} … !more ({reste.Length} left)" ]
+            [ if reste.IsEmpty then m else $"{m} … !more pour la suite ({reste.Length})" ]
 
     let montrer (messages: string list) =
         suite <- messages
@@ -73,7 +79,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
             (simple args |> String.map (fun c -> if Char.IsLetterOrDigit c then c else ' '))
                 .Split([| ' ' |], StringSplitOptions.RemoveEmptyEntries)
         match valides () with
-        | [] -> [ "No piece is ready yet." ]
+        | [] -> [ "Aucun morceau n'est prêt pour l'instant." ]
         | tous when mots.Length = 0 ->
             tous
             |> List.countBy compositeur
@@ -81,14 +87,14 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
             |> List.map (fun (c, n) -> $"{c} ({n})")
             |> decouper longueurMax
             |> function
-                | premier :: reste -> montrer (("Try !list name: " + premier) :: reste)
+                | premier :: reste -> montrer (("Tapez !list et un nom : " + premier) :: reste)
                 | [] -> []
         | tous ->
             let correspond (m: Music.Movement) =
                 let ou = simple (m.Work + " " + m.Title)
                 mots |> Array.forall ou.Contains
             match tous |> List.filter correspond with
-            | [] -> [ "Nothing found, see !list." ]
+            | [] -> [ "Rien trouvé, voir !list." ]
             | l -> l |> List.map (fun m -> $"{m.Number} {m.Title}") |> decouper longueurMax |> montrer
 
     /// Écart minimal entre deux listes, toutes personnes confondues.
@@ -103,40 +109,42 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         let prioritaire = a.Moderator || a.Broadcaster
         let attente = dernierChangement + delaiChangement - maintenant ()
         let etat = music.State()
-        if not (a.Follower || prioritaire) then $"@{a.Name} follow the channel to choose the music."
-        elif not etat.Playing && not a.Broadcaster then $"@{a.Name} the music is stopped for now."
-        elif etat.Mixing then $"@{a.Name} a piece is already on its way, try again in a few seconds."
+        if not (a.Follower || prioritaire) then $"@{a.Name} il faut suivre la chaîne pour choisir la musique."
+        elif not etat.Playing && not a.Broadcaster then $"@{a.Name} la musique est arrêtée pour l'instant."
+        elif etat.Mixing then $"@{a.Name} un morceau arrive déjà, réessayez dans quelques secondes."
         elif attente > TimeSpan.Zero && not prioritaire then
-            $"@{a.Name} the music just changed, try again in {int (ceil attente.TotalSeconds)} s."
+            $"@{a.Name} la musique vient de changer, réessayez dans {int (ceil attente.TotalSeconds)} s."
         else action ()
 
     let suivant (a: Author) =
         changer a (fun () ->
-            if not (music.State()).Playing then $"@{a.Name} the music is stopped, use !play number."
+            if not (music.State()).Playing then $"@{a.Name} la musique est arrêtée, utilisez !play et un numéro."
             else
                 music.Next()
                 dernierChangement <- maintenant ()
-                $"@{a.Name} next piece coming.")
+                $"@{a.Name} morceau suivant !")
 
     let jouer (a: Author) (args: string) =
         // le premier mot seulement : certains clients ajoutent un caractère invisible en fin de message
         let mot = (args.Trim().Split ' ')[0]
         match Int32.TryParse(mot.Trim('"', '\'', '#', '«', '»')) with
-        | false, _ -> $"@{a.Name} use !play number, see !list."
+        | false, _ -> $"@{a.Name} tapez !play et un numéro, voir !list."
         | true, n ->
             match valides () |> List.tryFind (fun m -> m.Number = n) with
-            | None -> $"@{a.Name} no piece {n}, see !list."
+            | None -> $"@{a.Name} pas de morceau {n}, voir !list."
             | Some m ->
                 changer a (fun () ->
                     music.Play n
                     dernierChangement <- maintenant ()
-                    $"@{a.Name} coming up: {m.Title}.")
+                    $"@{a.Name} à suivre : {m.Title}.")
 
     /// Réponses à écrire dans le chat ; [] : rien à dire (commande inconnue, ou liste déjà donnée à l'instant).
     member _.Traiter(auteur: Author, commande: string, args: string) : string list =
         lock verrou (fun () ->
             try
                 match commande.ToLowerInvariant() with
+                | "help"
+                | "commands" -> espacer (fun () -> [ aide ])
                 | "list" -> espacer (fun () -> liste args)
                 | "more" -> espacer page
                 | "next" -> [ suivant auteur ]
@@ -144,7 +152,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 | _ -> []
             with e ->
                 eprintfn "Commande !%s : %s" commande e.Message
-                [ $"@{auteur.Name} that did not work." ])
+                [ $"@{auteur.Name} ça n'a pas marché." ])
 
 /// Branché sur le serveur de musique.
 let creer (service: Music.Service) =
