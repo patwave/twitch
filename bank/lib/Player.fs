@@ -161,6 +161,28 @@ type Commande =
     /// Un autre morceau prend la suite (nouvelle lecture sur le même Pd) : fin de celle-ci sans couper le son, que
     /// la suivante relâchera à son départ.
     | Remplacer
+    /// Rattrapage : facteur de vitesse (1 = aucun) qu'un suiveur applique pour résorber sa dérive
+    | Rattrapage of float
+    /// Vitesse de lecture, en pourcentage
+    | Vitesse of int
+
+/// Où en est le morceau que l'on suit, à un instant donné (séance, osc/src/Session.fs).
+type Place =
+    /// personne à suivre : partir du début, tout de suite
+    | Libre
+    /// pas encore connu (départ pas annoncé, maître en pause) : attendre
+    | Inconnue
+    /// position dans le fichier entier (secondes) ; négative avant le départ
+    | En of float
+    /// ne pas partir : la lecture est annulée
+    | Abandon
+
+/// Ce qui relie une lecture à la séance. Annoncer : ce morceau se prépare ; Pret : ses sons sont chargés ;
+/// Place : où il doit en être à cet instant (UTC).
+type Seance =
+    { Annoncer: string -> unit
+      Pret: string -> unit
+      Place: string -> DateTime -> Place }
 
 /// État de la lecture, publié à chaque changement (mouvement, mesure, pause, volume, fin).
 type Etat =
@@ -176,7 +198,9 @@ type Etat =
       /// Position dans le fichier entier (secondes), vraie à l'heure Instant (UTC) : elle avance ensuite à la
       /// vitesse Vitesse, sauf en pause. La séance s'en sert pour comparer deux lecteurs (Session.fs).
       Position: float
-      Instant: DateTime }
+      Instant: DateTime
+      /// Facteur de rattrapage en cours (1 = aucun) : la position avance de Vitesse / 100 × Rattrapage
+      Rattrapage: float }
 
 /// Erreur qui arrête la lecture, avec le code de sortie de bank play.
 exception ErreurLecture of message: string * code: int
@@ -203,21 +227,10 @@ let mutable private relache = 0L
 
 let private echouer code fmt = Printf.kprintf (fun s -> raise (ErreurLecture(s, code))) fmt
 
-/// Début de la mesure `mesure`, numérotée comme la mesure publiée pendant la lecture (Midi.position, d'après les
-/// signatures du fichier) et non comme la partition gravée (--bars) : c'est la numérotation que partagent le
-/// cerveau et ses suiveurs. None si le fichier n'a pas cette mesure.
-let debutMesure (f: Midi.Fichier) (mesure: int) =
-    let sigs = Midi.signatures f
-    let fin = f.Pistes |> List.collect (fun p -> p.Evenements) |> List.fold (fun m h -> max m h.Tick) 0
-    seq { 0 .. max 1 (f.Division / 8) .. fin }
-    |> Seq.tryFind (fun t -> let (m, _, _, _) = Midi.position f.Division sigs t in m >= mesure)
-    |> Option.filter (fun t -> let (m, _, _, _) = Midi.position f.Division sigs t in m = mesure)
-
 /// Joue les mouvements. `interactif` : affichage pour un terminal (mesure en cours réécrite sur place, aide des
-/// touches). `lire` rend la commande en attente, s'il y en a une. `depart` est appelé pour chaque mouvement
-/// (sa partition), sons chargés, juste avant de lancer la lecture : il peut attendre (départ commun du cerveau
-/// et de ses suiveurs) ; false abandonne la lecture, comme q.
-let runAvec (depart: string -> bool) (racine: string) (partitions: string list) (opts: Map<string, string>) (interactif: bool) (lire: unit -> Commande option) (publier: Etat -> unit) =
+/// touches). `lire` rend la commande en attente, s'il y en a une. `seance` dit quand partir et où en être : à
+/// l'heure annoncée, ou en cours de route, au début d'une mesure à venir.
+let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: Map<string, string>) (interactif: bool) (lire: unit -> Commande option) (publier: Etat -> unit) =
     let opt cle defaut = opts.TryFind cle |> Option.defaultValue defaut
     let brut = opts.ContainsKey "--score"
     let midis =
@@ -225,27 +238,19 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
             let j = Path.ChangeExtension(mid, ".played.mid")
             if not brut && not (mid.EndsWith ".played.mid") && File.Exists j then j else mid)
 
-    // --marker / --bars / --join-bar : vérifiés sur chaque fichier avant de parler à Pd, pour échouer tout de
+    // --marker / --bars : vérifiés sur chaque fichier avant de parler à Pd, pour échouer tout de
     // suite et proprement.
-    if [ "--marker"; "--bars"; "--join-bar" ] |> List.filter opts.ContainsKey |> List.length > 1 then
-        echouer 2 "one of --marker, --bars or --join-bar"
+    if [ "--marker"; "--bars" ] |> List.filter opts.ContainsKey |> List.length > 1 then
+        echouer 2 "one of --marker or --bars"
     let extraitDe (midi: string) (f: Midi.Fichier) =
-        match opts.TryFind "--marker", opts.TryFind "--bars", opts.TryFind "--join-bar" with
-        | Some spec, _, _ ->
+        match opts.TryFind "--marker", opts.TryFind "--bars" with
+        | Some spec, _ ->
             let start, finish, first, last = Excerpt.span midi f spec
             Some(start, finish, (if first = last then "mark " + first else sprintf "marks %s to %s" first last))
-        | None, Some spec, _ ->
+        | None, Some spec ->
             let start, finish, a, b = Excerpt.barsSpan midi f spec
             Some(start, finish, (if a = b then sprintf "bar %d" a else sprintf "bars %d-%d" a b))
-        | None, None, Some n ->
-            // un suiveur qui rejoint en cours de route : du début de cette mesure à la fin
-            match Int32.TryParse n with
-            | true, mesure ->
-                match debutMesure f mesure with
-                | Some t -> Some(t, Int32.MaxValue, sprintf "joining at bar %d" mesure)
-                | None -> failwithf "--join-bar %d: no such bar" mesure
-            | _ -> failwithf "--join-bar %s: expected a bar number" n
-        | None, None, None -> None
+        | None, None -> None
     for m in midis do
         try extraitDe m (Midi.lire m) |> ignore
         with e ->
@@ -257,9 +262,20 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
 
     // Retour de Pd : /lecteur/pret et /lecteur/fin, sans argument ; on ne décode que l'adresse.
     // libéré à la fin de la lecture : le serveur en enchaîne plusieurs
-    use retour =
-        try new UdpClient(IPEndPoint(IPAddress.Loopback, int (opt "--reply" "9011")))
-        with :? SocketException -> echouer 1 "port %s already in use: another bank play is still running (stop it with q or Ctrl-C)" (opt "--reply" "9011")
+    // port encore pris : on insiste une seconde. Un processus lancé au même moment (gravure) peut garder une copie du
+    // socket de la lecture précédente un court instant ; un suiveur ratait alors le début du morceau (2026-12-21).
+    let ouvrirRetour () =
+        let port = int (opt "--reply" "9011")
+        let rec essai n =
+            let socket =
+                try Some(new UdpClient(IPEndPoint(IPAddress.Loopback, port)))
+                with :? SocketException when n < 20 -> None
+                   | :? SocketException -> echouer 1 "port %d already in use: another bank play is still running (stop it with q or Ctrl-C)" port
+            match socket with
+            | Some s -> s
+            | None -> Threading.Thread.Sleep 50; essai (n + 1)
+        essai 0
+    use retour = ouvrirRetour ()
     let finRecue = new Threading.AutoResetEvent(false)
     let pretRecu = new Threading.AutoResetEvent(false)
     // /lecteur/demarre : stream.pd vient de s'ouvrir (Pd relancé), il ne sait plus rien du morceau en cours
@@ -354,8 +370,9 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
     let mutable enchainePubliee = false
     let mutable positionPubliee = 0.0
     let mutable instantPublie = DateTime.UtcNow
+    let mutable rattrapagePublie = 1.0
     let publierEtat () =
-        publier { Mouvement = courant; Rang = rang; Total = total; Mesure = mesurePubliee; Pause = pausePubliee; Volume = volume; Vitesse = vitessePubliee; Enchaine = enchainePubliee; Position = positionPubliee; Instant = instantPublie }
+        publier { Mouvement = courant; Rang = rang; Total = total; Mesure = mesurePubliee; Pause = pausePubliee; Volume = volume; Vitesse = vitessePubliee; Enchaine = enchainePubliee; Position = positionPubliee; Instant = instantPublie; Rattrapage = rattrapagePublie }
     let jouer (midi: string, partition: string) =
         // la vitesse se compose avec le tempo_scale du fichier entendu, pas avec celui du descriptif, qui a pu
         // changer depuis (s répété sans bank run donnait 1,3 × 1,3 × 1,3) ; None : inconnu, on n'enregistre pas
@@ -403,6 +420,7 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
                 extrait, start, finish
         // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
         let fichier = rendreTrilles voix fichier |> rendreResonance voix |> rendreVelocites voix
+        seance.Annoncer partition
         // l'autre platine (stream.pd) : le morceau précédent joue encore pendant qu'on prépare celui-ci
         let chargement = Diagnostics.Stopwatch.StartNew()
         pd.Send("/lecteur/deck", [])
@@ -421,29 +439,6 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
         pd.Send("/lecteur/ping", [])
         if pretRecu.WaitOne 60000 then printfn "   sounds loaded in %.1f s" chargement.Elapsed.TotalSeconds
         else eprintfn "   Pd did not answer within 60 s after loading the sounds; starting anyway"
-        if not (depart partition) then
-            if fichier <> midi then (try File.Delete fichier with _ -> ())
-            relache <- relache + 1L
-            pd.Send("/lecteur/release", [])
-            false
-        else
-        // le précédent relâche ses notes et finit de résonner dans sa salle, sous le début de celui-ci
-        pd.Send("/lecteur/release", [])
-        finRecue.Reset() |> ignore
-        pd.Send("/lecteur/lecture", [ I 1 ])
-        let debut = DateTime.Now
-        relache <- relache + 1L
-        // partition gravée pour la vue : en cache, sinon gravée à côté pendant que la musique joue
-        if vue then montrer (fun () -> View.afficherSansAttendre scoreFsx outilsGravure partition)
-        positionPubliee <- Midi.secondes f.Division (Midi.carteTempo f) departTick
-        instantPublie <- debut.ToUniversalTime()
-        rang <- rang + 1
-        courant <- Path.GetFileName midi
-        mesurePubliee <- -1
-        pausePubliee <- false
-        enchainePubliee <- false
-        vitessePubliee <- int (opt "--speed" "100")
-        publierEtat ()
         // mesure en cours : débuts de mesure (secondes depuis le début du fichier entier, numéro), et
         // temps de lecture compté à part (arrêté en pause, multiplié par la vitesse)
         let fichierJoue = Midi.lire midi
@@ -456,6 +451,94 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
             |> List.distinctBy snd
             |> Array.ofList
         let mesures = debutsMesures |> Array.map (fun (t, m) -> Midi.secondes fichierJoue.Division carteJouee t, m)
+
+        // facteur de rattrapage (séance) ; allure : vitesse réelle de la lecture, rattrapage compris
+        let departSecondes = let f = Midi.lire midi in Midi.secondes f.Division (Midi.carteTempo f) departTick
+        let mutable vitesse = int (opt "--speed" "100")
+        let mutable rattrapage = 1.0
+        let allure () = float vitesse / 100.0 * rattrapage
+        let envoyerVitesse () =
+            // entière quand elle l'est : ce que Pd a toujours reçu ; sinon fraction de pourcent (else/midi la suit)
+            pd.Send("/lecteur/vitesse", [ (if rattrapage = 1.0 then I vitesse else F (float32 (allure () * 100.0))) ])
+        /// Rejoint le morceau en cours de route : le découpe à une mesure à venir, le charge, et le lance quand
+        /// `place` y arrive. Rend la position du départ (secondes, fichier entier) et la mesure ; None : annulé, ou
+        /// plus de mesure à rejoindre. Trop tard : une mesure plus loin, avec deux fois plus d'avance.
+        let rejoindre (place: unit -> Place) =
+            let rec essai n (avance: float) =
+                match place () with
+                | Inconnue -> Threading.Thread.Sleep 5; essai n avance
+                | Libre | Abandon -> None
+                | En _ when n > 5 -> None
+                | En p ->
+                    match debutsMesures |> Array.tryFind (fun (tick, _) -> Midi.secondes fichierJoue.Division carteJouee tick >= p + avance) with
+                    | Some(tick, mesure) when tick < finTick ->
+                        let cible = Midi.secondes fichierJoue.Division carteJouee tick
+                        let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-rejoin-%s.mid" (Guid.NewGuid().ToString "N"))
+                        Midi.ecrire extrait (Excerpt.cut fichierJoue tick finTick)
+                        let rendu = rendreTrilles voix extrait |> rendreResonance voix |> rendreVelocites voix
+                        // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts
+                        pd.Send("/lecteur/charger", [ S rendu ])
+                        for v in voix do
+                            for c in canauxDe v do
+                                pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])
+                                pd.Send("/lecteur/coupe", [ I c; I (if coupes.Contains c then 1 else 0) ])
+                        envoyerVitesse ()
+                        pretRecu.Reset() |> ignore
+                        pd.Send("/lecteur/ping", [])
+                        let pret = pretRecu.WaitOne 10000
+                        let rec attendre () =
+                            match place () with
+                            | En q when q >= cible -> true
+                            | Libre | Abandon -> false
+                            | _ -> Threading.Thread.Sleep 1; attendre ()
+                        let aTemps = match place () with En q -> pret && q < cible - 0.02 | Inconnue -> pret | _ -> false
+                        let parti = aTemps && attendre ()
+                        if parti then
+                            pd.Send("/lecteur/release", [])
+                            finRecue.Reset() |> ignore
+                            pd.Send("/lecteur/lecture", [ I 1 ])
+                        (try File.Delete extrait with _ -> ())
+                        if rendu <> extrait then (try File.Delete rendu with _ -> ())
+                        if parti then Some(cible, mesure) else essai (n + 1) (avance * 2.0)
+                    | _ -> None
+            essai 1 0.5
+        seance.Pret partition
+        let place () = seance.Place partition DateTime.UtcNow
+        /// Attend le départ ; rend la position d'où l'on part (secondes, fichier entier), None si annulé.
+        let rec partir () =
+            match place () with
+            | Abandon -> None
+            | Inconnue -> Threading.Thread.Sleep 2; partir ()
+            | En p when p < departSecondes -> Threading.Thread.Sleep 1; partir ()
+            | En p when p > departSecondes + 0.05 ->
+                rejoindre place |> Option.map (fun (s, m) -> printfn "   joined at bar %d" m; s)
+            | En _ | Libre ->
+                // le précédent relâche ses notes et finit de résonner dans sa salle, sous le début de celui-ci
+                pd.Send("/lecteur/release", [])
+                finRecue.Reset() |> ignore
+                pd.Send("/lecteur/lecture", [ I 1 ])
+                Some departSecondes
+        match partir () with
+        | None ->
+            if fichier <> midi then (try File.Delete fichier with _ -> ())
+            relache <- relache + 1L
+            pd.Send("/lecteur/release", [])
+            false
+        | Some origine ->
+        let debut = DateTime.Now
+        relache <- relache + 1L
+        // partition gravée pour la vue : en cache, sinon gravée à côté pendant que la musique joue
+        if vue then montrer (fun () -> View.afficherSansAttendre scoreFsx outilsGravure partition)
+        positionPubliee <- origine
+        rattrapagePublie <- 1.0
+        instantPublie <- debut.ToUniversalTime()
+        rang <- rang + 1
+        courant <- Path.GetFileName midi
+        mesurePubliee <- -1
+        pausePubliee <- false
+        enchainePubliee <- false
+        vitessePubliee <- int (opt "--speed" "100")
+        publierEtat ()
         // signature de chaque mesure, pour afficher la mesure en cours et le prochain changement
         let signatures =
             let f = Midi.lire midi
@@ -477,13 +560,11 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
         let tempoEn m = tempos |> List.filter (fun (m0, _) -> m0 <= m) |> List.tryLast |> Option.map snd
         let tempoSuivant m = tempos |> List.tryFind (fun (m0, _) -> m0 > m)
         let mutable largeur = 0
-        let departSecondes = let f = Midi.lire midi in Midi.secondes f.Division (Midi.carteTempo f) departTick
-        let mutable joue = 0.0
+        let mutable joue = origine - departSecondes
         // l'horloge part avec Pd (debut), pas après les calculs ci-dessus
         let mutable dernierInstant = debut
         let mutable mesureAffichee = -1
         let mutable enPause = false
-        let mutable vitesse = int (opt "--speed" "100")
         // vitesse déjà reportée dans tempo_scale (le fichier joué n'en tient compte qu'après bank run)
         let mutable vitesseEnregistree = 100
         let mutable resultat = None
@@ -512,7 +593,7 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
         let mutable passe = false   // passé ou remplacé : il joue encore jusqu'au départ du suivant
         while resultat.IsNone do
             let maintenant = DateTime.Now
-            if not enPause then joue <- joue + (maintenant - dernierInstant).TotalSeconds * float vitesse / 100.0
+            if not enPause then joue <- joue + (maintenant - dernierInstant).TotalSeconds * allure ()
             dernierInstant <- maintenant
             positionPubliee <- departSecondes + joue
             instantPublie <- maintenant.ToUniversalTime()
@@ -528,51 +609,18 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
                     envoyerSon v
                     envoyerVolume v
                 envoyerSalle salle
-                pd.Send("/lecteur/vitesse", [ I vitesse ])
+                envoyerVitesse ()
                 pretRecu.Reset() |> ignore
                 pd.Send("/lecteur/ping", [])
                 pretRecu.WaitOne 60000 |> ignore
-                let mutable essais = 0
-                let mutable repris = false
-                while not repris && essais < 3 do
-                    essais <- essais + 1
-                    let m0 = DateTime.Now
-                    joue <- joue + (m0 - dernierInstant).TotalSeconds * float vitesse / 100.0
-                    dernierInstant <- m0
-                    let ici = departSecondes + joue
-                    let mesureIci = mesures |> Array.tryFindBack (fun (d, _) -> d <= ici + 0.001) |> Option.map snd |> Option.defaultValue 1
-                    let cibleMesure = mesureIci + 2
-                    match debutMesure fichierJoue cibleMesure with
-                    | Some tick when tick < finTick ->
-                        let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-rejoin-%s.mid" (Guid.NewGuid().ToString "N"))
-                        Midi.ecrire extrait (Excerpt.cut fichierJoue tick finTick)
-                        let rendu = rendreTrilles voix extrait |> rendreResonance voix |> rendreVelocites voix
-                        // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts
-                        pd.Send("/lecteur/charger", [ S rendu ])
-                        for v in voix do
-                            for c in canauxDe v do
-                                pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])
-                                pd.Send("/lecteur/coupe", [ I c; I (if coupes.Contains c then 1 else 0) ])
-                        pretRecu.Reset() |> ignore
-                        pd.Send("/lecteur/ping", [])
-                        let pret = pretRecu.WaitOne 10000
-                        let cible = Midi.secondes fichierJoue.Division carteJouee tick
-                        let m1 = DateTime.Now
-                        joue <- joue + (m1 - dernierInstant).TotalSeconds * float vitesse / 100.0
-                        dernierInstant <- m1
-                        if pret && departSecondes + joue < cible - 0.02 then
-                            while departSecondes + joue < cible do
-                                Threading.Thread.Sleep 1
-                                let m = DateTime.Now
-                                joue <- joue + (m - dernierInstant).TotalSeconds * float vitesse / 100.0
-                                dernierInstant <- m
-                            finRecue.Reset() |> ignore
-                            pd.Send("/lecteur/lecture", [ I 1 ])
-                            printfn "   Pd back at bar %d" cibleMesure
-                            repris <- true
-                        (try File.Delete extrait with _ -> ())
-                        if rendu <> extrait then (try File.Delete rendu with _ -> ())
-                    | _ -> essais <- 3   // plus de mesure à rejoindre : le morceau finit sans Pd
+                let ici () =
+                    let m = DateTime.Now
+                    joue <- joue + (m - dernierInstant).TotalSeconds * allure ()
+                    dernierInstant <- m
+                    En(departSecondes + joue)
+                match rejoindre ici with
+                | Some(_, m) -> printfn "   Pd back at bar %d" m
+                | None -> ()   // plus de mesure à rejoindre : le morceau finit sans Pd
             suivreVue (departSecondes + joue) enPause
             match mesures |> Array.filter (fun (d, _) -> d <= departSecondes + joue + 0.001) |> Array.tryLast with
             | Some(_, m) when m <> mesureAffichee && interactif ->
@@ -607,6 +655,21 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
                     volume <- max 0 (min 100 v)
                     pd.Send("/sortie/volume", [ I volume ])
                     printfn "   main volume %d" volume
+                    publierEtat ()
+                | Some(Rattrapage _ | Vitesse _ as c) ->
+                    // avancer l'horloge jusqu'à maintenant avant de changer d'allure
+                    let m = DateTime.Now
+                    if not enPause then joue <- joue + (m - dernierInstant).TotalSeconds * allure ()
+                    dernierInstant <- m
+                    positionPubliee <- departSecondes + joue
+                    instantPublie <- m.ToUniversalTime()
+                    (match c with
+                     | Rattrapage r -> rattrapage <- r
+                     | Vitesse v -> vitesse <- max 10 v
+                     | _ -> ())
+                    envoyerVitesse ()
+                    rattrapagePublie <- rattrapage
+                    vitessePubliee <- vitesse
                     publierEtat ()
                 | Some(Touche touche) ->
                 match touche.Key with
@@ -710,7 +773,7 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
                 | ' ' ->
                     // avancer l'horloge jusqu'à maintenant avant de changer d'allure (la boucle a pu attendre 100 ms)
                     let m = DateTime.Now
-                    if not enPause then joue <- joue + (m - dernierInstant).TotalSeconds * float vitesse / 100.0
+                    if not enPause then joue <- joue + (m - dernierInstant).TotalSeconds * allure ()
                     dernierInstant <- m
                     positionPubliee <- departSecondes + joue
                     instantPublie <- m.ToUniversalTime()
@@ -729,12 +792,12 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
                     // + / - : pas fin (chercher le tempo), * / / : pas de 10
                     // avancer l'horloge jusqu'à maintenant avant de changer d'allure (la boucle a pu attendre 100 ms)
                     let m = DateTime.Now
-                    if not enPause then joue <- joue + (m - dernierInstant).TotalSeconds * float vitesse / 100.0
+                    if not enPause then joue <- joue + (m - dernierInstant).TotalSeconds * allure ()
                     dernierInstant <- m
                     positionPubliee <- departSecondes + joue
                     instantPublie <- m.ToUniversalTime()
                     vitesse <- max 10 (vitesse + (match t with '+' -> 2 | '-' -> -2 | '*' -> 10 | _ -> -10))
-                    pd.Send("/lecteur/vitesse", [ I vitesse ])
+                    envoyerVitesse ()
                     modifie <- true
                     printfn "   speed %d %%" vitesse
                     vitessePubliee <- vitesse
@@ -744,7 +807,7 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
         enchainePubliee <- true
         publierEtat ()
         if passe && vue && not enPause then
-            let numero, depuis, position, allure = relache, dernierInstant, departSecondes + joue, float vitesse / 100.0
+            let numero, depuis, position, allure = relache, dernierInstant, departSecondes + joue, allure ()
             Threading.Thread((fun () ->
                 while relache = numero do
                     suivreVue (position + (DateTime.Now - depuis).TotalSeconds * allure) false
@@ -774,7 +837,7 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
 
 /// Joue les mouvements sans attente au départ (bank play, serveur de musique seul).
 let run racine partitions opts interactif lire publier =
-    runAvec (fun _ -> true) racine partitions opts interactif lire publier
+    runAvec { Annoncer = ignore; Pret = ignore; Place = fun _ _ -> Libre } racine partitions opts interactif lire publier
     // n sur le dernier morceau : personne ne prend la suite
     let texte k d = opts |> Map.tryFind k |> Option.defaultValue d
     Sender(texte "--host" "127.0.0.1", int (texte "--port" "9000")).Send("/lecteur/lecture", [ I 0 ])

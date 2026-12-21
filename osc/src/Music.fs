@@ -125,9 +125,6 @@ type Service(config: Config, racine: string) =
             // départ d'un morceau : l'ancien vient d'être relâché
             if p.Enchaine then commencerFondu ()
             elif p.Mouvement <> "" && p.Mesure = -1 then finirFondu resonance
-            hub.Mesure p.Mesure
-            hub.Pause p.Pause
-            hub.Volume p.Volume
             rang <- p.Rang
             changer (fun e ->
                 { e with
@@ -141,6 +138,10 @@ type Service(config: Config, racine: string) =
                     Volume = p.Volume
                     Error = if p.Mouvement <> "" then "" else e.Error })
         let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> None
+        let seance: Player.Seance =
+            { Annoncer = hub.Annoncer
+              Pret = fun _ -> hub.Pret(fun () -> arretDemande)
+              Place = fun _ _ -> hub.Place(fun () -> arretDemande) }
         /// Un silence (après une erreur), interrompu par Stop ou par une nouvelle lecture.
         let silence () =
             let fin = DateTime.UtcNow.AddSeconds(float config.Music.SilenceSeconds)
@@ -155,7 +156,7 @@ type Service(config: Config, racine: string) =
                     let opts = options ()   // volume courant
                     let erreur =
                         try
-                            Player.runAvec (fun partition -> hub.Depart(partition, (fun () -> arretDemande))) racine restants opts false lire publier
+                            Player.runAvec seance racine restants opts false lire publier
                             ""
                         with
                         | Player.ErreurLecture(message, _) -> message

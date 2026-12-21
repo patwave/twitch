@@ -1,24 +1,22 @@
 /// Séance entre le cerveau (le serveur de musique sur Oracle) et ses suiveurs (le serveur de musique du Mac).
 /// Chaque site joue avec son propre moteur (Banque.Player), sur sa banque, ses sons et son Pd : le cerveau
-/// n'envoie pas d'OSC, il envoie l'intention (quel mouvement, à partir de quelle mesure, quand partir, pause,
-/// volume). Le suiveur appelle le cerveau (WebSocket sur /api/music/session) : le Mac est derrière le partage
-/// de connexion du téléphone, c'est lui qui ouvre la liaison, et il la rouvre après une coupure.
+/// n'envoie pas d'OSC, il diffuse l'état de lecture (EtatLecture : quel morceau, où il en est à quelle heure, pause,
+/// volume), et le suiveur s'y règle. Un seul cas à traiter, « je ne suis pas dans l'état », qu'il arrive en
+/// cours de route, qu'il ait pris du retard ou que la liaison ait été coupée. Le suiveur appelle le cerveau
+/// (WebSocket sur /api/music/session) : le Mac est derrière le partage de connexion du téléphone, c'est lui qui
+/// ouvre la liaison, et il la rouvre après une coupure.
 ///
 /// Messages (JSON, champ "type") :
-/// - cerveau → suiveur : prepare {id, movement, bar} (charger ce mouvement, chemin relatif à la banque, à
-///   partir de la mesure bar ; 0 = du début), start {id}, adopt {id} (le suiveur joue déjà le bon mouvement,
-///   au bon endroit : il continue), stop, pause {on}, volume {value} ;
-/// - suiveur → cerveau : hello {movement, bar} (à chaque connexion : ce qu'il joue), ready {id, bar} ;
+/// - cerveau → suiveur : state {state}, à chaque changement et toutes les secondes (un état perdu est rattrapé) ;
+/// - suiveur → cerveau : ready {play, ok} (sons chargés, ou lecture impossible), pour que le cerveau ne parte pas
+///   sans lui s'il peut l'attendre un peu ;
 /// - heure commune, dans les deux sens : clock {t0, offset, rtt, drift} du suiveur toutes les 2 s (son heure, sa
-///   dernière estimation de l'écart et sa dérive, pour le dock), le cerveau répond clock {t0, t1} avec la sienne ;
-/// - cerveau → suiveur : state {state} (EtatLecture), à chaque changement et toutes les secondes. Étape 2 de la
-///   synchro maître / esclave (PLAN.md) : le suiveur ne s'y règle pas encore, il mesure sa dérive.
+///   dernière estimation de l'écart et sa dérive, pour le dock), le cerveau répond clock {t0, t1} avec la sienne.
 ///
-/// Départ commun d'un mouvement : le cerveau, ses sons chargés, envoie prepare à tous et attend leur ready
-/// (MUSIC_SYNC_WAIT au plus), puis start à tous et part lui-même. Un suiveur en retard ou reconnecté rejoint
-/// en cours de route : prepare à quelques mesures devant la mesure courante (MUSIC_JOIN_BARS), start quand le
-/// cerveau atteint cette mesure ; s'il est prêt trop tard, l'avance double et on recommence. Les mesures sont
-/// numérotées comme les publie le lecteur (Player.debutMesure), les mêmes des deux côtés.
+/// Départ d'un morceau : le cerveau l'annonce (coming) dès qu'il le prépare, les suiveurs le chargent en même
+/// temps que lui, puis il fixe l'heure de départ (startsAt) et chacun part à cette heure. Il attend les suiveurs
+/// MUSIC_SYNC_WAIT au plus ; un retardataire rejoint à une mesure à venir, à l'heure où le cerveau y sera.
+/// Ensuite le suiveur résorbe sa dérive en jouant jusqu'à 2 % plus vite ou plus lentement, sans coupure.
 module TwitchOsc.Session
 
 open System
@@ -90,11 +88,15 @@ type EtatLecture =
     { version: int64            // croît à chaque changement (mouvement, pause, vitesse, volume, suite)
       term: int64               // mandat du maître (étape 5) ; 1 tant que les rôles sont fixes
       master: string
+      play: int64               // numéro de cette lecture : le même morceau rejoué en a un autre ; 0 : rien ne joue
       movement: string          // chemin de la partition, relatif à la banque ; "" : rien ne joue
       rank: int
       total: int
       background: bool
       next: string list         // ce qui suit dans la sélection ou la boucle
+      coming: string            // morceau en préparation, qui remplacera movement à son départ ; "" : aucun
+      comingPlay: int64
+      startsAt: float           // heure de son départ (ms, heure du maître) ; 0 : pas encore fixée
       anchorAt: float
       anchorPos: float          // position dans le fichier entier (s) à anchorAt
       speed: int
@@ -117,11 +119,8 @@ type private Suiveur =
     { Ws: WebSocket
       Envoi: SemaphoreSlim
       Nom: string
-      /// dernier ready reçu : (id, mesure)
-      mutable Pret: int64 * int
-      /// rejoindre : mesure de départ attendue (-1 : rien en attente), et l'avance utilisée
-      mutable Rejoint: int
-      mutable Avance: int
+      /// dernière lecture annoncée prête, ou impossible, par ce suiveur
+      mutable Pret: int64
       /// écart de son horloge avec celle du cerveau (ms, à ajouter à son heure), aller-retour, dispersion ;
       /// estimés par le suiveur (nan : pas encore)
       mutable Ecart: float
@@ -130,18 +129,11 @@ type private Suiveur =
       /// position du suiveur moins celle du cerveau, à la même heure (ms) ; nan : pas le même mouvement
       mutable Derive: float }
 
-/// Les suiveurs du cerveau. Appelé par le fil du lecteur (Depart, Mesure, Fin) et par les liaisons.
+/// Les suiveurs du cerveau. Appelé par le fil du lecteur (Annoncer, Pret, Place, Etat, Fin) et par les liaisons.
 type Hub(config: Config, racine: string) =
     let verrou = obj ()
     let suiveurs = ResizeArray<Suiveur>()
-    let mutable compteur = 0L
-    /// mouvement en cours : id, chemin relatif à la banque ; parti : la lecture du cerveau a démarré
-    let mutable courant: (int64 * string) option = None
-    let mutable parti = false
-    let mutable mesure = -1
-    let mutable pause = false
-    let mutable volume = 85
-
+    let mutable dernierPlay = 0L
     let envoyer (s: Suiveur) (o: obj) = envoyerSur s.Ws s.Envoi (json o)
     let tous () = lock verrou (fun () -> List.ofSeq suiveurs)
     let diffuser (o: obj) = for s in tous () do envoyer s o
@@ -158,36 +150,23 @@ type Hub(config: Config, racine: string) =
                 try diffuserEtat () with e -> eprintfn "session: state: %s" e.Message), IsBackground = true, Name = "state")
     do rappel.Start()
 
-    /// Fait rejoindre ce suiveur au mouvement en cours, `avance` mesures devant la mesure courante.
-    let rejoindre (s: Suiveur) (avance: int) =
-        match courant with
-        | Some(id, mvt) ->
-            let a = max 1 (min 64 avance)
-            let depuis = max 1 mesure + a
-            lock verrou (fun () ->
-                s.Rejoint <- depuis
-                s.Avance <- a)
-            printfn "session: %s joins %s at bar %d" s.Nom mvt depuis
-            envoyer s {| ``type`` = "prepare"; id = id; movement = mvt; bar = depuis |}
-        | None -> ()
-
-    /// Un ready arrive : départ commun (avant que le cerveau parte), ou rejoindre (après).
-    let pretRecu (s: Suiveur) (id: int64) (bar: int) =
-        lock verrou (fun () -> s.Pret <- (id, bar))
-        match courant with
-        | Some(idc, _) when idc = id && parti ->
-            if bar <= 0 then rejoindre s config.Music.JoinBars   // prêt du début, mais le cerveau est parti sans lui
-            elif bar = s.Rejoint && mesure < bar then ()         // attendu : start quand le cerveau y arrive (Mesure)
-            else rejoindre s (s.Avance * 2)                      // trop tard : plus d'avance
-        | _ -> ()   // avant le départ : Depart le voit dans s.Pret
+    let vide =
+        { version = 0L; term = 1L; master = "brain"; play = 0L; movement = ""; rank = 0; total = 0; background = false; next = []
+          coming = ""; comingPlay = 0L; startsAt = 0.0; anchorAt = 0.0; anchorPos = 0.0; speed = 100; paused = false; volume = 85 }
+    /// Change l'état et le diffuse tout de suite.
+    let changer (f: EtatLecture -> EtatLecture) =
+        let a = etat |> Option.defaultValue vide
+        etat <- Some { f a with version = a.version + 1L }
+        diffuserEtat ()
 
     /// Liaison d'un suiveur, jusqu'à sa fermeture.
     member _.Accueillir(ws: WebSocket, nom: string, ct: CancellationToken) : Task =
         task {
-            let s = { Ws = ws; Envoi = new SemaphoreSlim(1); Nom = nom; Pret = (-1L, -1); Rejoint = -1; Avance = config.Music.JoinBars
+            let s = { Ws = ws; Envoi = new SemaphoreSlim(1); Nom = nom; Pret = 0L
                       Ecart = nan; AllerRetour = nan; Dispersion = nan; Derive = nan }
             lock verrou (fun () -> suiveurs.Add s)
             printfn "session: follower %s connected" nom
+            etat |> Option.iter (fun e -> envoyer s {| ``type`` = "state"; state = e |})
             try
                 try
                     let mutable fini = false
@@ -198,20 +177,9 @@ type Hub(config: Config, racine: string) =
                             use doc = JsonDocument.Parse texte
                             let m = doc.RootElement
                             match chaine m "type" with
-                            | "hello" ->
-                                envoyer s {| ``type`` = "volume"; value = volume |}
-                                if pause then envoyer s {| ``type`` = "pause"; on = true |}
-                                match courant with
-                                | Some(id, mvt) when parti ->
-                                    let sien, saMesure = chaine m "movement", int (entier m "bar")
-                                    // il joue déjà ce mouvement, à une mesure près : il continue sans couper
-                                    if sien = mvt && abs (saMesure - mesure) <= 1 then
-                                        printfn "session: %s still playing %s at bar %d, kept" nom mvt saMesure
-                                        envoyer s {| ``type`` = "adopt"; id = id |}
-                                    else rejoindre s config.Music.JoinBars
-                                | Some(id, mvt) -> envoyer s {| ``type`` = "prepare"; id = id; movement = mvt; bar = 0 |}
-                                | None -> if chaine m "movement" <> "" then envoyer s {| ``type`` = "stop" |}
-                            | "ready" -> pretRecu s (entier m "id") (int (entier m "bar"))
+                            | "ready" ->
+                                s.Pret <- entier m "play"
+                                if not (booleen m "ok") then printfn "session: %s cannot play" nom
                             | "clock" ->
                                 // répondre d'abord, au plus près de la réception : le temps passé ici compte dans l'écart
                                 envoyer s {| ``type`` = "clock"; t0 = nombre m "t0"; t1 = maintenant () |}
@@ -233,82 +201,61 @@ type Hub(config: Config, racine: string) =
         let ms (x: float) = if Double.IsNaN x then Nullable() else Nullable(Math.Round(x, 2))
         tous () |> List.map (fun s -> {| name = s.Nom; offsetMs = ms s.Ecart; rttMs = ms s.AllerRetour; spreadMs = ms s.Dispersion; driftMs = ms s.Derive |})
 
-    /// Départ commun : appelé par le lecteur du cerveau, ses sons chargés. Attend le ready des suiveurs
-    /// (MUSIC_SYNC_WAIT au plus, ou jusqu'à `annule`), puis leur envoie start. Rend false si annulé.
-    member _.Depart(partition: string, annule: unit -> bool) =
-        let id = Interlocked.Increment &compteur
-        let mvt = relatif partition
-        lock verrou (fun () ->
-            courant <- Some(id, mvt)
-            parti <- false
-            mesure <- -1
-            for s in suiveurs do s.Rejoint <- -1; s.Avance <- config.Music.JoinBars)
-        let presents = tous ()
-        for s in presents do envoyer s {| ``type`` = "prepare"; id = id; movement = mvt; bar = 0 |}
-        let limite = DateTime.UtcNow.AddSeconds(float config.Music.SyncWait)
-        let prets () = presents |> List.filter (fun s -> fst s.Pret = id && s.Ws.State = WebSocketState.Open)
-        let attendus () = presents |> List.filter (fun s -> s.Ws.State = WebSocketState.Open)
-        while not (annule ()) && DateTime.UtcNow < limite && (prets ()).Length < (attendus ()).Length do
-            Thread.Sleep 20
-        if annule () then false
-        else
-            let ok = prets ()
-            for s in ok do envoyer s {| ``type`` = "start"; id = id |}
-            if not presents.IsEmpty then
-                printfn "session: %s starts with %d/%d follower(s)" mvt ok.Length presents.Length
-            lock verrou (fun () -> parti <- true)
-            // les retardataires rejoindront en cours de route, à leur ready
-            true
+    /// Le lecteur du cerveau prépare ce morceau : les suiveurs le chargent en même temps que lui.
+    member _.Annoncer(partition: string) =
+        // un numéro qui ne revient pas, même après un redémarrage du cerveau
+        dernierPlay <- max (dernierPlay + 1L) (int64 (maintenant ()))
+        changer (fun e -> { e with coming = relatif partition; comingPlay = dernierPlay; startsAt = 0.0 })
 
-    /// Mesure publiée par le lecteur du cerveau : les suiveurs qui attendent cette mesure partent.
-    member _.Mesure(m: int) =
-        lock verrou (fun () -> mesure <- m)
-        match courant with
-        | Some(id, _) when parti && m > 0 ->
-            for s in tous () do
-                if s.Rejoint > 0 && s.Rejoint = m && fst s.Pret = id && snd s.Pret = m then
-                    lock verrou (fun () -> s.Rejoint <- -1)
-                    envoyer s {| ``type`` = "start"; id = id |}
-        | _ -> ()
+    /// Ses sons sont chargés : attend les suiveurs (MUSIC_SYNC_WAIT au plus, ou jusqu'à `annule` ; le morceau
+    /// précédent joue encore), puis fixe l'heure du départ, assez loin pour que l'annonce leur arrive.
+    member _.Pret(annule: unit -> bool) =
+        let presents = tous ()
+        let limite = DateTime.UtcNow.AddSeconds(float config.Music.SyncWait)
+        let attendus () = presents |> List.filter (fun s -> s.Ws.State = WebSocketState.Open && s.Pret <> dernierPlay)
+        while not (annule ()) && DateTime.UtcNow < limite && not (attendus ()).IsEmpty do
+            Thread.Sleep 10
+        if not (annule ()) then
+            let trajet = presents |> List.map (fun s -> if Double.IsNaN s.AllerRetour then 0.0 else s.AllerRetour) |> List.fold max 0.0
+            let avance = if presents.IsEmpty then 0.0 else 200.0 + min 500.0 trajet
+            changer (fun e -> { e with startsAt = maintenant () + avance })
+            if not presents.IsEmpty then
+                printfn "session: starts with %d/%d follower(s) ready" (presents.Length - (attendus ()).Length) presents.Length
+
+    /// Où doit en être le lecteur du cerveau : il attend l'heure qu'il a fixée, puis part.
+    member _.Place(annule: unit -> bool) =
+        if annule () then Player.Abandon
+        else
+            match etat with
+            | Some e when maintenant () >= e.startsAt -> Player.Libre
+            | _ -> Player.Inconnue
 
     /// État publié par le lecteur du cerveau : `suite`, les partitions de la passe en cours (le rang y désigne la
     /// courante). Diffusé tout de suite si quelque chose a changé ; sinon seule l'ancre avance, pour le rappel.
     member _.Etat(p: Player.Etat, suite: string list, fond: bool) =
-        let mvt = if p.Mouvement = "" then "" else (match courant with Some(_, m) -> m | None -> "")
-        let ancien = etat
-        let n =
-            { version = 0L; term = 1L; master = "brain"
-              movement = mvt; rank = p.Rang; total = p.Total; background = fond
-              next = (if mvt = "" then [] else suite |> List.skip (min suite.Length p.Rang) |> List.map relatif)
-              anchorAt = float p.Instant.Ticks / 10000.0; anchorPos = p.Position
-              speed = p.Vitesse; paused = p.Pause; volume = p.Volume }
-        let memes (a: EtatLecture) (b: EtatLecture) = { a with version = 0L; anchorAt = 0.0; anchorPos = 0.0 } = { b with version = 0L; anchorAt = 0.0; anchorPos = 0.0 }
-        match ancien with
-        | Some a when memes a n -> etat <- Some { n with version = a.version }
-        | _ ->
-            etat <- Some { n with version = (match ancien with Some a -> a.version + 1L | None -> 1L) }
-            diffuserEtat ()
+        // mouvement vide : la passe est finie, la suivante se prépare ; seul Fin fait taire les suiveurs
+        if p.Mouvement <> "" then
+            let a = etat |> Option.defaultValue vide
+            // premier état depuis le départ fixé : le morceau annoncé est celui qui joue
+            let play, mvt, parti = if a.comingPlay <> 0L && a.startsAt > 0.0 then a.comingPlay, a.coming, true else a.play, a.movement, false
+            let n =
+                { a with
+                    play = play; movement = mvt; rank = p.Rang; total = p.Total; background = fond
+                    next = suite |> List.skip (min suite.Length p.Rang) |> List.map relatif
+                    coming = (if parti then "" else a.coming)
+                    comingPlay = (if parti then 0L else a.comingPlay)
+                    startsAt = (if parti then 0.0 else a.startsAt)
+                    anchorAt = float p.Instant.Ticks / 10000.0; anchorPos = p.Position
+                    speed = p.Vitesse; paused = p.Pause; volume = p.Volume }
+            if { n with anchorAt = 0.0; anchorPos = 0.0 } = { a with anchorAt = 0.0; anchorPos = 0.0 } then etat <- Some n
+            else changer (fun _ -> n)
 
     /// Le dernier état, pour le dock et les outils.
     member _.Partage = etat
 
-    member _.Pause(on: bool) =
-        if on <> pause then
-            pause <- on
-            diffuser {| ``type`` = "pause"; on = on |}
-
-    member _.Volume(v: int) =
-        if v <> volume then
-            volume <- v
-            diffuser {| ``type`` = "volume"; value = v |}
-
     /// Plus rien ne joue (arrêt, erreur) : les suiveurs se taisent.
     member _.Fin() =
-        lock verrou (fun () ->
-            courant <- None
-            parti <- false
-            mesure <- -1)
-        diffuser {| ``type`` = "stop" |}
+        changer (fun e -> { vide with volume = e.volume })
 
 // ─── Côté suiveur ────────────────────────────────────────────────────────────────────────────────────────
 
@@ -361,14 +308,31 @@ type private Horloge() =
                 dernierJournal <- DateTime.UtcNow
                 printfn "session: clock offset %+.2f ms from the brain (round trip %.1f ms, spread %.2f ms)" e.Ecart e.AllerRetour e.Dispersion
 
-/// État du suiveur (affiché dans le journal ; le dock montre celui du cerveau).
+/// Une lecture du suiveur.
 type private Lecture =
-    { mutable Id: int64
+    { Play: int64
       Mouvement: string   // chemin relatif à la banque
-      mutable Mesure: int
+      /// dernier état publié par le lecteur (None : pas encore parti) et heure du départ
+      mutable Etat: Player.Etat option
+      mutable Depart: DateTime
+      mutable Annule: bool
       mutable Fini: bool
-      /// dérive avec le cerveau (ms), à chaque mesure publiée ; nan : pas comparable
+      /// échec : à retenter à cette heure
+      mutable Reessayer: DateTime option
+      /// pause et rattrapage déjà demandés au lecteur
+      mutable Pause: bool
+      mutable Rattrapage: float
+      /// dérive avec le cerveau (ms, positive : en avance) ; nan : pas comparable
       mutable Derive: float }
+
+/// Position (s) de ce lecteur à l'heure t (UTC), prolongée depuis son dernier état.
+let private positionDe (p: Player.Etat) (t: DateTime) =
+    if p.Pause then p.Position else p.Position + (t - p.Instant).TotalSeconds * float p.Vitesse / 100.0 * p.Rattrapage
+
+/// Au-delà, le suiveur reprend le morceau à une mesure à venir ; en deçà, il rattrape par la vitesse.
+let private deriveMax = 400.0
+/// Écart de vitesse maximal du rattrapage (2 % : la hauteur ne change pas, le MIDI ne fait que presser ou retenir).
+let private rattrapageMax = 0.02
 
 /// Démarre le suiveur : joue ce que le cerveau joue, sur le Pd de ce poste. Ne rend jamais la main au cerveau
 /// pour le son : une coupure de la liaison laisse le mouvement en cours continuer jusqu'à sa fin.
@@ -383,14 +347,11 @@ let suivre (config: Config) =
 
     let commandes = ConcurrentQueue<Player.Commande>()
     let horloge = Horloge()
+    // jamais lu ni changé hors du fil converge, sauf la dérive publiée dans clock
     let mutable etatMaitre: EtatLecture option = None
-    let verrou = obj ()
     let mutable fil: Thread option = None
     let mutable lecture: Lecture option = None
-    let mutable annule = false
-    let mutable departId = 0L   // dernier start reçu
     let mutable volume = 85
-    let mutable enPause = false
     let mutable liaison: (ClientWebSocket * SemaphoreSlim) option = None
     let envoyer (o: obj) =
         match liaison with
@@ -402,99 +363,148 @@ let suivre (config: Config) =
     let finir (remplacer: bool) =
         match fil with
         | Some t when t.IsAlive ->
-            annule <- true
+            lecture |> Option.iter (fun l -> l.Annule <- true)
             commandes.Enqueue(if remplacer then Player.Remplacer else touche 'q' ConsoleKey.Q)
             t.Join()
         | _ -> ()
         commandes.Clear()
 
-    let options bar =
+    let options () =
         [ "--host", config.OscHost
           "--port", string config.OscPort
           "--reply", string config.Music.PdReplyPort
           "--view-port", string config.Music.ScorePort
           "--volume", string volume
-          "--no-open", ""
-          if bar > 0 then "--join-bar", string bar ]
+          "--no-open", "" ]
         |> Map.ofList
 
-    let preparer (id: int64) (mvt: string) (bar: int) =
+    /// Où en est le cerveau dans la lecture `l`, à l'heure t de ce poste.
+    let place (l: Lecture) (t: DateTime) =
+        let ecart = horloge.Estimation.Ecart
+        if l.Annule then Player.Abandon
+        else
+            match etatMaitre with
+            | Some e when not (Double.IsNaN ecart) ->
+                let la = float t.Ticks / 10000.0 + ecart
+                if e.comingPlay = l.Play then (if e.startsAt > 0.0 then Player.En((la - e.startsAt) / 1000.0 * float e.speed / 100.0) else Player.Inconnue)
+                elif e.play = l.Play && not e.paused then Player.En(positionA e la)
+                else Player.Inconnue
+            | _ -> Player.Inconnue
+
+    let preparer (play: int64) (mvt: string) =
         finir true
-        annule <- false
-        let l = { Id = id; Mouvement = mvt; Mesure = -1; Fini = false; Derive = nan }
-        lock verrou (fun () -> lecture <- Some l)
-        let depart _ =
-            envoyer {| ``type`` = "ready"; id = id; bar = bar |}
-            printfn "session: ready for %s%s" mvt (if bar > 0 then sprintf " at bar %d" bar else "")
-            while not annule && departId <> id do Thread.Sleep 2
-            not annule
+        let l =
+            { Play = play; Mouvement = mvt; Etat = None; Depart = DateTime.MaxValue; Annule = false; Fini = false; Reessayer = None
+              Pause = false; Rattrapage = 1.0; Derive = nan }
+        lecture <- Some l
+        let seance: Player.Seance =
+            { Annoncer = ignore
+              Pret = fun _ ->
+                envoyer {| ``type`` = "ready"; play = play; ok = true |}
+                printfn "session: ready for %s" mvt
+              Place = fun _ t -> place l t }
         let publier (p: Player.Etat) =
-            l.Mesure <- p.Mesure
-            // même instant, ramené à l'heure du cerveau : où en est-il ?
-            let ecart = horloge.Estimation.Ecart
-            l.Derive <-
-                match etatMaitre with
-                | Some e when p.Mouvement <> "" && not p.Pause && not e.paused && e.movement = mvt && not (Double.IsNaN ecart) ->
-                    let ici = float p.Instant.Ticks / 10000.0 + ecart
-                    (p.Position - positionA e ici) * 1000.0 * 100.0 / float (max 1 e.speed)
-                | _ -> nan
+            if p.Mouvement <> "" then
+                if l.Etat.IsNone then l.Depart <- DateTime.UtcNow
+                l.Etat <- Some p
         let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> None
         let t =
             Thread((fun () ->
                 try
                     try
-                        Player.runAvec depart racine [ Path.Combine(racine, mvt) ] (options bar) false lire publier
+                        Player.runAvec seance racine [ Path.Combine(racine, mvt) ] (options ()) false lire publier
                     with
                     | e ->
                         let message = match e with Player.ErreurLecture(m, _) -> m | e -> e.Message
                         eprintfn "session: %s" message
-                        // échec (port encore pris, mesure absente…) : on redemande au cerveau où il en est, dans 3 s,
-                        // sauf si une autre lecture a pris la place entre-temps
-                        l.Fini <- true
-                        Thread.Sleep 3000
-                        if not annule then envoyer {| ``type`` = "hello"; movement = ""; bar = -1 |}
+                        // Pd fermé, port encore pris… : le cerveau ne nous attend pas, on retente dans 3 s
+                        envoyer {| ``type`` = "ready"; play = play; ok = false |}
+                        l.Reessayer <- Some(DateTime.UtcNow.AddSeconds 3.0)
                 finally
                     l.Fini <- true), IsBackground = true, Name = "music-follower")
         fil <- Some t
         t.Start()
 
+    /// La lecture en cours est la bonne : pause, vitesse, et position.
+    let suivi (l: Lecture) (e: EtatLecture) =
+        match l.Etat with
+        | Some p when not l.Fini && e.play = l.Play ->
+            if e.paused <> l.Pause then
+                l.Pause <- e.paused
+                commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
+            if e.speed <> p.Vitesse then commandes.Enqueue(Player.Vitesse e.speed)
+            let ecart = horloge.Estimation.Ecart
+            if e.paused || p.Pause || e.speed <> p.Vitesse || Double.IsNaN ecart then l.Derive <- nan
+            else
+                let t = DateTime.UtcNow
+                l.Derive <- (positionDe p t - positionA e (float t.Ticks / 10000.0 + ecart)) * 1000.0 * 100.0 / float (max 1 e.speed)
+                // les premières secondes, Pd ignore un changement de vitesse (mesuré : avant le deuxième événement)
+                let age = (t - l.Depart).TotalSeconds
+                if abs l.Derive > deriveMax && age > 15.0 then
+                    printfn "session: %.0f ms off, joining again" l.Derive
+                    preparer l.Play l.Mouvement
+                elif age > 3.0 then
+                    // hystérésis : l'écart d'horloge estimé bouge de quelques ms, on ne court pas après
+                    let actif = l.Rattrapage <> 1.0
+                    let voulu =
+                        if abs l.Derive < (if actif then 3.0 else 10.0) then 1.0
+                        else 1.0 - max -rattrapageMax (min rattrapageMax (l.Derive / 1000.0 / 4.0))
+                    if voulu <> l.Rattrapage && (voulu = 1.0 || abs (voulu - l.Rattrapage) > 0.0005) then
+                        l.Rattrapage <- voulu
+                        commandes.Enqueue(Player.Rattrapage voulu)
+        | _ -> l.Derive <- nan
+
+    /// Compare ce qui joue ici à l'état du cerveau, et s'y règle.
+    let converger () =
+        match etatMaitre with
+        | None -> ()
+        | Some e ->
+            if e.volume <> volume then
+                volume <- e.volume
+                commandes.Enqueue(Player.Volume volume)
+            let play, mvt = if e.comingPlay <> 0L then e.comingPlay, e.coming else e.play, e.movement
+            match lecture with
+            | None when mvt = "" -> ()
+            | Some _ when mvt = "" ->
+                finir false
+                lecture <- None
+            | Some l when l.Play = play ->
+                match l.Reessayer with
+                | Some quand when l.Fini -> if DateTime.UtcNow >= quand then preparer play mvt
+                | _ -> suivi l e
+            | _ -> preparer play mvt
+    // sur son propre fil : un changement de morceau attend le lecteur, et la liaison doit continuer de répondre
+    let reveil = new AutoResetEvent(false)
+    let boucle =
+        Thread((fun () ->
+            while true do
+                reveil.WaitOne 1000 |> ignore
+                try converger () with e -> eprintfn "session: %s" e.Message), IsBackground = true, Name = "converge")
+    boucle.Start()
+
     let traiter (texte: string) =
         use doc = JsonDocument.Parse texte
         let m = doc.RootElement
         match chaine m "type" with
-        | "prepare" ->
-            departId <- 0L
-            preparer (entier m "id") (chaine m "movement") (int (entier m "bar"))
-            if enPause then commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
-        | "start" -> departId <- entier m "id"
-        | "adopt" ->
-            // on garde la lecture en cours ; elle répond désormais à cet id
-            lock verrou (fun () -> lecture |> Option.iter (fun l -> l.Id <- entier m "id"))
-        | "stop" -> finir false
-        | "pause" ->
-            let on = booleen m "on"
-            if on <> enPause then
-                enPause <- on
-                match fil with
-                | Some t when t.IsAlive -> commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
-                | _ -> ()
-        | "volume" ->
-            volume <- int (entier m "value")
-            commandes.Enqueue(Player.Volume volume)
         | "clock" -> horloge.Reponse(nombre m "t0", nombre m "t1", maintenant ())
-        | "state" -> etatMaitre <- Some(m.GetProperty("state").Deserialize<EtatLecture>())
+        | "state" ->
+            etatMaitre <- Some(m.GetProperty("state").Deserialize<EtatLecture>())
+            reveil.Set() |> ignore
         | autre -> eprintfn "session: unknown message %s" autre
 
-    // heure commune : un aller-retour toutes les 2 s, tant que la liaison est ouverte
+    // heure commune : un aller-retour toutes les 2 s tant que la liaison est ouverte ; les premiers sont serrés, le
+    // suiveur ne peut pas se caler sans elle
+    let mutable rafale = 0
     let tic =
         Thread((fun () ->
             while true do
-                Thread.Sleep 2000
+                Thread.Sleep(if rafale > 0 then 100 else 2000)
+                if liaison.IsSome && rafale > 0 then rafale <- rafale - 1
                 try
                     let e = horloge.Estimation
                     // JSON n'a pas de NaN : null tant qu'il n'y a pas d'estimation
                     let ms (x: float) = if Double.IsNaN x then Nullable() else Nullable x
-                    envoyer {| ``type`` = "clock"; t0 = maintenant (); offset = ms e.Ecart; rtt = ms e.AllerRetour; spread = ms e.Dispersion; drift = ms (match lock verrou (fun () -> lecture) with Some l when not l.Fini -> l.Derive | _ -> nan) |}
+                    envoyer {| ``type`` = "clock"; t0 = maintenant (); offset = ms e.Ecart; rtt = ms e.AllerRetour; spread = ms e.Dispersion; drift = ms (match lecture with Some l when not l.Fini -> l.Derive | _ -> nan) |}
                 with e -> eprintfn "session: clock: %s" e.Message), IsBackground = true, Name = "clock")
     tic.Start()
 
@@ -508,12 +518,8 @@ let suivre (config: Config) =
                     ws.Options.KeepAliveTimeout <- TimeSpan.FromSeconds 10.0
                     ws.ConnectAsync(adresse, CancellationToken.None).Wait()
                     liaison <- Some(ws, new SemaphoreSlim(1))
+                    rafale <- 10
                     printfn "session: connected to the brain %s" config.Music.Brain
-                    let mvt, bar =
-                        match lock verrou (fun () -> lecture) with
-                        | Some l when not l.Fini -> l.Mouvement, l.Mesure
-                        | _ -> "", -1
-                    envoyer {| ``type`` = "hello"; movement = mvt; bar = bar |}
                     let mutable fini = false
                     while not fini do
                         match (recevoir ws CancellationToken.None).Result with
