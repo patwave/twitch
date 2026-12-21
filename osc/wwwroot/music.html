@@ -21,6 +21,7 @@
     /* boucle en cours : musique de fond (tout ce qui est gravé) ou sélection */
     button.on { background: #2e8b57; }
     button.on:hover { background: #267a4b; }
+    button:disabled { cursor: default; opacity: .5; }
     .mode { font-size: 11px; font-weight: bold; color: #7fd6a4; }
     input[type=text] { flex: 1; min-width: 0; padding: 6px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; }
     input[type=range] { flex: 1; }
@@ -67,7 +68,7 @@
     <label><input type="checkbox" id="loop"> loop</label>
   </div>
   <div class="hint">Click a movement to add it, double-click to play it now.</div>
-  <div class="row"><button id="engraved" title="Every movement whose score is already engraved, in a loop">⟳ Loop all with a score</button></div>
+  <div class="row"><button id="engraved" title="On: Play plays every movement whose score is engraved, in a loop. Off: Play plays the field above. Clicking it never starts or stops the music.">⟳ Loop all with a score</button></div>
   <div class="row">
     <input type="text" id="filter" placeholder="Filter the bank">
     <label><input type="checkbox" id="validated" checked> validated</label>
@@ -107,8 +108,6 @@ function renderState() {
   } else html = '<div class="meta">Stopped</div>';
   if (s && s.error) html += `<div class="error">${esc(s.error)}</div>`;
   $('now').innerHTML = html;
-  // le bouton « tout boucler » s'allume quand c'est la musique de fond qui joue
-  $('engraved').classList.toggle('on', !!(s && s.playing && s.background));
   if (s && !volumeDragging) { $('volume').value = s.volume; $('volval').textContent = s.volume; }
   renderBank();
 }
@@ -119,12 +118,13 @@ function renderBank() {
   const current = state && state.movement ? state.movement : '';
   let html = '', work = '';
   for (const m of bank) {
-    if (onlyValidated && m.status !== 'validated') continue;
+    // le mouvement qui joue reste toujours dans la liste, même à valider sous le filtre « validated »
+    const isCurrent = state && state.title && state.title.endsWith(m.title);
+    if (onlyValidated && m.status !== 'validated' && !isCurrent) continue;
     const hay = (m.work + ' ' + m.title + ' ' + m.number).toLowerCase();
     if (!words.every(w => hay.includes(w))) continue;
     const w = m.work.replace(/^(validated|to-validate)\//, '');
     if (w !== work) { work = w; html += `<li class="work">${esc(w)}</li>`; }
-    const isCurrent = state && state.title && state.title.endsWith(m.title);
     html += `<li data-n="${m.number}" class="${m.status === 'validated' ? '' : 'todo'} ${isCurrent ? 'current' : ''}">` +
             `<span class="num">${m.number}</span><span class="t">${esc(m.title)}</span><span class="d">${duration(m.duration)}</span></li>`;
   }
@@ -134,6 +134,7 @@ function renderBank() {
 $('bank').addEventListener('click', e => {
   const li = e.target.closest('li[data-n]');
   if (!li) return;
+  if (loopAll) setLoopAll(false);   // choisir des morceaux, c'est revenir à la sélection
   const what = $('what');
   what.value = (what.value.trim() + ' ' + li.dataset.n).trim();
 });
@@ -148,13 +149,23 @@ function go(path, body) {
   lastGo = now;
   post(path, body);
 }
+// « tout boucler » est un réglage, comme la case loop : il dit ce que Play jouera (tous les morceaux gravés, en
+// boucle, ou le champ), sans rien lancer ni arrêter ; gardé d'une ouverture du dock à l'autre
+let loopAll = localStorage.getItem('loopAll') === '1';
+function setLoopAll(on) {
+  loopAll = on; localStorage.setItem('loopAll', on ? '1' : '0');
+  $('engraved').classList.toggle('on', on);
+  $('what').disabled = on; $('loop').disabled = on;
+}
+setLoopAll(loopAll);
+function play() { if (loopAll) go('play-engraved'); else go('play', { what: $('what').value, loop: $('loop').checked }); }
 $('bank').addEventListener('dblclick', e => {
   const li = e.target.closest('li[data-n]');
-  if (li) { $('what').value = li.dataset.n; go('play', { what: li.dataset.n }); }
+  if (li) { setLoopAll(false); $('what').value = li.dataset.n; go('play', { what: li.dataset.n }); }
 });
-$('play').onclick = () => go('play', { what: $('what').value, loop: $('loop').checked });
-$('what').addEventListener('keydown', e => { if (e.key === 'Enter') go('play', { what: $('what').value, loop: $('loop').checked }); });
-$('engraved').onclick = () => go('play-engraved');
+$('play').onclick = play;
+$('what').addEventListener('keydown', e => { if (e.key === 'Enter') play(); });
+$('engraved').onclick = () => setLoopAll(!loopAll);
 $('pause').onclick = () => post('pause');
 $('next').onclick = () => go('next');
 $('stop').onclick = () => post('stop');
@@ -177,14 +188,23 @@ function renderRelay(r) {
   // part fixe du retard du son de Pd du serveur à la coupure : le relais la prend sans redémarrer
   const row = $('delayrow');
   row.hidden = typeof r.musicDelayMs !== 'number';
-  if (!row.hidden) { $('delay').textContent = r.musicDelayMs; $('delaydown').disabled = $('delayup').disabled = false; }
+  if (!row.hidden) $('delay').textContent = delayWanted === null ? r.musicDelayMs : delayWanted + '…';
 }
-// pas de 50 ms ; chaque clic écrit la valeur sur le serveur (une connexion SSH, une à deux secondes)
+// pas de 50 ms ; les clics s'additionnent (pas d'anti-rebond : on clique vite pour aller loin) et la valeur
+// n'est écrite sur le serveur (une connexion SSH, une à deux secondes) qu'une fois les clics arrêtés
+let delayWanted = null, delayTimer = null;
 for (const [id, step] of [['delaydown', -50], ['delayup', 50]]) $(id).onclick = () => {
   if (!relay || typeof relay.musicDelayMs !== 'number') return;
-  const ms = Math.max(0, relay.musicDelayMs + step);
-  $('delaydown').disabled = $('delayup').disabled = true; $('delay').textContent = ms + '…';
-  relayCall('music-delay?ms=' + ms, 'POST');
+  delayWanted = Math.min(30000, Math.max(0, (delayWanted === null ? relay.musicDelayMs : delayWanted) + step));
+  $('delay').textContent = delayWanted + '…';
+  clearTimeout(delayTimer);
+  delayTimer = setTimeout(() => {
+    const ms = delayWanted;
+    fetch('/api/relay/music-delay?ms=' + ms, { method: 'POST' }).then(r => r.json()).then(j => {
+      if (delayWanted === ms) delayWanted = null;   // d'autres clics depuis : leur envoi suivra
+      if (j.error && j.configured === undefined) { showError(j.error); renderRelay(relay); } else renderRelay(j);
+    }).catch(e => { if (delayWanted === ms) delayWanted = null; showError(String(e)); renderRelay(relay); });
+  }, 800);
 };
 const relayCall = (path, method) => fetch('/api/relay/' + path, { method }).then(r => r.json())
   .then(j => { if (j.error && j.configured === undefined) { showError(j.error); renderRelay(relay); } else renderRelay(j); }).catch(e => showError(String(e)));

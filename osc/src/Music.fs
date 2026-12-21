@@ -181,10 +181,12 @@ type Service(config: Config, racine: string) =
         lancer (Selection.designer racine quoi) loop false   // designer lève une erreur lisible si rien ne correspond
 
     /// Joue en boucle la musique de fond : les mouvements dont la partition est gravée (sinon les validés).
+    /// Déjà en cours : rien n'est relancé (un second clic recommençait la boucle depuis le début).
     member _.PlayEngraved() =
-        let liste = parDefaut ()
-        if liste.IsEmpty then failwith "nothing to play in the bank"
-        lancer liste true true
+        if not (etat.Playing && etat.Background) then
+            let liste = parDefaut ()
+            if liste.IsEmpty then failwith "nothing to play in the bank"
+            lancer liste true true
 
     member _.Pause() = if etat.Playing then commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
     member _.Loop = enBoucle

@@ -4,7 +4,8 @@
 -- Pd est lancé depuis OBS parce que la source « Capture audio macOS » ne propose que les applications dont
 -- une fenêtre est visible, et qu'une application qui démarre ouvre ses fenêtres sur le bureau actif : celui
 -- d'OBS. Rien n'est relancé s'il tourne déjà (un second stream.pd se disputerait le port 9000, un second
--- serveur le port 3000). Le serveur n'est pas arrêté quand OBS se ferme.
+-- serveur le port 3000). Le serveur n'est pas arrêté quand OBS se ferme. Une fois Pd ouvert, la capture audio
+-- qui le vise est rafraîchie : sans ça, elle restait accrochée au Pd précédent (bouton « Refresh Pd audio capture »).
 --
 -- Installation : OBS > Outils > Scripts > « + », choisir ce fichier. Les commandes passent par un shell de
 -- connexion (zsh -l), pour trouver `bank` et `dotnet` dans le PATH de l'utilisateur. Le dépôt est retrouvé
@@ -26,8 +27,9 @@ local function shell(command, wait)
 end
 
 local function pd_running()
-	-- le moteur s'appelle « pd » (Contents/Resources/bin/pd), l'interface « Pd »
-	return shell("/usr/bin/pgrep -x pd", true)
+	-- stream.pd écoute l'OSC sur le port UDP 9000 : c'est lui qu'on cherche, pas un processus « pd »
+	-- quelconque (un Pd sans patch, ou un test sans son, faisait croire que le moteur tournait)
+	return shell("/usr/sbin/lsof -nP -iUDP:9000 -t", true)
 end
 
 local function server_running()
@@ -39,6 +41,43 @@ local function repo_root()
 	return script_path() .. "../.."
 end
 
+-- Une capture audio d'application (ScreenCaptureKit) reste accrochée au Pd qu'elle a trouvé : relancé, Pd n'y
+-- est plus entendu tant qu'on ne le resélectionne pas dans la source. On fait ce geste : remettre ses réglages à
+-- toute capture audio qui vise Pd, ce qui la reconstruit sur le Pd en cours. Rend le nombre de sources.
+local function refresh_pd_capture()
+	local count = 0
+	local sources = obs.obs_enum_sources()
+	if sources ~= nil then
+		for _, source in ipairs(sources) do
+			if obs.obs_source_get_unversioned_id(source) == "sck_audio_capture" then
+				local settings = obs.obs_source_get_settings(source)
+				local app = obs.obs_data_get_string(settings, "application")
+				if app:find("puredata", 1, true) then
+					obs.obs_source_update(source, settings)
+					count = count + 1
+				end
+				obs.obs_data_release(settings)
+			end
+		end
+		obs.source_list_release(sources)
+	end
+	obs.script_log(obs.LOG_INFO, "Pd audio capture refreshed in " .. count .. " source(s)")
+	return count
+end
+
+-- Après l'ouverture de Pd : attendre que stream.pd réponde (port 9000), au plus 60 s, puis rafraîchir la capture.
+local wait_left = 0
+local function wait_for_pd()
+	wait_left = wait_left - 1
+	if pd_running() then
+		obs.remove_current_callback()
+		refresh_pd_capture()
+	elseif wait_left <= 0 then
+		obs.remove_current_callback()
+		obs.script_log(obs.LOG_WARNING, "stream.pd did not open within 60 s")
+	end
+end
+
 local function open_pd()
 	if pd_running() then
 		obs.script_log(obs.LOG_INFO, "Pd is already running")
@@ -46,6 +85,8 @@ local function open_pd()
 	end
 	obs.script_log(obs.LOG_INFO, "opening Pd: " .. pd_command)
 	shell(pd_command, false)
+	wait_left = 60
+	obs.timer_add(wait_for_pd, 1000)
 end
 
 local function start_server()
@@ -72,6 +113,10 @@ function script_properties()
 	obs.obs_properties_add_bool(props, "at_startup", "Start when OBS starts")
 	obs.obs_properties_add_button(props, "open_pd", "Open Pd", function()
 		open_pd()
+		return false
+	end)
+	obs.obs_properties_add_button(props, "refresh_capture", "Refresh Pd audio capture", function()
+		refresh_pd_capture()
 		return false
 	end)
 	obs.obs_properties_add_button(props, "start_server", "Start server", function()

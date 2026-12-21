@@ -31,3 +31,5 @@ services:
       # le script de démarrage, monté plutôt que copié : le changer ne demande qu'un redémarrage, pas une
       # reconstruction (compiler sur Oracle pendant un live fait décrocher le son)
       - ./music.sh:/usr/local/bin/music.sh:ro
+      # les patchs Pd, montés de même : un patch corrigé se déploie par une copie et un redémarrage
+      - ../pd:/srv/twitch/pd:ro

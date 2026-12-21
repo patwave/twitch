@@ -232,6 +232,8 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
         with :? SocketException -> echouer 1 "port %s already in use: another bank play is still running (stop it with q or Ctrl-C)" (opt "--reply" "9011")
     let finRecue = new Threading.AutoResetEvent(false)
     let pretRecu = new Threading.AutoResetEvent(false)
+    // /lecteur/demarre : stream.pd vient de s'ouvrir (Pd relancé), il ne sait plus rien du morceau en cours
+    let pdRelance = new Threading.AutoResetEvent(false)
     // Écoute par tranches de 200 ms : sur macOS, fermer le socket ne débloque pas un Receive en cours (la
     // fermeture attendait sans fin), et le serveur de musique enchaîne les lectures sur le même port.
     retour.Client.ReceiveTimeout <- 200
@@ -245,6 +247,7 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
                     let adresse = Encoding.ASCII.GetString(paquet, 0, max 0 (Array.IndexOf(paquet, 0uy)))
                     if adresse = "/lecteur/fin" then finRecue.Set() |> ignore
                     if adresse = "/lecteur/pret" then pretRecu.Set() |> ignore
+                    if adresse = "/lecteur/demarre" then pdRelance.Set() |> ignore
                 with _ -> ()), IsBackground = true)
     ecoute.Start()
     // en fin de lecture (ou sur erreur) : arrêter l'écoute avant de fermer le socket (use retour, plus haut)
@@ -346,16 +349,16 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker / --bars : Pd joue un extrait temporaire (du repère au suivant, ou les mesures demandées)
         let f = Midi.lire midi
-        let fichier, departTick =
+        let fichier, departTick, finTick =
             match extraitDe midi f with
             | None ->
                 printfn "\n▶ %s%s" (Path.GetFileName midi) echelleAffichee
-                midi, 0
+                midi, 0, Int32.MaxValue
             | Some(start, finish, quoi) ->
                 let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-excerpt-%s.mid" (Guid.NewGuid().ToString "N"))
                 Midi.ecrire extrait (Excerpt.cut f start finish)
                 printfn "\n▶ %s, %s%s" (Path.GetFileName midi) quoi echelleAffichee
-                extrait, start
+                extrait, start, finish
         // partition gravée pour la vue : en cache, sinon gravée à côté pendant que la lecture part tout de suite
         if vue then View.afficherSansAttendre scoreFsx outilsGravure partition
         // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
@@ -441,6 +444,63 @@ let runAvec (depart: string -> bool) (racine: string) (partitions: string list) 
             let maintenant = DateTime.Now
             if not enPause then joue <- joue + (maintenant - dernierInstant).TotalSeconds * float vitesse / 100.0
             dernierInstant <- maintenant
+            // Pd relancé en pleine lecture : il a tout oublié. On lui renvoie les réglages et les sons (le plus long à
+            // charger), puis le morceau découpé deux mesures plus loin, lancé pile au début de cette mesure. En
+            // pause, l'annonce attend la reprise.
+            if not enPause && pdRelance.WaitOne 0 then
+                printfn "\n   Pd restarted: sending the movement again"
+                pd.Send("/sortie/volume", [ I volume ])
+                envoyerCompression ()
+                soundfonts |> List.iteri (fun i f -> pd.Send("/lecteur/soundfont", [ I i; S f ]))
+                for v in voix do
+                    envoyerSon v
+                    envoyerVolume v
+                envoyerSalle salle
+                pd.Send("/lecteur/vitesse", [ I vitesse ])
+                pretRecu.Reset() |> ignore
+                pd.Send("/lecteur/ping", [])
+                pretRecu.WaitOne 60000 |> ignore
+                let mutable essais = 0
+                let mutable repris = false
+                while not repris && essais < 3 do
+                    essais <- essais + 1
+                    let m0 = DateTime.Now
+                    joue <- joue + (m0 - dernierInstant).TotalSeconds * float vitesse / 100.0
+                    dernierInstant <- m0
+                    let ici = departSecondes + joue
+                    let mesureIci = mesures |> Array.tryFindBack (fun (d, _) -> d <= ici + 0.001) |> Option.map snd |> Option.defaultValue 1
+                    let cibleMesure = mesureIci + 2
+                    match debutMesure fichierJoue cibleMesure with
+                    | Some tick when tick < finTick ->
+                        let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-rejoin-%s.mid" (Guid.NewGuid().ToString "N"))
+                        Midi.ecrire extrait (Excerpt.cut fichierJoue tick finTick)
+                        let rendu = rendreTrilles voix extrait |> rendreResonance voix |> rendreVelocites voix
+                        // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts
+                        pd.Send("/lecteur/charger", [ S rendu ])
+                        for v in voix do
+                            for c in canauxDe v do
+                                pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])
+                                pd.Send("/lecteur/coupe", [ I c; I (if coupes.Contains c then 1 else 0) ])
+                        pretRecu.Reset() |> ignore
+                        pd.Send("/lecteur/ping", [])
+                        let pret = pretRecu.WaitOne 10000
+                        let cible = Midi.secondes fichierJoue.Division carteJouee tick
+                        let m1 = DateTime.Now
+                        joue <- joue + (m1 - dernierInstant).TotalSeconds * float vitesse / 100.0
+                        dernierInstant <- m1
+                        if pret && departSecondes + joue < cible - 0.02 then
+                            while departSecondes + joue < cible do
+                                Threading.Thread.Sleep 1
+                                let m = DateTime.Now
+                                joue <- joue + (m - dernierInstant).TotalSeconds * float vitesse / 100.0
+                                dernierInstant <- m
+                            finRecue.Reset() |> ignore
+                            pd.Send("/lecteur/lecture", [ I 1 ])
+                            printfn "   Pd back at bar %d" cibleMesure
+                            repris <- true
+                        (try File.Delete extrait with _ -> ())
+                        if rendu <> extrait then (try File.Delete rendu with _ -> ())
+                    | _ -> essais <- 3   // plus de mesure à rejoindre : le morceau finit sans Pd
             // vue : mesure jouée et position dans la mesure (entre son début et celui de la suivante), comptée
             // en ticks et non en secondes : un point d'orgue ou une respiration étire un seul temps, le curseur
             // s'y arrête au lieu de s'étaler sur toute la mesure
