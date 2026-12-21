@@ -178,6 +178,24 @@ let main args =
                 do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
         })) |> ignore
 
+    // validation des morceaux dans la banque de ce poste : /api/bank, à part de /api/music qui peut aller au cerveau
+    let banque = Bank.start config
+    app.MapGet("/api/bank/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| canValidate = banque.IsSome |})) |> ignore
+    app.MapPost("/api/bank/status", route (fun ctx ->
+        task {
+            try
+                use! doc = JsonDocument.ParseAsync ctx.Request.Body
+                let r = doc.RootElement
+                let oeuvre, titre, valide = r.GetProperty("work").GetString(), r.GetProperty("title").GetString(), r.GetProperty("validated").GetBoolean()
+                match banque with
+                | None -> failwith "no bank to validate in on this machine (it must be a git repository)"
+                | Some b -> do! Task.Run(fun () -> b.Set(oeuvre, titre, valide))
+                do! ctx.Response.WriteAsJsonAsync {| ok = true |}
+            with ex ->
+                ctx.Response.StatusCode <- 400
+                do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+        })) |> ignore
+
     // réponses aux commandes du chat ; sans musique sur ce serveur, aucune
     let mutable commandes: Commands.Service option = None
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)

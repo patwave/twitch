@@ -235,6 +235,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     let brut = opts.ContainsKey "--score"
     let midis =
         partitions |> List.map (fun mid ->
+            let mid = Banque.Lieux.actuel racine mid
             let j = Path.ChangeExtension(mid, ".played.mid")
             if not brut && not (mid.EndsWith ".played.mid") && File.Exists j then j else mid)
 
@@ -374,6 +375,8 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     let publierEtat () =
         publier { Mouvement = courant; Rang = rang; Total = total; Mesure = mesurePubliee; Pause = pausePubliee; Volume = volume; Vitesse = vitessePubliee; Enchaine = enchainePubliee; Position = positionPubliee; Instant = instantPublie; Rattrapage = rattrapagePublie }
     let jouer (midi: string, partition: string) =
+        // l'œuvre a pu changer de dossier (validée) depuis le début de la passe
+        let midi, partition = Banque.Lieux.actuel racine midi, Banque.Lieux.actuel racine partition
         // la vitesse se compose avec le tempo_scale du fichier entendu, pas avec celui du descriptif, qui a pu
         // changer depuis (s répété sans bank run donnait 1,3 × 1,3 × 1,3) ; None : inconnu, on n'enregistre pas
         let echelleEntendue = if midi = partition then None else Banque.Etapes.echelleJouee racine partition

@@ -305,64 +305,21 @@ let run racine (args: string list) =
 
 // ── validate / unvalidate ───────────────────────────────────────────────────────────────────────
 
-/// Remplace la ligne `status = "…"` d'un descriptif, sans toucher au reste du fichier.
-let private ecrireStatut (toml: string) (statut: string) =
-    let texte = File.ReadAllText toml
-    let re = Text.RegularExpressions.Regex("(?m)^status\\s*=\\s*\"[^\"]*\"")
-    if not (re.IsMatch texte) then failwithf "%s: no status line" (Path.GetFileName toml)
-    File.WriteAllText(toml, re.Replace(texte, sprintf "status = \"%s\"" statut, 1))
-
-/// Déplace une œuvre (git mv si la banque est un dépôt git, pour garder l'historique) et retire les
-/// dossiers de compositeur restés vides.
-let private deplacer racine (source: string) (dest: string) =
-    Directory.CreateDirectory(Path.GetDirectoryName dest) |> ignore
-    if Directory.Exists(Path.Combine(racine, ".git")) then
-        let psi = Diagnostics.ProcessStartInfo("git", WorkingDirectory = racine)
-        [ "mv"; source; dest ] |> List.iter psi.ArgumentList.Add
-        use p = Diagnostics.Process.Start psi
-        p.WaitForExit()
-        if p.ExitCode <> 0 then failwithf "git mv %s %s failed" source dest
-    else Directory.Move(source, dest)
-    let parent = Path.GetDirectoryName source
-    let hauts = set [ Path.Combine(racine, "to-validate"); Path.Combine(racine, "validated") ]
-    if not (hauts.Contains parent) && Directory.Exists parent
-       && Directory.EnumerateFileSystemEntries(parent) |> Seq.forall (fun f -> Path.GetFileName f = ".DS_Store") then
-        Directory.Delete(parent, true)
-
 /// Passe les mouvements désignés au statut voulu ("validated" ou "to-validate"), puis range chaque
 /// œuvre concernée : dans validated/ quand tous ses mouvements sont validés, sinon dans to-validate/.
 let valider racine (statut: string) (quoi: string list) =
     if quoi.IsEmpty then failwith "what? numbers, works or keywords, as for play"
     let choisis = designer racine quoi
     if statut = "validated" then
-        let noms = choisis |> List.map (fun m -> Path.GetFileNameWithoutExtension m.Mid) |> Set.ofList
-        let oeuvresNoms = choisis |> List.map (fun m -> m.Oeuvre.Nom) |> Set.ofList
-        let graves =
-            Doctor.diagnostiquer racine choisis
-            |> List.filter (fun c -> c.Grave && (noms.Contains c.Ou || oeuvresNoms.Contains c.Ou))
+        let graves = Validation.problemes racine choisis
         if not graves.IsEmpty then
             for c in graves do eprintfn "  %s %-34s %s" (rouge "✗") c.Ou c.Quoi
             failwith "not validated: fix these first (bank run, bank doctor)"
+    let r = Validation.appliquer racine statut choisis
     for m in choisis do
         if m.Statut = statut then printfn "  %3d  %s: already %s" m.Numero m.Titre statut
-        else
-            // le statut ne change aucune note : une version jouée à jour le reste, empreintes réécrites
-            let avant = Etapes.etatInterpreter racine m.Mid (Empreintes.lire m.Oeuvre.Dossier)
-            ecrireStatut (descriptif m.Mid) statut
-            if avant = Empreintes.AJour then
-                Empreintes.lire m.Oeuvre.Dossier
-                |> fun t -> Empreintes.tracer t (Etapes.cleInterpreter m.Mid) (Etapes.entreesInterpreter racine m.Mid) [ joue m.Mid ]
-                |> Empreintes.ecrire m.Oeuvre.Dossier
-            printfn "  %3d  %s → %s" m.Numero m.Titre (if statut = "validated" then vert statut else jaune statut)
-    let tous = Doctor.mouvementsDe racine
-    for o in choisis |> List.map (fun m -> m.Oeuvre) |> List.distinct do
-        let ms = tous |> List.filter (fun m -> m.Oeuvre.Dossier = o.Dossier)
-        let cible = if ms |> List.forall (fun m -> m.Statut = "validated") then "validated" else "to-validate"
-        let haut = o.Nom.Split('/').[0]
-        if haut <> cible && (haut = "validated" || haut = "to-validate") then
-            let reste = o.Nom.Substring(haut.Length + 1)
-            deplacer racine o.Dossier (Path.Combine(racine, cible, reste))
-            printfn "  %s → %s" o.Nom (gras (cible + "/" + reste))
+        else printfn "  %3d  %s → %s" m.Numero m.Titre (if statut = "validated" then vert statut else jaune statut)
+    for avant, apres in r.Deplacees do printfn "  %s → %s" avant (gras apres)
     let tous = Doctor.mouvementsDe racine
     let valide = tous |> List.filter (fun m -> m.Statut = "validated") |> List.sumBy (fun m -> m.Duree)
     printfn "\nvalidated: %s of %s target; commit in the bank when you are done" (Etapes.formatDuree valide) (Etapes.formatDuree (2.0 * 3600.0))

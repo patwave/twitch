@@ -68,3 +68,17 @@ let mouvements (o: Oeuvre) =
 let joue (mid: string) = Path.ChangeExtension(mid, ".played.mid")
 let evenements (mid: string) = Path.ChangeExtension(mid, ".events.tsv")
 let descriptif (mid: string) = Path.ChangeExtension(mid, ".toml")
+
+/// Où est maintenant un fichier d'une œuvre : une œuvre validée (ou remise à valider) change de dossier, même
+/// pendant qu'elle attend dans la liste de lecture. Rend le chemin tel quel s'il existe ou reste introuvable.
+let actuel (racine: string) (fichier: string) =
+    if File.Exists fichier then fichier
+    else
+        let relatif = Path.GetRelativePath(racine, fichier).Replace('\\', '/')
+        [ "validated/", "to-validate/"; "to-validate/", "validated/" ]
+        |> List.tryPick (fun (de, vers) ->
+            if not (relatif.StartsWith de) then None
+            else
+                let c = Path.Combine(racine, vers + relatif.Substring de.Length)
+                if File.Exists c then Some c else None)
+        |> Option.defaultValue fichier

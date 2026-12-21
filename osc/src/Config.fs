@@ -40,6 +40,8 @@ type MusicConfig =
       /// Tunnel SSH vers le cerveau, ouvert et rouvert par le suiveur (MUSIC_TUNNEL, ex. 3100:127.0.0.1:3000,
       /// argument de ssh -L, vers l'hôte RELAY_SSH). Vide : pas de tunnel.
       Tunnel: string
+      /// Dossier de la copie de la banque chez le cerveau (sur l'hôte RELAY_SSH), où le dock recopie une validation.
+      BrainBank: string
       /// Cerveau : attente maximale des suiveurs avant un départ commun (MUSIC_SYNC_WAIT, secondes, défaut 5)
       SyncWait: int
       /// Observateur du serveur (MUSIC_MONITOR=true, sur Oracle) : charge du processeur et décrochages du son,
@@ -117,6 +119,7 @@ let load () : Config =
           Autostart = env "MUSIC_AUTOSTART" "true" <> "false"
           Brain = env "MUSIC_BRAIN" ""
           Tunnel = env "MUSIC_TUNNEL" ""
+          BrainBank = env "MUSIC_BRAIN_BANK" "stream-midi"
           SyncWait = envInt "MUSIC_SYNC_WAIT" 5
           Monitor = env "MUSIC_MONITOR" "" = "true" }
       RelaySsh = env "RELAY_SSH" ""

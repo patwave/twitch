@@ -13,12 +13,10 @@ type State =
       MusicDelayMs: int option    // part fixe du retard du son de Pd du serveur (MUSIC_DELAY_MS, réglable)
       Error: string }
 
-/// Lance une commande sur l'hôte du relais ; rend (code, sortie, erreurs). Au plus 60 s.
-let private ssh (config: Config) (commande: string) =
-    // -x : sans renvoi X11 (sinon ssh attend xauth de XQuartz et ne lance jamais la commande) ;
-    // BatchMode : jamais de question interactive
-    let psi = ProcessStartInfo("ssh", RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false)
-    for a in [ "-x"; "-o"; "BatchMode=yes"; "-o"; "ConnectTimeout=10"; config.RelaySsh; commande ] do psi.ArgumentList.Add a
+/// Lance un programme ; rend (code, sortie, erreurs). Au plus 60 s.
+let executer (programme: string) (arguments: string list) =
+    let psi = ProcessStartInfo(programme, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false)
+    for a in arguments do psi.ArgumentList.Add a
     use p = Process.Start psi
     let sortie = p.StandardOutput.ReadToEndAsync()
     let erreurs = p.StandardError.ReadToEndAsync()
@@ -28,11 +26,17 @@ let private ssh (config: Config) (commande: string) =
     else
         p.ExitCode, sortie.Result.Trim(), erreurs.Result.Trim()
 
+/// Lance une commande sur l'hôte du relais.
+let ssh (config: Config) (commande: string) =
+    // -x : sans renvoi X11 (sinon ssh attend xauth de XQuartz et ne lance jamais la commande) ;
+    // BatchMode : jamais de question interactive
+    executer "ssh" [ "-x"; "-o"; "BatchMode=yes"; "-o"; "ConnectTimeout=10"; config.RelaySsh; commande ]
+
 let private dansLeDossier (config: Config) (commande: string) =
     sprintf "cd '%s' && %s" (config.RelayDir.Replace("'", "'\\''")) commande
 
 /// Dernière ligne d'erreur utile (ssh préfixe ses avertissements de « ** »).
-let private erreurDe (erreurs: string) =
+let erreurDe (erreurs: string) =
     erreurs.Split('\n')
     |> Array.map (fun l -> l.Trim())
     |> Array.filter (fun l -> l <> "" && not (l.StartsWith "**"))

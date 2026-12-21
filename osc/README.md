@@ -42,6 +42,9 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 - **La musique ne s'arrête pas** : au démarrage, la musique de fond part en boucle (mouvements dont la
   partition est gravée, sinon les validés) ; une sélection jouée une fois enchaîne dessus ; une erreur de
   lecture (Pd absent…) devient un silence de `SILENCE_SECONDS`, puis le mouvement suivant. Seul Stop fait taire.
+- **Validation** : dans la liste du dock, « Validate » valide un mouvement (décocher « validated » pour voir ceux qui
+  restent), « undo », sous la souris, le remet à valider. Comme `bank validate` : écrit dans la banque de ce poste, puis
+  recopié chez le cerveau. Le commit dans la banque reste à faire. Le bouton n'apparaît que si la banque est un dépôt git.
 - **Relais** : le dock montre si le relais du serveur diffuse, et l'arrête ou le relance (Stop demande une
   confirmation : la chaîne passe hors ligne). Par SSH, avec `-x` (sans renvoi X11 : sinon `xauth` de
   XQuartz bloque la session et aucune commande ne part).
@@ -128,6 +131,7 @@ En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui
 | `MUSIC_AUTOSTART` | `false` : pas de musique de fond au démarrage (défaut `true`) |
 | `MUSIC_BRAIN` | Séance avec un cerveau distant (ex. `ws://127.0.0.1:3100/api/music/session`) : ce serveur devient suiveur, son Pd joue ce que joue le cerveau, à la même mesure, et le dock parle au cerveau à travers lui. Vide : ce serveur est le cerveau |
 | `MUSIC_TUNNEL` | Suiveur : tunnel SSH vers le cerveau, ouvert et rouvert tout seul (argument de `ssh -L`, ex. `3100:127.0.0.1:3000`, vers `RELAY_SSH`) |
+| `MUSIC_BRAIN_BANK` | Suiveur : dossier de la copie de la banque chez le cerveau, sur l'hôte `RELAY_SSH` (défaut `stream-midi`), où le dock recopie une œuvre validée |
 | `MUSIC_SYNC_WAIT` | Cerveau : attente maximale des suiveurs avant un départ commun, en secondes (défaut 5) ; un suiveur plus lent rejoint en cours de route |
 | `MUSIC_MONITOR` | Cerveau : `true` pour mesurer la charge du serveur et les décrochages du son de Pd, montrés dans le dock (Linux seulement ; défaut `false`) |
 | `RELAY_SSH` | Hôte SSH du relais du stream (`opc@…`), pour le bouton Stop/Start du dock ; vide = pas de bouton |

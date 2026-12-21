@@ -34,6 +34,10 @@
     li .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     li .d { color: #a0a0aa; flex: none; }
     li.todo .t { color: #a0a0aa; }
+    li button { flex: none; padding: 0 8px; font-size: 11px; line-height: 18px; }
+    li.todo button { background: #2e8b57; } li.todo button:hover { background: #267a4b; }
+    /* remettre à valider : discret, seulement sous la souris */
+    li:not(.todo) button { visibility: hidden; } li:not(.todo):hover button { visibility: visible; }
     .work { color: #7d7d88; font-size: 11px; padding: 8px 6px 2px; text-transform: none; }
     .relay { font-size: 12px; color: #a0a0aa; }
     .relay span { flex: 1; }
@@ -75,6 +79,7 @@
   <div class="row">
     <input type="text" id="filter" placeholder="Filter the bank">
     <label><input type="checkbox" id="validated" checked> validated</label>
+    <span class="d" id="todocount" style="color:#a0a0aa;font-size:11px"></span>
   </div>
   <ul id="bank"></ul>
 
@@ -130,14 +135,33 @@ function renderBank() {
     const w = m.work.replace(/^(validated|to-validate)\//, '');
     if (w !== work) { work = w; html += `<li class="work">${esc(w)}</li>`; }
     html += `<li data-n="${m.number}" class="${m.status === 'validated' ? '' : 'todo'} ${isCurrent ? 'current' : ''}">` +
-            `<span class="num">${m.number}</span><span class="t">${esc(m.title)}</span><span class="d">${duration(m.duration)}</span></li>`;
+            `<span class="num">${m.number}</span><span class="t">${esc(m.title)}</span><span class="d">${duration(m.duration)}</span>` +
+            (!canValidate ? '' : m.status === 'validated'
+              ? `<button data-to="0" ${saving ? 'disabled' : ''} title="Back to validate: out of the chat and of the background music">undo</button>`
+              : `<button data-to="1" ${saving ? 'disabled' : ''} title="Validate: the chat and the background music can play it">${saving === m.number ? '…' : 'Validate'}</button>`) + `</li>`;
   }
   $('bank').innerHTML = html;
+  const todo = bank.filter(m => m.status !== 'validated').length;
+  $('todocount').textContent = todo ? `${todo} to validate` : '';
+}
+
+// validation : écrite dans la banque de ce poste, puis recopiée sur le serveur (quelques secondes)
+let canValidate = false, saving = 0;
+const loadBank = () => fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; renderBank(); });
+fetch('/api/bank/state').then(r => r.json()).then(s => { canValidate = s.canValidate; renderBank(); }).catch(() => {});
+function setStatus(m, validated) {
+  if (saving || (!validated && !confirm(`Put "${m.title}" back to validate?`))) return;
+  saving = m.number; renderBank();
+  fetch('/api/bank/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ work: m.work, title: m.title, validated }) })
+    .then(r => r.json()).then(j => { if (j.error) showError(j.error); return loadBank(); })
+    .catch(e => showError(String(e))).finally(() => { saving = 0; renderBank(); });
 }
 
 $('bank').addEventListener('click', e => {
   const li = e.target.closest('li[data-n]');
   if (!li) return;
+  const button = e.target.closest('button');
+  if (button) { setStatus(bank.find(m => m.number === Number(li.dataset.n)), button.dataset.to === '1'); return; }
   if (loopAll) setLoopAll(false);   // choisir des morceaux, c'est revenir à la sélection
   const what = $('what');
   what.value = (what.value.trim() + ' ' + li.dataset.n).trim();
@@ -166,6 +190,7 @@ function setLoopAll(on) {
 setLoopAll(loopAll);
 function play() { if (loopAll) go('play-engraved'); else go('play', { what: $('what').value, loop: $('loop').checked }); }
 $('bank').addEventListener('dblclick', e => {
+  if (e.target.closest('button')) return;
   const li = e.target.closest('li[data-n]');
   if (li) { setLoopAll(false); $('what').value = li.dataset.n; go('play', { what: li.dataset.n }); }
 });
@@ -180,8 +205,7 @@ $('volume').addEventListener('change', e => { volumeDragging = false; post('volu
 $('filter').addEventListener('input', renderBank);
 $('validated').addEventListener('change', renderBank);
 
-fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; renderBank(); })
-  .catch(() => showError('Music is off on the server (bank not found)'));
+loadBank().catch(() => showError('Music is off on the server (bank not found)'));
 
 // relais du stream sur le serveur : il diffuse en continu ; Stop le met hors ligne (avec confirmation)
 let relay = null;
