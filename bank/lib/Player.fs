@@ -141,6 +141,66 @@ let private rendreVelocites (voix: Voix[]) (chemin: string) =
     printfn "   velocities translated for %s" (String.Join(", ", voix |> Array.filter (fun v -> not v.Rendu.Courbe.IsEmpty) |> Array.map (fun v -> v.Son) |> Array.distinct))
     tmp
 
+/// Articulations des SFZ à keyswitches (articulations dans le catalogue) : une note répétée (même hauteur que
+/// l'attaque précédente ou suivante de sa piste, jumeau compris), plus courte que le seuil et détachée de la suivante
+/// sur son canal (elle s'arrête avant elle ; une note liée la touche) prend la touche short (spiccato), les autres
+/// la touche long (archet tenu). Seulement les notes répétées : dans une gamme, des notes sèches à côté de notes
+/// liées qui ne parlent pas (l'archet tenu attaque lentement) donnent des trous (essayé le 2026-12-21). Saut
+/// d'attaque : une note plus courte que skip_attack_below reçoit avant elle le contrôleur 102 à 127 (VSCO démarre
+/// l'échantillon après son attaque lente), une plus longue à 0 ; envoyé seulement au changement. La touche n'est jouée qu'au changement, juste avant
+/// la note, sur son canal. Rend le chemin d'un fichier temporaire, ou le fichier tel quel s'il n'y a rien à rendre.
+let private rendreArticulations (voix: Voix[]) (chemin: string) =
+    let touches = voix |> Array.collect (fun v -> match v.Rendu.Articulations with Some a -> canauxDe v |> List.map (fun c -> c - 1, a) |> Array.ofList | None -> [||]) |> Map.ofArray
+    if touches.IsEmpty then chemin else
+    let f = Midi.lire chemin
+    let secondes = Midi.secondes f.Division (Midi.carteTempo f)
+    let mutable courtes = 0
+    let mutable sautees = 0
+    let pistes =
+        f.Pistes |> List.map (fun p ->
+            let ns, autres = Midi.notes p
+            if not (ns |> List.exists (fun n -> touches.ContainsKey n.Canal)) then p else
+            let suivante = Collections.Generic.Dictionary<Midi.Note, int>(HashIdentity.Structural)
+            for (_, l) in ns |> List.groupBy (fun n -> n.Canal) do
+                let l = l |> List.sortBy (fun n -> n.Debut)
+                for n in l do
+                    match l |> List.tryFind (fun m -> m.Debut > n.Debut) with
+                    | Some m -> suivante[n] <- m.Debut
+                    | None -> ()
+            // hauteurs jouées à chaque attaque de la piste, pour reconnaître une note répétée
+            let attaques = ns |> List.groupBy (fun n -> n.Debut) |> List.map (fun (t, l) -> t, l |> List.map (fun n -> n.Hauteur) |> Set.ofList) |> List.sortBy fst |> Array.ofList
+            let indice = attaques |> Array.mapi (fun i (t, _) -> t, i) |> dict
+            let repetee (n: Midi.Note) =
+                let i = indice[n.Debut]
+                (i > 0 && (snd attaques[i - 1]).Contains n.Hauteur) || (i + 1 < attaques.Length && (snd attaques[i + 1]).Contains n.Hauteur)
+            let courante = Collections.Generic.Dictionary<int, int>()
+            let saut = Collections.Generic.Dictionary<int, int>()
+            let controles = Collections.Generic.List<Midi.Horodate>()
+            let ns2 =
+                ns |> List.collect (fun n ->
+                    match touches.TryFind n.Canal with
+                    | None -> [ n ]
+                    | Some(long, short, seuil, seuilSaut) ->
+                        let duree = secondes n.Fin - secondes n.Debut
+                        if seuilSaut > 0.0 then
+                            let v = if duree < seuilSaut then 127 else 0
+                            if v = 127 then sautees <- sautees + 1
+                            if not (match saut.TryGetValue n.Canal with | true, x -> x = v | _ -> false) then
+                                saut[n.Canal] <- v
+                                controles.Add { Tick = n.Debut; Ev = Midi.Canal(0xB0 ||| n.Canal, [| 102uy; byte v |]) }
+                        let detachee = match suivante.TryGetValue n with | true, t -> n.Fin < t | _ -> true
+                        let touche = if short >= 0 && detachee && repetee n && duree < seuil then short else long
+                        if touche = short then courtes <- courtes + 1
+                        if (match courante.TryGetValue n.Canal with | true, t -> t = touche | _ -> false) then [ n ]
+                        else
+                            courante[n.Canal] <- touche
+                            [ { n with Hauteur = touche; Fin = n.Debut + 1; Velocite = 64 }; n ])
+            Midi.piste p.Nom ns2 (List.ofSeq controles @ autres))
+    let tmp = Path.Combine(Path.GetTempPath(), sprintf "bank-render-%s.mid" (Guid.NewGuid().ToString "N"))
+    Midi.ecrire tmp { f with Pistes = pistes }
+    printfn "   %d short note(s) played with their short articulation, %d with the attack skipped" courtes sautees
+    tmp
+
 /// Joue les mouvements `partitions` (leurs <mouvement>.mid) de la banque `racine`. Options : --host,
 /// --port, --reply, --duration, --speed, --volume, --threshold, --ratio, --marker, --view-port (avec valeur),
 /// --score, --no-view (sans).
@@ -422,7 +482,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 printfn "\n▶ %s, %s%s" (Path.GetFileName midi) quoi echelleAffichee
                 extrait, start, finish
         // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
-        let fichier = rendreTrilles voix fichier |> rendreResonance voix |> rendreVelocites voix
+        let fichier = rendreTrilles voix fichier |> rendreResonance voix |> rendreVelocites voix |> rendreArticulations voix
         seance.Annoncer partition
         // l'autre platine (stream.pd) : le morceau précédent joue encore pendant qu'on prépare celui-ci
         let chargement = Diagnostics.Stopwatch.StartNew()
@@ -478,7 +538,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         let cible = Midi.secondes fichierJoue.Division carteJouee tick
                         let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-rejoin-%s.mid" (Guid.NewGuid().ToString "N"))
                         Midi.ecrire extrait (Excerpt.cut fichierJoue tick finTick)
-                        let rendu = rendreTrilles voix extrait |> rendreResonance voix |> rendreVelocites voix
+                        let rendu = rendreTrilles voix extrait |> rendreResonance voix |> rendreVelocites voix |> rendreArticulations voix
                         // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts
                         pd.Send("/lecteur/charger", [ S rendu ])
                         for v in voix do

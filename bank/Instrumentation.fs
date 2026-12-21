@@ -33,7 +33,12 @@ open Tomlyn.Model
 /// Compression : seuil (dB plein échelle), ratio et gain de rattrapage (dB) du compresseur de la voix
 /// (`compress = { threshold, ratio, gain? }`), qui règle avec le volume et la salle la distance de la voix
 /// (un soliste devant : dynamique resserrée, puis remonté) ; ratio 1 = aucune.
-type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Famille: string; Libelle: string }
+/// Articulations : un SFZ à keyswitches (VSCO) joue tout avec sa touche par défaut, l'archet tenu, qui attaque
+/// lentement : une note courte n'y parle pas. `articulations = { long = "c2", short = "d2", short_below = 0.25,
+/// skip_attack_below = 0.25 }` : à la lecture, les notes répétées courtes et détachées prennent la touche short
+/// (spiccato ; facultative), les autres la touche long ; skip_attack_below (facultatif, secondes) fait sauter l'attaque
+/// des notes plus courtes (contrôleur 102 de VSCO, offset dans l'échantillon) : (long, short ou -1, seuil, seuil du saut ou 0).
+type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Famille: string; Libelle: string }
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -192,6 +197,22 @@ let lireCatalogue (racineBanque: string) =
                 pts
             | true, x -> failwithf "instrumentation.toml: %s: velocity_curve %O, expected [[written, played], …]" nom x
             | _ -> []
+        // touches d'articulation d'un SFZ (notes SFZ : c4 = 60, comme sfizz)
+        let touche (x: obj) =
+            match x with
+            | :? int64 as n when n >= 0L && n <= 127L -> int n
+            | :? string as n ->
+                let n = n.ToLowerInvariant()
+                let degre = match n[0] with 'c' -> 0 | 'd' -> 2 | 'e' -> 4 | 'f' -> 5 | 'g' -> 7 | 'a' -> 9 | 'b' -> 11 | _ -> failwithf "instrumentation.toml: %s: articulation key %s" nom n
+                let alt, reste = if n.Length > 2 && n[1] = '#' then 1, n.Substring 2 elif n.Length > 2 && n[1] = 'b' then -1, n.Substring 2 else 0, n.Substring 1
+                (int reste + 1) * 12 + degre + alt
+            | _ -> failwithf "instrumentation.toml: %s: articulation key %O, expected a note (c2) or 0-127" nom x
+        let articulations =
+            match sfont.TryGetValue "articulations" with
+            | true, (:? TomlTable as a) when estSfz ->
+                Some(touche a["long"], (match a.TryGetValue "short" with | true, x -> touche x | _ -> -1), (match a.TryGetValue "short_below" with | true, x -> nombre x | _ -> 0.25), (match a.TryGetValue "skip_attack_below" with | true, x -> nombre x | _ -> 0.0))
+            | true, x -> failwithf "instrumentation.toml: %s: articulations %O, expected { long, short?, short_below?, skip_attack_below? } in an sfz" nom x
+            | _ -> None
         // famille : `family` du son, sinon déduite (programme GM, nom du fichier SFZ ou du plugin)
         let famille =
             match t.TryGetValue "family" with
@@ -200,7 +221,7 @@ let lireCatalogue (racineBanque: string) =
             | _ -> if estVst then familleParNom (vst + " " + nom) elif estSfz then familleParNom sfz else familleGM banque programme
         // son libre qui remplace un VST là où les plugins manquent (serveur Linux) : `fallback = "grand-piano"`
         let repli = if not estVst then "" else match sfont.TryGetValue "fallback" with | true, (:? string as s) -> s | _ -> ""
-        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Famille = famille; Libelle = "" }, repli ]
+        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Famille = famille; Libelle = "" }, repli ]
     |> fun liste ->
         let catalogue = liste |> List.map (fun (nom, r, _) -> nom, r) |> Map.ofList
         // BANK_VST=false (serveur sans plugins) : chaque son VST joue son repli libre
@@ -254,7 +275,7 @@ let presetsSf2 (chemin: string) =
 let private brut soundfont banque programme sfz famille libelle =
     { Soundfont = soundfont; Banque = banque; Programme = programme; Trille = "notes"; TrilleVelocite = 0; Resonance = 0.0
       Volume = 100; Sfz = sfz; Vst = ""; Preset = ""; Salle = (if sfz <> "" then 64 else 0); Seuil = 0.0; Ratio = 1.0
-      Gain = 0.0; Courbe = []; Famille = famille; Libelle = libelle }
+      Gain = 0.0; Courbe = []; Articulations = None; Famille = famille; Libelle = libelle }
 
 /// Sons bruts du dossier soundfonts de la banque, hors ceux que le catalogue rend déjà : les presets des
 /// soundfonts chargées par le lecteur (deux au plus) et tous les instruments SFZ (un nom de fichier avec une
