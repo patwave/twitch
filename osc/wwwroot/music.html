@@ -50,6 +50,7 @@
   <div class="row relay"><span id="relay">Server: …</span><button id="relaybtn" style="flex:none;padding:4px 10px" disabled>…</button></div>
   <div class="row relay" id="delayrow" hidden><span>Server music delay at cut: <b id="delay">…</b> ms</span><button id="delaydown" style="flex:none;padding:4px 10px">−</button><button id="delayup" style="flex:none;padding:4px 10px">+</button></div>
   <div class="load" id="load" hidden></div>
+  <div class="load" id="clock" hidden></div>
   <div class="now" id="now"><div class="meta">Connecting…</div></div>
 
   <div class="row">
@@ -247,6 +248,22 @@ function renderLoad(m) {
 const loadCall = () => fetch('/api/music/server').then(r => r.ok ? r.json() : null).then(renderLoad).catch(() => renderLoad(null));
 loadCall();
 setInterval(loadCall, 2000);
+
+// heure commune : écart de l'horloge de chaque suiveur (le Mac) avec le cerveau, mesuré par la séance (étape 1
+// de la synchro maître / esclave) ; à ± dispersion près, l'aller-retour dit la qualité de la liaison
+function renderClock(list) {
+  const box = $('clock');
+  if (!Array.isArray(list) || !list.length) { box.hidden = true; return; }
+  box.hidden = false;
+  const ms = v => v === null || v === undefined ? '…' : (v > 0 ? '+' : '') + v.toFixed(1);
+  box.innerHTML = list.map(c =>
+    `Clock ${esc(c.name)}: offset <b>${ms(c.offsetMs)} ms</b>` +
+    ` <span title="spread of the offsets of the 5 shortest round trips, last minute">± ${c.spreadMs === null ? '…' : c.spreadMs.toFixed(1)}</span>` +
+    ` · round trip ${c.rttMs === null ? '…' : Math.round(c.rttMs)} ms`).join('<br>');
+}
+const clockCall = () => fetch('/api/music/clock').then(r => r.ok ? r.json() : null).then(renderClock).catch(() => renderClock(null));
+clockCall();
+setInterval(clockCall, 2000);
 
 function listen() {
   const es = new EventSource('/api/music/events');

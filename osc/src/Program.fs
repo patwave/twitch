@@ -213,6 +213,8 @@ let main args =
                     ctx.Response.StatusCode <- 400
                     ctx.Response.WriteAsJsonAsync {| error = e.Message |}
             app.MapGet("/api/music/bank", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Bank()))) |> ignore
+            // heure commune : écart d'horloge de chaque suiveur avec le cerveau
+            app.MapGet("/api/music/clock", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Hub.Horloges()))) |> ignore
             app.MapGet("/api/music/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync(fst (music.Snapshot())))) |> ignore
             app.MapPost("/api/music/play", route (fun ctx ->
                 task {

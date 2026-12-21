@@ -33,3 +33,6 @@ services:
       - ./music.sh:/usr/local/bin/music.sh:ro
       # les patchs Pd, montés de même : un patch corrigé se déploie par une copie et un redémarrage
       - ../pd:/srv/twitch/pd:ro
+      # le cerveau, compilé sur le Mac (dotnet publish osc -r linux-arm64 --self-contained) et recopié dans
+      # server/brain : déployé sans compiler sur Oracle ; ce dossier doit exister, sinon le conteneur démarre sans cerveau
+      - ./brain:/srv/brain:ro

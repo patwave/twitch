@@ -5,3 +5,6 @@
 .claude/settings.local.json
 bin/
 obj/
+
+# cerveau compilé pour Oracle (server/compose.yaml), jamais commité
+server/brain/

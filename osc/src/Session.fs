@@ -8,7 +8,9 @@
 /// - cerveau → suiveur : prepare {id, movement, bar} (charger ce mouvement, chemin relatif à la banque, à
 ///   partir de la mesure bar ; 0 = du début), start {id}, adopt {id} (le suiveur joue déjà le bon mouvement,
 ///   au bon endroit : il continue), stop, pause {on}, volume {value} ;
-/// - suiveur → cerveau : hello {movement, bar} (à chaque connexion : ce qu'il joue), ready {id, bar}.
+/// - suiveur → cerveau : hello {movement, bar} (à chaque connexion : ce qu'il joue), ready {id, bar} ;
+/// - heure commune, dans les deux sens : clock {t0, offset, rtt} du suiveur toutes les 2 s (son heure, et sa
+///   dernière estimation de l'écart, pour le dock), le cerveau répond clock {t0, t1} avec la sienne.
 ///
 /// Départ commun d'un mouvement : le cerveau, ses sons chargés, envoie prepare à tous et attend leur ready
 /// (MUSIC_SYNC_WAIT au plus), puis start à tous et part lui-même. Un suiveur en retard ou reconnecté rejoint
@@ -72,6 +74,14 @@ let private entier (e: JsonElement) (nom: string) =
     | true, v when v.ValueKind = JsonValueKind.Number -> v.GetInt64()
     | _ -> -1L
 
+let private nombre (e: JsonElement) (nom: string) =
+    match e.TryGetProperty nom with
+    | true, v when v.ValueKind = JsonValueKind.Number -> v.GetDouble()
+    | _ -> nan
+
+/// Heure murale en ms (UTC, précision de la microseconde) : celle que les deux sites comparent.
+let private maintenant () = float DateTime.UtcNow.Ticks / 10000.0
+
 let private booleen (e: JsonElement) (nom: string) =
     match e.TryGetProperty nom with
     | true, v -> v.ValueKind = JsonValueKind.True
@@ -88,7 +98,12 @@ type private Suiveur =
       mutable Pret: int64 * int
       /// rejoindre : mesure de départ attendue (-1 : rien en attente), et l'avance utilisée
       mutable Rejoint: int
-      mutable Avance: int }
+      mutable Avance: int
+      /// écart de son horloge avec celle du cerveau (ms, à ajouter à son heure), aller-retour, dispersion ;
+      /// estimés par le suiveur (nan : pas encore)
+      mutable Ecart: float
+      mutable AllerRetour: float
+      mutable Dispersion: float }
 
 /// Les suiveurs du cerveau. Appelé par le fil du lecteur (Depart, Mesure, Fin) et par les liaisons.
 type Hub(config: Config, racine: string) =
@@ -134,7 +149,8 @@ type Hub(config: Config, racine: string) =
     /// Liaison d'un suiveur, jusqu'à sa fermeture.
     member _.Accueillir(ws: WebSocket, nom: string, ct: CancellationToken) : Task =
         task {
-            let s = { Ws = ws; Envoi = new SemaphoreSlim(1); Nom = nom; Pret = (-1L, -1); Rejoint = -1; Avance = config.Music.JoinBars }
+            let s = { Ws = ws; Envoi = new SemaphoreSlim(1); Nom = nom; Pret = (-1L, -1); Rejoint = -1; Avance = config.Music.JoinBars
+                      Ecart = nan; AllerRetour = nan; Dispersion = nan }
             lock verrou (fun () -> suiveurs.Add s)
             printfn "session: follower %s connected" nom
             try
@@ -161,6 +177,12 @@ type Hub(config: Config, racine: string) =
                                 | Some(id, mvt) -> envoyer s {| ``type`` = "prepare"; id = id; movement = mvt; bar = 0 |}
                                 | None -> if chaine m "movement" <> "" then envoyer s {| ``type`` = "stop" |}
                             | "ready" -> pretRecu s (entier m "id") (int (entier m "bar"))
+                            | "clock" ->
+                                // répondre d'abord, au plus près de la réception : le temps passé ici compte dans l'écart
+                                envoyer s {| ``type`` = "clock"; t0 = nombre m "t0"; t1 = maintenant () |}
+                                s.Ecart <- nombre m "offset"
+                                s.AllerRetour <- nombre m "rtt"
+                                s.Dispersion <- nombre m "spread"
                             | autre -> eprintfn "session: unknown message %s from %s" autre nom
                 with e -> eprintfn "session: %s: %s" nom e.Message
             finally
@@ -169,6 +191,11 @@ type Hub(config: Config, racine: string) =
         }
 
     member _.Followers = lock verrou (fun () -> suiveurs.Count)
+
+    /// Écart d'horloge de chaque suiveur, pour le dock (null : pas encore estimé).
+    member _.Horloges() =
+        let ms (x: float) = if Double.IsNaN x then Nullable() else Nullable(Math.Round(x, 2))
+        tous () |> List.map (fun s -> {| name = s.Nom; offsetMs = ms s.Ecart; rttMs = ms s.AllerRetour; spreadMs = ms s.Dispersion |})
 
     /// Départ commun : appelé par le lecteur du cerveau, ses sons chargés. Attend le ready des suiveurs
     /// (MUSIC_SYNC_WAIT au plus, ou jusqu'à `annule`), puis leur envoie start. Rend false si annulé.
@@ -251,6 +278,32 @@ let private tunnel (config: Config) =
                 Thread.Sleep 3000), IsBackground = true, Name = "tunnel")
     t.Start()
 
+/// Écart entre l'horloge de ce poste et celle du cerveau, mesuré comme NTP : pour un aller-retour parti à t0
+/// (ici), daté t1 là-bas, revenu à t2 (ici), l'écart vaut t1 − (t0 + t2) / 2, à la dissymétrie du trajet près.
+/// Les trajets les plus courts sont les moins dissymétriques : on retient l'échantillon de plus court
+/// aller-retour sur la dernière minute (30 échantillons), et la dispersion des écarts des 5 plus courts.
+type private Estimation = { Ecart: float; AllerRetour: float; Dispersion: float }
+
+type private Horloge() =
+    let echantillons = Collections.Generic.Queue<float * float>()   // (aller-retour, écart)
+    let mutable estimation = { Ecart = nan; AllerRetour = nan; Dispersion = nan }
+    let mutable dernierJournal = DateTime.MinValue
+    member _.Estimation = estimation
+    member _.Reponse(t0: float, t1: float, t2: float) =
+        if not (Double.IsNaN t0 || Double.IsNaN t1) then
+            let e =
+                lock echantillons (fun () ->
+                    echantillons.Enqueue((t2 - t0, t1 - (t0 + t2) / 2.0))
+                    while echantillons.Count > 30 do echantillons.Dequeue() |> ignore
+                    let tries = echantillons |> Seq.sortBy fst |> Array.ofSeq
+                    let meilleurs = tries |> Array.truncate 5 |> Array.map snd
+                    { AllerRetour = fst tries[0]; Ecart = snd tries[0]
+                      Dispersion = if meilleurs.Length > 1 then Array.max meilleurs - Array.min meilleurs else nan })
+            estimation <- e
+            if DateTime.UtcNow - dernierJournal > TimeSpan.FromMinutes 1.0 then
+                dernierJournal <- DateTime.UtcNow
+                printfn "session: clock offset %+.2f ms from the brain (round trip %.1f ms, spread %.2f ms)" e.Ecart e.AllerRetour e.Dispersion
+
 /// État du suiveur (affiché dans le journal ; le dock montre celui du cerveau).
 type private Lecture =
     { mutable Id: int64
@@ -270,6 +323,7 @@ let suivre (config: Config) =
         else tunnel config
 
     let commandes = ConcurrentQueue<Player.Commande>()
+    let horloge = Horloge()
     let verrou = obj ()
     let mutable fil: Thread option = None
     let mutable lecture: Lecture option = None
@@ -357,7 +411,21 @@ let suivre (config: Config) =
         | "volume" ->
             volume <- int (entier m "value")
             commandes.Enqueue(Player.Volume volume)
+        | "clock" -> horloge.Reponse(nombre m "t0", nombre m "t1", maintenant ())
         | autre -> eprintfn "session: unknown message %s" autre
+
+    // heure commune : un aller-retour toutes les 2 s, tant que la liaison est ouverte
+    let tic =
+        Thread((fun () ->
+            while true do
+                Thread.Sleep 2000
+                try
+                    let e = horloge.Estimation
+                    // JSON n'a pas de NaN : null tant qu'il n'y a pas d'estimation
+                    let ms (x: float) = if Double.IsNaN x then Nullable() else Nullable x
+                    envoyer {| ``type`` = "clock"; t0 = maintenant (); offset = ms e.Ecart; rtt = ms e.AllerRetour; spread = ms e.Dispersion |}
+                with e -> eprintfn "session: clock: %s" e.Message), IsBackground = true, Name = "clock")
+    tic.Start()
 
     let t =
         Thread((fun () ->
