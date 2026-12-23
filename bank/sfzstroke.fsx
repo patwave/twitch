@@ -166,7 +166,7 @@ let varier (r: Region) =
         let depart = max (if couche r = 1 then 0.12 else 0.0) (t - 0.02)
         [ ""; "<region>"; "hicc102=63"; "locc20=32"
           sprintf "volume=%s" ((cibles[couche r] - etabli + liaisonDb).ToString("0.0", inv))
-          sprintf "offset=%d" (int (depart * float (frequence (chemin r)))); "ampeg_attack=0.04" ]
+          sprintf "offset=%d" (int (depart * float (frequence (chemin r)))); "ampeg_attack=0.04"; "ampeg_attack_oncc23=1" ]   // 23 : entrée fondue (respirerArchet, Player.fs)
         @ (r.Bloc.Tail |> sans [ "volume"; "offset" ] |> List.filter (fun l -> l.Trim() <> "")) @ [ "" ])
     @ (choix |> List.mapi (fun i v ->
         let c = chemin v

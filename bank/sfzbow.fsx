@@ -122,7 +122,7 @@ let resultat =
             let region bas haut saut =
                 "<region>" :: sprintf "locc20=%d" bas :: sprintf "hicc20=%d" haut
                 :: (match saut with
-                    | Some n -> [ sprintf "offset=%d" n; "offset_oncc102=0"; "ampeg_attack=0.015"; "ampeg_attack_oncc102=0" ]
+                    | Some n -> [ sprintf "offset=%d" n; "offset_oncc102=0"; "ampeg_attack=0.015"; "ampeg_attack_oncc102=0"; "ampeg_attack_oncc23=1"; "offset_oncc23=150000" ]   // 23 : entrée fondue, l'archet déjà installé (respirerArchet, Player.fs)
                     | None -> [ "volume_oncc102=-6" ])
                 @ corps
             if entier "hivel" 127 b < 127 then

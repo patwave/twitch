@@ -231,11 +231,18 @@ sfzstroke.fsx $V/SViolin-KS-bow.sfz "Sustain Vibrato" --trill-db -3.5 --short 0.
 sfzstroke.fsx $V/ViolinEns-KS-xfade.sfz Sustain --onset Spiccato --trill-db -5.5 --slur-db 3 --tremolo Tremolo --out ViolinEns-KS-stroke.sfz
     (violons II : --rotate 1 --out ViolinEns-KS-stroke-2.sfz ; altos : ViolaEns ; violoncelles : CelloEns et --tremolo-trim 45=-3)
 sfzcenter.fsx $V/<chaque instrument obtenu>
+sfzeven.fsx $V/<chaque violon solo recentré> "Sustain Vibrato"
 ```
 
 À la lecture, `bank play` tire le reste de la partition, d'après ces clés du son dans `instrumentation.toml` :
 
 - `slurs` : liaisons (contrôleur 20) ; `tremolo_below_ms` : notes répétées jouées avec le trémolo enregistré (contrôleur 21) ;
+- `bow = { gap_ms, slur_ms }` : silence après une liaison et entrée fondue des notes liées (contrôleur 23), à partir de 0,3 s : sur des
+  doubles croches, ils hachent le trait. Sans eux, on entend les coups d'archet à l'envers dans un mouvement lent. Une voix du descriptif peut le remplacer et ajouter, pour un mouvement
+  lent, `every_stroke` (silence avant tous les coups d'archet) et `held_trills` (trille sur une seule note tenue dont la hauteur
+  alterne : l'archet ne rebondit pas ; `trill_db` règle son niveau) ;
+- `even = { from_bar, amount }`, dans une voix du descriptif aussi : prises alternées ramenées au même niveau à partir d'une mesure
+  (contrôleur 24) ;
 - `written_trill = { rubato, swell }` : battement écrit en toutes notes, qui s'anime et enfle au lieu de rester égal ;
 - `ensemble` : `repeat_gap_ms` (silence avant une note rejouée), `drift_ms` et `note_ms` (pupitres légèrement décalés),
   `trill_start_drop` (première note des trilles), `rebow_s` (changement d'archet des notes trop longues, contrôleur 22).

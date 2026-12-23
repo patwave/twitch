@@ -48,7 +48,25 @@ open Tomlyn.Model
 /// jouée avec le trémolo enregistré (contrôleur 21, SFZ de bank/sfzstroke.fsx --tremolo). 0 : jamais.
 /// Battement : `written_trill = { rubato = 0.2, swell = 12 }` dans un sfz : un battement écrit en toutes notes (deux hauteurs voisines
 /// alternées, à moins de 90 ms) part et finit plus lent que son milieu (rubato, part de l'écart), et enfle puis retombe (swell, en vélocité).
-type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Famille: string; Libelle: string }
+/// Archet : `bow = { gap_ms = 110, slur_ms = 120 }` dans un sfz qui suit les liaisons : silence après une liaison, avant le coup
+/// d'archet suivant ; entrée fondue des notes liées, sous la précédente qui se prolonge (contrôleur 23 des SFZ de bank/sfzbow.fsx et
+/// sfzstroke.fsx). Une voix du descriptif peut le remplacer, et ajouter pour un mouvement lent every_stroke = true (silence avant tous
+/// les coups d'archet) et held_trills = true (trilles sur une seule note tenue dont la hauteur alterne, archet posé), à trill_db près du niveau des autres notes. Sans eux, la note liée entre d'un coup et la détachée se
+/// fond dans la précédente : on entend les coups d'archet à l'envers.
+/// Prises : `even = { from_bar = 14, amount = 1.0 }` d'une voix du descriptif : à partir de cette mesure, les prises alternées de
+/// l'instrument sont ramenées au même niveau (contrôleur 24, SFZ de bank/sfzeven.fsx) ; amount de 0 à 1.
+type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Archet: (float * float * bool * bool * float) option; Prises: (int * float) option; Famille: string; Libelle: string }
+
+/// `bow` d'un son ou d'une voix : silence (ms), fondu (ms), silence avant tous les coups d'archet, trilles tenues.
+let private lireArchet (ou: string) (x: obj) =
+    match x with
+    | :? TomlTable as b when b.Keys |> Seq.forall (fun k -> List.contains k [ "gap_ms"; "slur_ms"; "every_stroke"; "held_trills"; "trill_db" ]) ->
+        let ms (cle: string) = match b.TryGetValue cle with | true, (:? int64 as n) when n >= 0L && n <= 1000L -> float n | true, x -> failwithf "%s: bow %s %O, expected 0-1000" ou cle x | _ -> 0.0
+        let oui (cle: string) = match b.TryGetValue cle with | true, (:? bool as t) -> t | true, x -> failwithf "%s: bow %s %O, expected true or false" ou cle x | _ -> false
+        let niveau = match b.TryGetValue "trill_db" with | true, (:? int64 as n) when n >= -24L && n <= 6L -> float n | true, (:? float as x) when x >= -24.0 && x <= 6.0 -> x | true, x -> failwithf "%s: bow trill_db %O, expected -24 to 6" ou x | _ -> 0.0
+        if b.ContainsKey "trill_db" && not (oui "held_trills") then failwithf "%s: bow trill_db needs held_trills = true" ou
+        Some(ms "gap_ms", ms "slur_ms", oui "every_stroke", oui "held_trills", niveau)
+    | x -> failwithf "%s: bow %O, expected { gap_ms?, slur_ms?, every_stroke?, held_trills?, trill_db? }" ou x
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -241,6 +259,11 @@ let lireCatalogue (racineBanque: string) =
                 Some(ms "repeat_gap_ms", ms "drift_ms", ms "note_ms", ms "trill_start_drop", ms "rebow_s")
             | true, x -> failwithf "instrumentation.toml: %s: ensemble %O, expected { repeat_gap_ms?, drift_ms?, note_ms?, trill_start_drop?, rebow_s? } in an sfz" nom x
             | _ -> None
+        let archet =
+            match sfont.TryGetValue "bow" with
+            | true, x when liaisons -> lireArchet (sprintf "instrumentation.toml: %s" nom) x
+            | true, _ -> failwithf "instrumentation.toml: %s: bow needs slurs = true" nom
+            | _ -> None
         let tremolo =
             match sfont.TryGetValue "tremolo_below_ms" with
             | true, (:? int64 as n) when estSfz && n >= 0L -> float n
@@ -261,7 +284,7 @@ let lireCatalogue (racineBanque: string) =
             | _ -> if estVst then familleParNom (vst + " " + nom) elif estSfz then familleParNom sfz else familleGM banque programme
         // son libre qui remplace un VST là où les plugins manquent (serveur Linux) : `fallback = "grand-piano"`
         let repli = if not estVst then "" else match sfont.TryGetValue "fallback" with | true, (:? string as s) -> s | _ -> ""
-        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Liaisons = liaisons; Ensemble = ensemble; Tremolo = tremolo; Battement = battement; Famille = famille; Libelle = "" }, repli ]
+        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Liaisons = liaisons; Ensemble = ensemble; Tremolo = tremolo; Battement = battement; Archet = archet; Prises = None; Famille = famille; Libelle = "" }, repli ]
     |> fun liste ->
         let catalogue = liste |> List.map (fun (nom, r, _) -> nom, r) |> Map.ofList
         // BANK_VST=false (serveur sans plugins) : chaque son VST joue son repli libre
@@ -315,7 +338,7 @@ let presetsSf2 (chemin: string) =
 let private brut soundfont banque programme sfz famille libelle =
     { Soundfont = soundfont; Banque = banque; Programme = programme; Trille = "notes"; TrilleVelocite = 0; Resonance = 0.0
       Volume = 100; Sfz = sfz; Vst = ""; Preset = ""; Salle = (if sfz <> "" then 64 else 0); Seuil = 0.0; Ratio = 1.0
-      Gain = 0.0; Courbe = []; Articulations = None; Liaisons = false; Ensemble = None; Tremolo = 0.0; Battement = None; Famille = famille; Libelle = libelle }
+      Gain = 0.0; Courbe = []; Articulations = None; Liaisons = false; Ensemble = None; Tremolo = 0.0; Battement = None; Archet = None; Prises = None; Famille = famille; Libelle = libelle }
 
 /// Sons bruts du dossier soundfonts de la banque, hors ceux que le catalogue rend déjà : les presets des
 /// soundfonts chargées par le lecteur (deux au plus) et tous les instruments SFZ (un nom de fichier avec une
@@ -448,6 +471,24 @@ let voixPour (racineBanque: string) (midi: string) =
                 | _ -> rendu.Volume
             // `hall` de la voix (0-127) : son envoi vers la salle, à la place de celui du son
             let rendu = match v.TryGetValue "hall" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> { rendu with Salle = int n } | _ -> rendu
+            let rendu =
+                match v.TryGetValue "bow" with
+                | true, x when rendu.Liaisons -> { rendu with Archet = lireArchet (sprintf "%s: voice %s" (Path.GetFileName descriptif) piste) x }
+                | true, _ -> failwithf "%s: voice %s: bow needs a sound with slurs" (Path.GetFileName descriptif) piste
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "even" with
+                | true, (:? TomlTable as e) when rendu.Sfz <> "" && e.Keys |> Seq.forall (fun k -> k = "from_bar" || k = "amount") ->
+                    let mesure = match e.TryGetValue "from_bar" with | true, (:? int64 as n) when n >= 0L -> int n | true, x -> failwithf "%s: voice %s: even from_bar %O, expected a bar number" (Path.GetFileName descriptif) piste x | _ -> 0
+                    let part =
+                        match e.TryGetValue "amount" with
+                        | true, (:? float as x) when x >= 0.0 && x <= 1.0 -> x
+                        | true, (:? int64 as n) when n = 0L || n = 1L -> float n
+                        | true, x -> failwithf "%s: voice %s: even amount %O, expected 0 to 1" (Path.GetFileName descriptif) piste x
+                        | _ -> 1.0
+                    { rendu with Prises = Some(mesure, part) }
+                | true, x -> failwithf "%s: voice %s: even %O, expected { from_bar?, amount? } on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
             let place =
                 match v.TryGetValue "place" with
                 | true, (:? int64 as n) when n >= -100L && n <= 100L -> int n
