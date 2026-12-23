@@ -122,6 +122,11 @@ Pour tout le mouvement, en proportion : `tempo_scale = 0.92` (en tête du descri
 des indications ; les `[[tempo]]` restent tels qu'écrits. Pendant `bank play`, `+` / `-` règlent la vitesse (2 %, `*` / `/` : 10 %) et
 `s` la reporte dans `tempo_scale`, puis `bank run` régénère la version jouée.
 
+Pour un seul mouvement, sans toucher aux autres : son descriptif peut remplacer des valeurs d'`interpretation.toml`, section par
+section (`[interpretation.phrase]`, `[interpretation.ornaments.trill]`…), et ajouter des nuances que l'édition n'écrit pas, à toutes
+les portées, soliste compris (`[[interpretation.added_dynamics]]` : `bar`, `beat`, `level`). Une clé inconnue est refusée. C'est
+`bank run` qui les lit, pas `interpret.fsx` lancé seul. Exemple : le Printemps I, réglé pour les cordes VSCO.
+
 ## Écouter
 
 Pd joue, le F# commande : ouvrir `pd/stream.pd`, puis

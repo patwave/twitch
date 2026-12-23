@@ -56,10 +56,75 @@ let construire racine (o: Oeuvre) =
     |> fun t -> Empreintes.tracer t "build" (entreesConstruire racine o) (sortiesConstruire o)
     |> Empreintes.ecrire o.Dossier
 
+/// Réglages d'interprétation propres à un mouvement, dans son descriptif : [interpretation.<section>] remplace des valeurs
+/// d'interpretation.toml pour lui seul ; [[interpretation.added_dynamics]] (bar, beat = 1, level) ajoute une nuance à toutes les
+/// portées, soliste compris ([[dynamics]] ne le touche pas). Régler un morceau ne périme donc pas la banque. L'interprétation se fait
+/// dans une banque temporaire qui porte ces valeurs ; seule la version jouée en revient.
+let private interpreterAvecReglages racine (mid: string) =
+    let propres =
+        match (Tomlyn.Toml.ToModel(File.ReadAllText(descriptif mid))).TryGetValue "interpretation" with
+        | true, (:? Tomlyn.Model.TomlTable as t) -> Some t
+        | true, _ -> failwith "[interpretation] in the description: a table is expected"
+        | _ -> None
+    match propres with
+    | None -> Interpret.run [| mid |]
+    | Some propres ->
+        let table = Interpretation.lireTable racine
+        /// Remplace dans `cible` les valeurs de `source` ; une clé absente d'interpretation.toml est une faute de frappe.
+        let rec remplacer (chemin: string) (cible: Tomlyn.Model.TomlTable) (source: Tomlyn.Model.TomlTable) =
+            for KeyValue(k, v) in source do
+                if chemin <> "" || k <> "added_dynamics" then
+                    if not (cible.ContainsKey k) then failwithf "[interpretation%s] in the description: %s is not in interpretation.toml" chemin k
+                    match cible[k], v with
+                    | (:? Tomlyn.Model.TomlTable as c), (:? Tomlyn.Model.TomlTable as s) -> remplacer (chemin + "." + k) c s
+                    | (:? Tomlyn.Model.TomlTable), _ | _, (:? Tomlyn.Model.TomlTable) -> failwithf "[interpretation%s] in the description: %s has the wrong type" chemin k
+                    | _ -> cible[k] <- v
+        remplacer "" table propres
+        let ajouts =
+            match propres.TryGetValue "added_dynamics" with
+            | true, (:? Tomlyn.Model.TomlTableArray as a) ->
+                let f = Midi.lire mid
+                let sigs = Midi.signatures f
+                let fin = f.Pistes |> List.collect (fun p -> p.Evenements) |> List.fold (fun m h -> max m h.Tick) 0
+                let portees = f.Pistes |> List.filter (fun p -> not (fst (Midi.notes p)).IsEmpty) |> List.map Midi.portee |> List.distinct
+                [ for c in a do
+                    let mesure = int (Interpretation.nombre c "bar")
+                    let temps = if c.ContainsKey "beat" then Interpretation.nombre c "beat" else 1.0
+                    let niveau = string c["level"]
+                    let signe =
+                        match niveau with
+                        | "pianissimo" -> "pp" | "piano" -> "p" | "mezzo-piano" -> "mp" | "mezzo-forte" -> "mf" | "forte" -> "f" | "fortissimo" -> "ff"
+                        | _ -> failwithf "[[interpretation.added_dynamics]] bar = %d: unknown level %s" mesure niveau
+                    let pas = f.Division / 8
+                    let tick =
+                        seq { 0 .. pas .. fin }
+                        |> Seq.tryFind (fun t -> let (m, b, _, _) = Midi.position f.Division sigs t in (m, float b) >= (mesure, temps - 1.0))
+                        |> Option.defaultWith (fun () -> failwithf "[[interpretation.added_dynamics]] bar = %d: after the end" mesure)
+                    let rondes = (float tick / float (4 * f.Division)).ToString("F8", Globalization.CultureInfo.InvariantCulture)
+                    for p in portees -> String.Join("\t", [ rondes; p; "-"; "dynamic"; signe ]) ]
+            | true, _ -> failwith "[[interpretation.added_dynamics]] in the description: an array of tables is expected"
+            | _ -> []
+        let tmp = Path.Combine(Path.GetTempPath(), "interpret-bank-" + Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory tmp |> ignore
+        try
+            for n in [ "bank.json"; "halls.toml"; "instrumentation.toml" ] do
+                let c = Path.Combine(racine, n)
+                if File.Exists c then File.Copy(c, Path.Combine(tmp, n))
+            File.WriteAllText(Path.Combine(tmp, "interpretation.toml"), Tomlyn.Toml.FromModel table)
+            let copie = Path.Combine(tmp, Path.GetFileName mid)
+            File.Copy(mid, copie)
+            File.Copy(descriptif mid, descriptif copie)
+            File.WriteAllLines(evenements copie, Array.append (File.ReadAllLines(evenements mid)) (Array.ofList ajouts))
+            printfn "  own interpretation settings, %d added dynamic(s)" (ajouts |> List.length)
+            Interpret.run [| copie |]
+            File.Copy(joue copie, joue mid, true)
+        finally
+            Directory.Delete(tmp, true)
+
 /// Interprète un mouvement et note ses empreintes.
 let interpreter racine (o: Oeuvre) (mid: string) =
     // dans le processus de la CLI (Interpret.fs compilé) : plus de dotnet fsi par étape
-    try Interpret.run [| mid |]
+    try interpreterAvecReglages racine mid
     with e -> failwithf "%s: interpretation failed: %s" (Path.GetFileName mid) e.Message
     // tempo_scale lu au moment où la version jouée est faite, noté avec ses empreintes (voir bank play)
     let echelle = try Instrumentation.lireEchelleTempo mid with _ -> 1.0
