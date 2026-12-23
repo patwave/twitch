@@ -96,6 +96,8 @@ type EtatLecture =
       next: string list         // ce qui suit dans la sélection ou la boucle
       coming: string            // morceau en préparation, qui remplacera movement à son départ ; "" : aucun
       comingPlay: int64
+      sounds: Map<string, string>         // sons choisis pour cette lecture (voix → son), à la place du descriptif
+      comingSounds: Map<string, string>   // ceux du morceau en préparation
       startsAt: float           // heure de son départ (ms, heure du maître) ; 0 : pas encore fixée
       anchorAt: float
       anchorPos: float          // position dans le fichier entier (s) à anchorAt
@@ -140,6 +142,7 @@ type Hub(config: Config, racine: string) =
 
     let relatif (partition: string) = Path.GetRelativePath(racine, partition).Replace('\\', '/')
 
+    let mutable relais: Map<string, string> option = None
     // état partagé : diffusé à chaque changement, et rappelé toutes les secondes (un état perdu est rattrapé)
     let mutable etat: EtatLecture option = None
     let diffuserEtat () = etat |> Option.iter (fun e -> diffuser {| ``type`` = "state"; state = e |})
@@ -152,7 +155,7 @@ type Hub(config: Config, racine: string) =
 
     let vide =
         { version = 0L; term = 1L; master = "brain"; play = 0L; movement = ""; rank = 0; total = 0; background = false; next = []
-          coming = ""; comingPlay = 0L; startsAt = 0.0; anchorAt = 0.0; anchorPos = 0.0; speed = 100; paused = false; volume = 85 }
+          coming = ""; comingPlay = 0L; sounds = Map.empty; comingSounds = Map.empty; startsAt = 0.0; anchorAt = 0.0; anchorPos = 0.0; speed = 100; paused = false; volume = 85 }
     /// Change l'état et le diffuse tout de suite.
     let changer (f: EtatLecture -> EtatLecture) =
         let a = etat |> Option.defaultValue vide
@@ -201,11 +204,11 @@ type Hub(config: Config, racine: string) =
         let ms (x: float) = if Double.IsNaN x then Nullable() else Nullable(Math.Round(x, 2))
         tous () |> List.map (fun s -> {| name = s.Nom; offsetMs = ms s.Ecart; rttMs = ms s.AllerRetour; spreadMs = ms s.Dispersion; driftMs = ms s.Derive |})
 
-    /// Le lecteur du cerveau prépare ce morceau : les suiveurs le chargent en même temps que lui.
-    member _.Annoncer(partition: string) =
+    /// Le lecteur du cerveau prépare ce morceau, avec ces sons : les suiveurs le chargent en même temps que lui.
+    member _.Annoncer(partition: string, sons: Map<string, string>) =
         // un numéro qui ne revient pas, même après un redémarrage du cerveau
         dernierPlay <- max (dernierPlay + 1L) (int64 (maintenant ()))
-        changer (fun e -> { e with coming = relatif partition; comingPlay = dernierPlay; startsAt = 0.0 })
+        changer (fun e -> { e with coming = relatif partition; comingPlay = dernierPlay; comingSounds = sons; startsAt = 0.0 })
 
     /// Ses sons sont chargés : attend les suiveurs (MUSIC_SYNC_WAIT au plus, ou jusqu'à `annule` ; le morceau
     /// précédent joue encore), puis fixe l'heure du départ, assez loin pour que l'annonce leur arrive.
@@ -230,6 +233,10 @@ type Hub(config: Config, racine: string) =
             | Some e when maintenant () >= e.startsAt -> Player.Libre
             | _ -> Player.Inconnue
 
+    /// Le lecteur a changé de sons, ou sauté ailleurs, en plein morceau : pour un suiveur c'est une autre lecture, qu'il rejoint
+    /// en route. Diffusé avec la nouvelle position, au prochain état publié.
+    member _.Relais(sons: Map<string, string>) = relais <- Some sons
+
     /// État publié par le lecteur du cerveau : `suite`, les partitions de la passe en cours (le rang y désigne la
     /// courante). Diffusé tout de suite si quelque chose a changé ; sinon seule l'ancre avance, pour le rappel.
     member _.Etat(p: Player.Etat, suite: string list, fond: bool) =
@@ -238,12 +245,17 @@ type Hub(config: Config, racine: string) =
             let a = etat |> Option.defaultValue vide
             // premier état depuis le départ fixé : le morceau annoncé est celui qui joue
             let play, mvt, parti = if a.comingPlay <> 0L && a.startsAt > 0.0 then a.comingPlay, a.coming, true else a.play, a.movement, false
+            let relaye = if parti then None else relais
+            relais <- None
+            let play = if relaye.IsSome then (dernierPlay <- max (dernierPlay + 1L) (int64 (maintenant ())); dernierPlay) else play
             let n =
                 { a with
                     play = play; movement = mvt; rank = p.Rang; total = p.Total; background = fond
                     next = suite |> List.skip (min suite.Length p.Rang) |> List.map relatif
                     coming = (if parti then "" else a.coming)
                     comingPlay = (if parti then 0L else a.comingPlay)
+                    sounds = (if parti then a.comingSounds else relaye |> Option.defaultValue a.sounds)
+                    comingSounds = (if parti then Map.empty else a.comingSounds)
                     startsAt = (if parti then 0.0 else a.startsAt)
                     anchorAt = float p.Instant.Ticks / 10000.0; anchorPos = p.Position
                     speed = p.Vitesse; paused = p.Pause; volume = p.Volume }
@@ -312,6 +324,7 @@ type private Horloge() =
 type private Lecture =
     { Play: int64
       Mouvement: string   // chemin relatif à la banque
+      Sons: Map<string, string>   // sons choisis pour cette lecture
       /// dernier état publié par le lecteur (None : pas encore parti) et heure du départ
       mutable Etat: Player.Etat option
       mutable Depart: DateTime
@@ -391,14 +404,24 @@ let suivre (config: Config) =
                 else Player.Inconnue
             | _ -> Player.Inconnue
 
-    let preparer (play: int64) (mvt: string) =
+    let preparer (play: int64) (mvt: string) (sons: Map<string, string>) =
         finir true
+        // un cerveau plus ancien n'envoie pas ce champ ; un son absent du catalogue de ce poste : celui du descriptif
+        let sons =
+            if isNull (box sons) || sons.IsEmpty then Map.empty
+            else
+                let catalogue = Instrumentation.lireCatalogue racine
+                sons |> Map.filter (fun voix son ->
+                    catalogue.ContainsKey son || (eprintfn "session: %s: sound %s missing here, playing the description's" voix son; false))
         let l =
-            { Play = play; Mouvement = mvt; Etat = None; Depart = DateTime.MaxValue; Annule = false; Fini = false; Reessayer = None
+            { Play = play; Mouvement = mvt; Sons = sons; Etat = None; Depart = DateTime.MaxValue; Annule = false; Fini = false; Reessayer = None
               Pause = false; Rattrapage = 1.0; Derive = nan }
         lecture <- Some l
         let seance: Player.Seance =
-            { Annoncer = ignore
+            { Relais = ignore
+              Inserer = fun () -> None   // le cerveau dit tout ce qui se joue
+              Sons = fun _ -> sons
+              Annoncer = ignore
               Pret = fun _ ->
                 envoyer {| ``type`` = "ready"; play = play; ok = true |}
                 printfn "session: ready for %s" mvt
@@ -442,7 +465,7 @@ let suivre (config: Config) =
                 let age = (t - l.Depart).TotalSeconds
                 if abs l.Derive > deriveMax && age > 15.0 then
                     printfn "session: %.0f ms off, joining again" l.Derive
-                    preparer l.Play l.Mouvement
+                    preparer l.Play l.Mouvement l.Sons
                 elif age > 3.0 then
                     // hystérésis : l'écart d'horloge estimé bouge de quelques ms, on ne court pas après
                     let actif = l.Rattrapage <> 1.0
@@ -462,7 +485,7 @@ let suivre (config: Config) =
             if e.volume <> volume then
                 volume <- e.volume
                 commandes.Enqueue(Player.Volume volume)
-            let play, mvt = if e.comingPlay <> 0L then e.comingPlay, e.coming else e.play, e.movement
+            let play, mvt, sons = if e.comingPlay <> 0L then e.comingPlay, e.coming, e.comingSounds else e.play, e.movement, e.sounds
             match lecture with
             | None when mvt = "" -> ()
             | Some _ when mvt = "" ->
@@ -470,9 +493,9 @@ let suivre (config: Config) =
                 lecture <- None
             | Some l when l.Play = play ->
                 match l.Reessayer with
-                | Some quand when l.Fini -> if DateTime.UtcNow >= quand then preparer play mvt
+                | Some quand when l.Fini -> if DateTime.UtcNow >= quand then preparer play mvt sons
                 | _ -> suivi l e
-            | _ -> preparer play mvt
+            | _ -> preparer play mvt sons
     // sur son propre fil : un changement de morceau attend le lecteur, et la liaison doit continuer de répondre
     let reveil = new AutoResetEvent(false)
     let boucle =

@@ -175,6 +175,11 @@ réponse impulsionnelle mesurée (`ir`) et ses sources. Chaque œuvre choisit la
 Ces rendus se font au moment de jouer, dans un fichier temporaire : le MIDI de la banque ne change pas, et
 changer le catalogue ne demande pas de `bank run`.
 
+Essayer un autre son dès le départ, sans toucher au descriptif : `bank play 53 --sound "solo:=flute"` (la voix est sa piste
+dans le descriptif, `<piste>/solo` pour les solos d'un pupitre ; plusieurs séparés par des virgules). Le jeu est calculé pour
+ce son : une technique qu'il n'a pas (coups d'archet, trémolo enregistré) est laissée de côté, et le volume de la voix garde son écart avec
+celui du son. Le dock fait de même, en arrangements signés (panneau « Sounds », voir `osc/README.md`).
+
 Régler à l'oreille pendant `bank play` : flèches gauche / droite pour choisir une voix, haut / bas pour son
 volume (0 à 127, contrôleur 7 ; 100 par défaut, le niveau de la soundfont), `<` / `>` pour passer d'un son du
 catalogue à l'autre, `m` pour la couper. `s` écrit le résultat dans le descriptif du mouvement, avec la vitesse (`+` / `-`) dans

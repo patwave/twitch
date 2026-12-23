@@ -48,6 +48,26 @@
     .load b { color: #e4e4e8; font-weight: 600; } .load .warn { color: #e3b341; } .load .bad { color: #ff7b72; }
     .load canvas { display: block; width: 100%; height: 34px; margin-top: 4px; }
     .load .drops { margin-top: 3px; }
+    /* voix du mouvement : le son choisi vaut pour sa prochaine lecture */
+    details.sounds { margin-bottom: 8px; padding: 6px 8px; border-radius: 6px; background: #2b2d34; font-size: 12px; }
+    details.sounds summary { cursor: pointer; }
+    details.sounds .count { color: #e3b341; }
+    .voice { margin-top: 6px; }
+    .voice .state { color: #a0a0aa; }
+    .voice .next { color: #e3b341; }
+    .field { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+    .field select { flex: 1; min-width: 0; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
+    .signature { color: #e3b341; font-size: 12px; margin-top: 2px; }
+    .credits { color: #a0a0aa; margin-top: 6px; }
+    .intent { color: #9ecbff; font-size: 12px; margin-top: 2px; }
+    #passagelist button { display: block; width: 100%; text-align: left; margin-top: 4px; padding: 5px 8px; font-size: 12px; font-weight: normal; }
+    #passagelist button.here { outline: 1px solid #9ecbff; }
+    #passagelist .tags { color: #a0a0aa; }
+    #playlist { padding: 6px 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; font-size: 12px; }
+    #playlist div { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+    #playlist span { flex: 1; } #playlist button { flex: none; padding: 1px 8px; font-size: 12px; }
+    li .arr { color: #e3b341; flex: none; font-size: 11px; }
+    .voice select { width: 100%; margin-top: 2px; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
   </style>
 </head>
 <body>
@@ -70,14 +90,34 @@
     <input type="range" id="volume" min="0" max="100" step="1" value="85">
     <span class="vol" id="volval">85</span>
   </div>
+  <div id="playlist" hidden></div>
+  <details class="sounds" id="passages" hidden>
+    <summary>Passages: <b id="passagecount"></b></summary>
+    <div id="passagelist"></div>
+  </details>
+  <details class="sounds" id="sounds" open>
+    <summary>Sounds: <b id="soundtitle">click a movement below</b></summary>
+    <div id="arranging" hidden>
+      <label class="field">Signed by <input type="text" id="author" maxlength="40" placeholder="your name"></label>
+      <label class="field">Version <select id="version"></select></label>
+      <div id="voices"></div>
+      <div class="credits" id="credits"></div>
+      <div class="row" style="margin:8px 0 0">
+        <button class="primary" id="switchsounds" title="The music goes on, in this version, from a coming bar">⇄ Switch to it now</button>
+        <button class="primary" id="playsounds">▶ Play this version now</button>
+        <button id="queuesounds" title="Plays once, between two movements">+ Playlist</button>
+        <button id="removesounds" title="No longer shown or played; its authors stay credited in what was made from it">Remove</button>
+      </div>
+    </div>
+  </details>
   <div class="row">
     <input type="text" id="what" placeholder="To play: 28-39 1 12, Winter, keywords">
     <label><input type="checkbox" id="loop"> loop</label>
   </div>
-  <div class="hint">Click a movement to add it, double-click to play it now.</div>
+  <div class="hint">Click a movement to add it and see its sounds, double-click to play it now.</div>
   <div class="row"><button id="engraved" title="On: Play plays every movement whose score is engraved, in a loop. Off: Play plays the field above. Clicking it never starts or stops the music.">⟳ Loop all with a score</button></div>
   <div class="row">
-    <input type="text" id="filter" placeholder="Filter the bank">
+    <input type="text" id="filter" placeholder="Filter: title, work, arranger">
     <label><input type="checkbox" id="validated" checked> validated</label>
     <span class="d" id="todocount" style="color:#a0a0aa;font-size:11px"></span>
   </div>
@@ -111,15 +151,145 @@ function renderState() {
     const title = s.title.includes(' — ') ? s.title.split(' — ') : ['', s.title];
     html = `<div class="title">${esc(title[1])}</div>` +
            `<div class="meta">${esc([s.composer, title[0]].filter(Boolean).join(" — "))}</div>` +
-           (s.background === undefined ? "" : `<div class="mode">${s.background ? "⟳ background loop: all with a score" : "▶ selection"}</div>`) +
-           `<div class="meta">${s.rank} / ${s.total} · bar ${s.bar < 0 ? '–' : s.bar}${s.paused ? ' · paused' : ''}${s.mixing ? ' · mixing…' : ''}</div>`;
+           (s.signature ? `<div class="signature">A${s.arrangement} · ${esc(s.signature)}</div>` : '') +
+           (herePassage(s) ? `<div class="intent">${esc(herePassage(s).intent || herePassage(s).tags.join(', '))}</div>` : '') +
+           (s.background === undefined || s.arrangement ? "" : `<div class="mode">${s.background ? "⟳ background loop: all with a score" : "▶ selection"}</div>`) +
+           `<div class="meta">${s.arrangement ? 'playlist' : s.rank + ' / ' + s.total} · bar ${s.bar < 0 ? '–' : s.bar}${s.paused ? ' · paused' : ''}${s.mixing ? ' · mixing…' : ''}</div>`;
   } else html = '<div class="meta">Stopped</div>';
   if (s && s.error) html += `<div class="error">${esc(s.error)}</div>`;
   $('now').innerHTML = html;
   $('play').disabled = $('next').disabled = !!(s && s.mixing);
   if (s && !volumeDragging) { $('volume').value = s.volume; $('volval').textContent = s.volume; }
   renderBank();
+  // les voix se relisent quand le mouvement change, ou qu'un choix de son est fait ou servi (ici, ailleurs)
+  if (!s) return;
+  renderPassages(s);
+  if (s.movement && s.movement !== lastPlaying) {
+    lastPlaying = s.movement;
+    // le morceau préparé vient de partir : le panneau suit de nouveau ce qui joue
+    if (selected && s.movement.replace('.played.mid', '.mid') === selected) { selected = ''; version = -1; }
+    if (!selected) version = -1;
+  }
+  if (s.arrangements !== arrangementsSeen) { arrangementsSeen = s.arrangements; loadArrangements(); }
+  const shown = selected || s.movement, key = shown + ' ' + version + ' ' + s.movement + ' ' + s.arrangements;
+  if (shown && key !== voicesKey) { voicesKey = key; loadVoices(shown); }
 }
+
+// Passages du morceau qui joue (descriptif de la banque) : où l'on est, et y aller à la prochaine mesure.
+let passages = [], passagesOf = '', passagesDrawn = '';
+const herePassage = s => s.playing && s.movement === passagesOf ? passages.find(p => p.rank === s.passage) : undefined;
+function renderPassages(s) {
+  const playing = s.playing ? s.movement : '';
+  if (playing !== passagesOf) {
+    passagesOf = playing; passages = [];
+    if (playing) fetch(`/api/music/passages?movement=${encodeURIComponent(playing)}`).then(r => r.json()).then(j => {
+      if (passagesOf === playing && j.passages) { passages = j.passages; passagesDrawn = ''; if (state) renderState(state); }
+    }).catch(() => { if (passagesOf === playing) passagesOf = ''; });
+  }
+  const off = !!s.mixing || !!s.paused, drawn = [passagesOf, passages.length, s.passage, off].join(' ');
+  if (drawn === passagesDrawn) return;   // redessiner à chaque mesure ferait perdre un clic
+  passagesDrawn = drawn;
+  $('passages').hidden = !passages.length;
+  $('passagecount').textContent = passages.length;
+  $('passagelist').innerHTML = passages.map(p =>
+    `<button data-rank="${p.rank}" class="${p.rank === s.passage ? 'here' : ''}" ${off || !p.first ? 'disabled' : ''} title="${esc(p.translation || p.verse || 'Go there at the next bar')}">` +
+    `${p.mark ? `<b>${esc(p.mark)}</b> · ` : ''}bars ${p.first}–${p.last} · ${esc(p.intent)}<br><span class="tags">${esc(p.tags.join(' · '))}</span></button>`).join('');
+}
+$('passagelist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go('passage', { rank: Number(b.dataset.rank) }); });
+
+// Sons du mouvement cliqué dans la liste (selected), sinon de celui qui joue, dans une version : 0 le morceau de la banque,
+// sinon un arrangement signé (-1 : au serveur de choisir, celle qu'on entend ou celle qu'on fabrique). Changer un son ne
+// change rien à ce qu'on entend : l'arrangement qui en résulte entre dans la playlist, le jeu sera calculé pour lui.
+let voicesKey = '', voices = null, selected = '', version = -1, selectTimer = null, lastPlaying = '';
+let arrangements = [], queue = [], arrangementsSeen = null;
+function selectMovement(file, id = -1) {
+  selected = file; version = id;
+  loadVoices(file);
+}
+const showVoices = v => { if (v.error) { showError(v.error); return; } voices = v; version = v.arrangement; renderVoices(); };
+// une réponse en retard (autre morceau cliqué depuis) est jetée
+let voicesAsked = 0;
+const loadVoices = movement => {
+  const n = ++voicesAsked;
+  return fetch(`/api/music/voices?movement=${encodeURIComponent(movement)}&arrangement=${version}`).then(r => r.json()).then(v => {
+    if (n !== voicesAsked) return;
+    // la version montrée vient d'être retirée : revenir au morceau de la banque
+    if (v.error && version > 0) { version = 0; return loadVoices(movement); }
+    showVoices(v);
+  }).catch(() => {});
+};
+const loadArrangements = () => fetch('/api/music/arrangements').then(r => r.json()).then(j => {
+  arrangements = j.items; queue = j.queue; renderPlaylist(); renderBank(); renderVoices();
+}).catch(() => {});
+const arrangement = id => arrangements.find(a => a.id === id);
+const shortTitle = t => t.split(' — ').pop();
+
+function renderPlaylist() {
+  const items = queue.map(arrangement).filter(Boolean);
+  $('playlist').hidden = !items.length;
+  $('playlist').innerHTML = `<b>Playlist</b>, after this movement` + items.map(a =>
+    `<div><span>A${a.id} · ${esc(shortTitle(a.title))}<br><span class="signature">${esc(a.signature)}</span></span>` +
+    `<button data-id="${a.id}" title="Out of the playlist; the arrangement is kept">✕</button></div>`).join('');
+}
+$('playlist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) post('arrangements/unqueue', { id: Number(b.dataset.id) }); });
+
+function renderVoices() {
+  if (!voices) return;
+  const shown = arrangement(voices.arrangement);
+  $('soundtitle').textContent = shortTitle(voices.title);
+  $('arranging').hidden = false;
+  $('removesounds').hidden = $('queuesounds').hidden = !shown;
+  // le morceau montré est celui qui joue, dans une autre version : on peut y passer sans l'arrêter
+  $('switchsounds').hidden = !(state && state.playing && state.movement.replace('.played.mid', '.mid') === voices.movement && state.arrangement !== voices.arrangement);
+  $('credits').innerHTML = !shown ? '' :
+    `Credits: ${esc(shown.credits.join(' · '))}` + (shown.from ? ` · made from A${shown.from}` : '') +
+    `<br>${shown.plays ? 'Played: a change makes a new arrangement from it.' : 'Not played yet: changes go in this one.'}`;
+  if ($('arranging').contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;   // une liste ouverte ne se referme pas sous la souris
+  $('version').innerHTML = `<option value="0">Original</option>` + arrangements.filter(a => a.movement === voices.movement).map(a =>
+    `<option value="${a.id}" ${a.id === voices.arrangement ? 'selected' : ''}>A${a.id} · ${esc(a.signature)}</option>`).join('');
+  const missing = (v, s) => s.lowest >= 0 && v.lowest >= 0 && (v.lowest < s.lowest || v.highest > s.highest);
+  $('voices').innerHTML = voices.voices.map(v => {
+    // la famille de la voix d'abord
+    const wanted = v.chosen || v.sound;
+    const families = [v.family, ...voices.families.filter(f => f !== v.family)];
+    const options = families.map(f => {
+      const sounds = voices.sounds.filter(s => s.family === f);
+      return sounds.length ? `<optgroup label="${esc(f)}">` + sounds.map(s =>
+        `<option value="${esc(s.sound)}" ${s.sound === wanted ? 'selected' : ''}>${esc(s.sound)}` +
+        `${s.sound === v.sound ? ' (original)' : ''}${missing(v, s) ? ' ⚠ some notes out of range' : ''}</option>`).join('') + '</optgroup>' : '';
+    }).join('');
+    const state = v.playing && v.playing !== wanted ? `now playing: ${esc(v.playing)}` : v.chosen ? '<span class="next">changed</span>' : '';
+    return `<div class="voice">${esc(v.name)} <span class="state">${state}</span><select data-voice="${esc(v.voice)}">${options}</select></div>`;
+  }).join('');
+}
+$('author').value = localStorage.getItem('author') || '';
+$('author').addEventListener('input', e => localStorage.setItem('author', e.target.value));
+$('version').addEventListener('change', e => { const id = Number(e.target.value); e.target.blur(); selectMovement(voices.movement, id); });
+$('voices').addEventListener('change', e => {
+  const voice = e.target.dataset.voice, sound = e.target.value;
+  e.target.blur();
+  if (!$('author').value.trim()) { showError('Sign first: who is arranging?'); renderVoices(); $('author').focus(); return; }
+  const movement = voices.movement;
+  post('sound', { movement, arrangement: voices.arrangement, voice, sound, author: $('author').value }).then(v => {
+    if (!v || !v.voices) { renderVoices(); return; }
+    voicesAsked++;   // une relecture partie avant cette réponse montrerait encore l'ancienne version
+    selected = movement; showVoices(v);   // on reste sur la version qu'on fabrique
+    loadArrangements();
+  });
+});
+$('playsounds').onclick = () => {
+  if (!voices) return;
+  if (voices.arrangement) { go('arrangements/play', { id: voices.arrangement }); return; }
+  const m = bank.find(m => m.file === voices.movement);
+  if (m) go('play', { what: String(m.number) });
+};
+$('switchsounds').onclick = () => { if (voices) go('arrangements/switch', { id: voices.arrangement }); };
+$('queuesounds').onclick = () => post('arrangements/queue', { id: voices.arrangement });
+$('removesounds').onclick = () => {
+  const a = arrangement(voices.arrangement);
+  if (a && confirm(`Remove A${a.id}, ${a.signature}?`)) { version = a.from && arrangement(a.from) ? a.from : 0; post('arrangements/remove', { id: a.id }); }
+};
+$('voices').addEventListener('focusout', () => setTimeout(renderVoices, 0));   // ce qui a changé pendant qu'une liste était ouverte
 
 function renderBank() {
   const words = $('filter').value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -130,12 +300,14 @@ function renderBank() {
     // le mouvement qui joue reste toujours dans la liste, même à valider sous le filtre « validated »
     const isCurrent = state && state.title && state.title.endsWith(m.title);
     if (onlyValidated && m.status !== 'validated' && !isCurrent) continue;
-    const hay = (m.work + ' ' + m.title + ' ' + m.number).toLowerCase();
+    // on retrouve aussi un morceau par ses arrangeurs
+    const own = arrangements.filter(a => a.movement === m.file);
+    const hay = (m.work + ' ' + m.title + ' ' + m.number + ' ' + own.flatMap(a => ['a' + a.id, ...a.credits]).join(' ')).toLowerCase();
     if (!words.every(w => hay.includes(w))) continue;
     const w = m.work.replace(/^(validated|to-validate)\//, '');
     if (w !== work) { work = w; html += `<li class="work">${esc(w)}</li>`; }
     html += `<li data-n="${m.number}" class="${m.status === 'validated' ? '' : 'todo'} ${isCurrent ? 'current' : ''}">` +
-            `<span class="num">${m.number}</span><span class="t">${esc(m.title)}</span><span class="d">${duration(m.duration)}</span>` +
+            `<span class="num">${m.number}</span><span class="t">${esc(m.title)}</span>${own.length ? `<span class="arr" title="arrangements">♫ ${own.length}</span>` : ''}<span class="d">${duration(m.duration)}</span>` +
             (!canValidate ? '' : m.status === 'validated'
               ? `<button data-to="0" ${saving ? 'disabled' : ''} title="Back to validate: out of the chat and of the background music">undo</button>`
               : `<button data-to="1" ${saving ? 'disabled' : ''} title="Validate: the chat and the background music can play it">${saving === m.number ? '…' : 'Validate'}</button>`) + `</li>`;
@@ -165,6 +337,10 @@ $('bank').addEventListener('click', e => {
   if (loopAll) setLoopAll(false);   // choisir des morceaux, c'est revenir à la sélection
   const what = $('what');
   what.value = (what.value.trim() + ' ' + li.dataset.n).trim();
+  // après le délai d'un double-clic : le panneau change de hauteur, la liste bougerait sous la souris
+  const file = bank.find(m => m.number === Number(li.dataset.n)).file;
+  clearTimeout(selectTimer);
+  selectTimer = setTimeout(() => selectMovement(file), 350);
 });
 // Protection contre le double GO (comme le réglage de QLab) : après un lancement, tout autre lancement
 // est ignoré pendant DOUBLE_GO_MS, quel que soit le morceau visé ; un second clic par mégarde ne relance
@@ -192,6 +368,7 @@ function play() { if (loopAll) go('play-engraved'); else go('play', { what: $('w
 $('bank').addEventListener('dblclick', e => {
   if (e.target.closest('button')) return;
   const li = e.target.closest('li[data-n]');
+  clearTimeout(selectTimer);
   if (li) { setLoopAll(false); $('what').value = li.dataset.n; go('play', { what: li.dataset.n }); }
 });
 $('play').onclick = play;

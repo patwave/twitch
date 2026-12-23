@@ -484,15 +484,72 @@ let canauxParPiste (midi: string) =
         i <- fin
     List.ofSeq pistes
 
+/// Nom d'une voix dans un choix de son (voixAvec) : sa piste ; « <piste>/solo » pour la voix des passages « Solo » d'un pupitre.
+let nomSolo (piste: string) = piste + "/solo"
+let nomVoix (v: Voix) = if v.Solo.IsSome then nomSolo v.Piste else v.Piste
+
+/// Remplace le son d'une voix du descriptif (lu en mémoire, le fichier ne change pas). Les réglages de la voix ont été
+/// choisis pour l'ancien son : son volume garde l'écart qu'il avait avec celui du son, et une technique que le nouveau
+/// ne sait pas jouer (coups d'archet, trémolo enregistré) est oubliée au lieu d'être une erreur. La place, la salle et
+/// l'humeur (`bounce`) appartiennent au morceau : elles restent.
+let private changerSon (catalogue: Map<string, RenduSfont>) (v: TomlTable) (son: string) =
+    let r = match catalogue.TryFind son with Some r -> r | None -> failwithf "sound \"%s\" missing from instrumentation.toml" son
+    let ancien = match v.TryGetValue "sound" with | true, (:? string as s) -> catalogue.TryFind s | _ -> None
+    match v.TryGetValue "volume", ancien with
+    | (true, (:? int64 as n)), Some a when a.Volume > 0 ->
+        v["volume"] <- box (int64 (max 0.0 (min 127.0 (round (float n * float r.Volume / float a.Volume)))))
+    | _ -> v.Remove "volume" |> ignore
+    let oublier cles = for (c: string) in cles do v.Remove c |> ignore
+    if not r.Liaisons then oublier [ "bow"; "slur_bars" ]
+    if r.Tremolo <= 0.0 then oublier [ "stroke_bars"; "written_tremolo"; "tremolo_below_ms"; "tremolo_skip_ms"; "tremolo_lead_drop"; "tremolo_end_drop" ]
+    if r.Sfz = "" || r.Famille <> "strings" then oublier [ "even"; "steady_below_ms"; "string_ring"; "repeat_ring"; "fast_slur_overlap"; "fast_repeat_gap" ]
+    if r.Sfz = "" then oublier [ "bounce" ]
+    v["sound"] <- box son
+
+/// Notes que joue un son, de la plus grave à la plus aiguë, d'après son fichier SFZ : une note hors de là est muette.
+/// None : pas un SFZ, ou fichier absent de ce poste.
+let etendue (racineBanque: string) (r: RenduSfont) =
+    let chemin = Path.Combine(racineBanque, "soundfonts", r.Sfz)
+    if r.Sfz = "" || not (File.Exists chemin) then None
+    else
+        let note (s: string) =
+            match System.Int32.TryParse s with
+            | true, n -> n
+            | _ ->
+                let m = System.Text.RegularExpressions.Regex.Match(s.ToLowerInvariant(), "^([a-g])([#b]?)(-?[0-9]+)$")
+                if not m.Success then -1
+                else
+                    let degre = match m.Groups[1].Value with "c" -> 0 | "d" -> 2 | "e" -> 4 | "f" -> 5 | "g" -> 7 | "a" -> 9 | _ -> 11
+                    (int m.Groups[3].Value + 1) * 12 + degre + (match m.Groups[2].Value with "#" -> 1 | "b" -> -1 | _ -> 0)
+        let valeurs cle =
+            [ for m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText chemin, @"(?m)(?<![\w])(?:" + cle + @"|key)=([\w#-]+)") -> note m.Groups[1].Value ]
+            |> List.filter (fun n -> n >= 0 && n <= 127)
+        match valeurs "lokey", valeurs "hikey" with
+        | [], _ | _, [] -> None
+        | bas, hauts -> Some(List.min bas, List.max hauts)
+
 /// Voix d'un MIDI de la banque, d'après le descriptif <même nom>.toml et le catalogue. Une voix sans
 /// `sound`, ou dont la piste n'existe pas dans le MIDI, est une erreur : mieux vaut le savoir avant de jouer.
-let voixPour (racineBanque: string) (midi: string) =
+/// `sons` : sons choisis à la place de ceux du descriptif (nomVoix → son), pour cette lecture.
+let voixAvec (sons: Map<string, string>) (racineBanque: string) (midi: string) =
     let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
     if not (File.Exists descriptif) then failwithf "description missing: %s" descriptif
     let catalogue = lireCatalogue racineBanque
     let canaux = canauxParPiste midi |> Map.ofList
     match Toml.ToModel(File.ReadAllText descriptif).TryGetValue "voices" with
     | true, (:? TomlTableArray as voix) ->
+        let connues =
+            [ for v in voix do
+                let piste = string v["track"]
+                yield piste
+                sons.TryFind piste |> Option.iter (changerSon catalogue v)
+                match v.TryGetValue "solo" with
+                | true, (:? TomlTable as s) ->
+                    yield nomSolo piste
+                    sons.TryFind(nomSolo piste) |> Option.iter (fun son -> s["sound"] <- box son)
+                | _ -> () ]
+        for KeyValue(nom, _) in sons do
+            if not (List.contains nom connues) then failwithf "%s: no voice \"%s\" (%s)" (Path.GetFileName descriptif) nom (String.concat ", " connues)
         [ for v in voix do
             let piste = string v["track"]
             let son =
@@ -666,6 +723,9 @@ let voixPour (racineBanque: string) (midi: string) =
                             | _ -> None
                         { pupitre with Canal = canal; Jumeau = None; Nom = pupitre.Nom + " (solo)"; Son = son; Rendu = rendu; Volume = rendu.Volume; Solo = Some { Pupitre = pupitre.Canal; Velocites = velocites; Tutti = tutti } } ]
     | _ -> failwithf "%s: no [[voices]]" (Path.GetFileName descriptif)
+
+/// Voix d'un MIDI avec les sons de son descriptif.
+let voixPour racineBanque midi = voixAvec Map.empty racineBanque midi
 
 /// Écrit le son et le volume de chaque voix dans le descriptif du MIDI, à la place de ses lignes `sound`
 /// et `volume` (ajoutée sous `sound` si absente ; retirée si c'est le volume par défaut). Le reste du

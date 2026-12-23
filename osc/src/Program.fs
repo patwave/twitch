@@ -8,6 +8,7 @@ open System.Threading.Tasks
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Hosting
 open Microsoft.AspNetCore.Http
+open Microsoft.Extensions.DependencyInjection
 open Microsoft.Extensions.Hosting
 open Microsoft.Extensions.Logging
 open TwitchOsc.Config
@@ -105,10 +106,22 @@ let main args =
     let builder = WebApplication.CreateBuilder args
     builder.WebHost.UseUrls($"http://0.0.0.0:{config.Port}") |> ignore
     builder.Logging.AddFilter("Microsoft", LogLevel.Warning) |> ignore
+    // à l'arrêt, une connexion encore ouverte n'est pas attendue plus longtemps (30 s par défaut)
+    builder.Services.Configure<HostOptions>(fun (o: HostOptions) -> o.ShutdownTimeout <- TimeSpan.FromSeconds 3.0) |> ignore
     let app = builder.Build()
 
     let route (handler: HttpContext -> Task) = RequestDelegate handler
 
+    // l'état en continu (dock) et la séance (suiveurs) ne finissent jamais d'eux-mêmes : l'arrêt du serveur les coupe, sinon
+    // Ctrl-C attendait que la page du dock se ferme. Le dock et les suiveurs se reconnectent seuls.
+    app.Use(fun (ctx: HttpContext) (suite: RequestDelegate) ->
+        task {
+            let chemin = ctx.Request.Path.Value
+            if chemin = "/api/music/events" || chemin = "/api/music/session" then
+                use _arret = app.Lifetime.ApplicationStopping.Register(fun () -> ctx.Abort())
+                do! suite.Invoke ctx
+            else do! suite.Invoke ctx
+        } :> Task) |> ignore
     app.UseDefaultFiles().UseStaticFiles() |> ignore
     app.MapGet("/health", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| ok = true |})) |> ignore
     if not chatDistant then
@@ -300,6 +313,35 @@ let main args =
                     let v = match doc.RootElement.TryGetProperty "value" with | true, v -> v.GetInt32() | _ -> 85
                     do! essayer ctx (fun () -> music.SetVolume v)
                 })) |> ignore
+            // voix d'un mouvement dans une version, et arrangements signés (Arrangements.fs) avec leur playlist
+            let voix (ctx: HttpContext) (lire: unit -> obj) : Task =
+                try ctx.Response.WriteAsJsonAsync(lire ())
+                with e ->
+                    ctx.Response.StatusCode <- 400
+                    ctx.Response.WriteAsJsonAsync {| error = e.Message |}
+            app.MapGet("/api/music/voices", route (fun ctx ->
+                let version = match Int32.TryParse(string ctx.Request.Query["arrangement"]) with | true, n -> n | _ -> -1
+                voix ctx (fun () -> box (music.Voices(string ctx.Request.Query["movement"], version))))) |> ignore
+            let texte (doc: JsonDocument) (nom: string) = match doc.RootElement.TryGetProperty nom with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> ""
+            let entier (doc: JsonDocument) (nom: string) defaut = match doc.RootElement.TryGetProperty nom with | true, v when v.ValueKind = JsonValueKind.Number -> v.GetInt32() | _ -> defaut
+            app.MapPost("/api/music/sound", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> box (music.ChooseSound(texte doc "movement", entier doc "arrangement" -1, texte doc "voice", texte doc "sound", texte doc "author")))
+                })) |> ignore
+            app.MapGet("/api/music/arrangements", route (fun ctx -> voix ctx (fun () -> box (music.Arrangements())))) |> ignore
+            app.MapGet("/api/music/passages", route (fun ctx -> voix ctx (fun () -> box (music.Passages(string ctx.Request.Query["movement"]))))) |> ignore
+            app.MapPost("/api/music/passage", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.GoToPassage(entier doc "rank" 0))
+                })) |> ignore
+            for nom, action in [ "play", music.PlayArrangement; "switch", music.SwitchArrangement; "queue", music.QueueArrangement; "unqueue", music.UnqueueArrangement; "remove", music.RemoveArrangement ] do
+                app.MapPost("/api/music/arrangements/" + nom, route (fun ctx ->
+                    task {
+                        use! doc = corps ctx
+                        do! essayer ctx (fun () -> action (entier doc "id" 0))
+                    })) |> ignore
             // SSE : l'état à chaque changement (relu toutes les 100 ms)
             app.MapGet("/api/music/events", route (fun ctx ->
                 task {

@@ -25,6 +25,9 @@ let aide = """bank — the stream's music bank
                                 --passage <n>    only passage n of bank info (its rank, or its mark),
                                                  or a range (2-4); one movement only
                                 --duration <s>   stop each movement after s seconds
+                                --sound <v>=<s>  play voice v (its track in the description; <track>/solo
+                                                 for a section's solos) with sound s, several separated
+                                                 by commas; the description does not change
                                 --no-view        no score in the browser (otherwise shown at
                                                  http://127.0.0.1:9180, current bar highlighted;
                                                  --view-port <n> to change the port,
@@ -220,7 +223,7 @@ let info racine (quoi: string list) =
 
 // ── jouer ───────────────────────────────────────────────────────────────────────────────────────
 
-let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker"; "--bars"; "--passage"; "--view-port"; "--audio-delay" ]
+let optionsJouer = set [ "--duration"; "--volume"; "--threshold"; "--ratio"; "--speed"; "--port"; "--reply"; "--host"; "--marker"; "--bars"; "--passage"; "--view-port"; "--audio-delay"; "--sound" ]
 
 let jouer racine (args: string list) =
     let rec separer quoi (opts: Map<string, string>) = function

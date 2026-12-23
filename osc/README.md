@@ -51,13 +51,20 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 
 | Route | Rôle |
 |---|---|
-| `GET /api/music/bank` | mouvements, numérotés comme `bank list` |
+| `GET /api/music/bank` | mouvements, numérotés comme `bank list` (`file` : leur nom pour les deux routes des sons) |
 | `GET /api/music/state` | état : lecture, mouvement, rang, mesure, pause, volume, erreur |
 | `GET /api/music/events` | le même état en SSE, à chaque changement |
 | `POST /api/music/play` | `{ "what": "28-39 1 12" }` : remplace la lecture en cours |
 | `POST /api/music/pause`, `/next`, `/stop` | pause / reprise, mouvement suivant, arrêt |
 | `POST /api/music/play-engraved` | en boucle, la musique de fond (mouvements à partition gravée, sinon validés) |
 | `POST /api/music/volume` | `{ "value": 85 }` : volume général (0-100) |
+| `GET /api/music/voices` | voix d'un mouvement (`?movement=<fichier>`, sinon celui qui joue) dans une version (`&arrangement=<n>`, 0 : le morceau de la banque) : son d'origine, entendu, choisi, notes extrêmes ; sons du catalogue et leur étendue |
+| `POST /api/music/sound` | `{ "movement": "spring-2-largo.mid", "arrangement": 0, "voice": "solo:", "sound": "flute", "author": "Léo" }` : change une voix (`""` : son d'origine) ; l'arrangement signé qui en résulte entre dans la playlist |
+| `GET /api/music/arrangements` | arrangements signés (auteurs, origine, crédits, nombre de lectures) et playlist |
+| `GET /api/music/passages` | passages du descriptif d'un mouvement (`?movement=`, sinon celui qui joue) : rang, mesures, mots, intention, vers ; `state.passage` donne celui qu'on entend |
+| `POST /api/music/passage` | `{ "rank": 2 }` : aller à ce passage du morceau qui joue, au début d'une mesure |
+| `POST /api/music/arrangements/switch` | `{ "id": 1 }` : continuer le morceau qui joue dans cette version (0 : celle de la banque), à une mesure à venir |
+| `POST /api/music/arrangements/play`, `/queue`, `/unqueue`, `/remove` | `{ "id": 1 }` : jouer tout de suite, mettre dans la playlist, l'en sortir, retirer l'arrangement (ses auteurs restent cités par ceux qui en descendent) |
 | `GET /api/relay/state` | le relais du stream diffuse-t-il ? (par SSH) |
 | `POST /api/relay/stop`, `/start` | arrête le relais (chaîne hors ligne) / le relance |
 | `POST /api/relay/music-delay?ms=2250` | règle le retard du son de Pd du serveur à la coupure (relais : `MUSIC_DELAY_FILE`), sans redémarrer le relais |
