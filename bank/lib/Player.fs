@@ -306,7 +306,7 @@ let private respirerArchet (voix: Voix[]) (f: Midi.Fichier) : Midi.Fichier =
             if canaux.IsEmpty then p else
             let mutable ns2, autres2 = ns, autres
             for c in canaux do
-                let silence, fondu, partout, tenir, niveau = reglages[c]
+                let silence, fondu, partout, tenir, niveau, niveauLiees = reglages[c]
                 if tenir then
                     let n, a, faites = tenirTrilles c niveau secondes tickA ns2 autres2
                     ns2 <- n
@@ -343,7 +343,11 @@ let private respirerArchet (voix: Voix[]) (f: Midi.Fichier) : Midi.Fichier =
                         | Some m when fondu > 0.0 && a coups m.Debut > 0 && lente m && m.Hauteur <> n.Hauteur && secondes m.Debut - secondes n.Fin < 0.05 ->
                             { n with Fin = max n.Fin (tickA (secondes m.Debut + fonduDe m / 2.0)) }
                         | _ -> n)
-                ns2 <- (ns2 |> List.filter (fun n -> n.Canal <> c)) @ List.ofArray refaites
+                // une note liée n'a pas d'attaque d'archet, donc moins de niveau (le gain SFZ suit le carré de la vélocité)
+                let remontees =
+                    if niveauLiees = 0.0 then refaites
+                    else refaites |> Array.map (fun n -> if a coups n.Debut > 0 && a trilles n.Debut < 64 && lente n then { n with Velocite = max 1 (min 127 (int (round (float n.Velocite * 10.0 ** (niveauLiees / 40.0))))) } else n)
+                ns2 <- (ns2 |> List.filter (fun n -> n.Canal <> c)) @ List.ofArray remontees
                 autres2 <- autres2 @ List.ofSeq ajouts
             Midi.piste p.Nom ns2 (autres2 |> List.sortBy (fun h -> h.Tick)))
     printfn "   %d breath(s) before a new bow stroke, %d slurred note(s) faded in, %d trill(s) on a held note" respirees fondues tenues
@@ -381,6 +385,15 @@ let private separerSolos (voix: Voix[]) (midi: string) (f: Midi.Fichier) : Midi.
         Interpretation.lireEvenements evenements
         |> List.filter (fun e -> e.Type = "text" && (e.Valeurs = [ "Solo" ] || e.Valeurs = [ "Tutti" ]))
         |> List.map (fun e -> e.Portee, Interpretation.tick f.Division e.Rondes, e.Valeurs = [ "Solo" ])
+    /// « Tutti » oubliés par l'édition (`tutti_bar`) : (portée, premier tick de la mesure).
+    let oublies =
+        let mesures = Midi.signatures f
+        voix |> Array.choose (fun v -> v.Solo |> Option.bind (fun s -> s.Tutti) |> Option.map (fun m -> v.Piste.Split(':')[0], m)) |> List.ofArray
+        |> List.collect (fun (portee, mesure) ->
+            f.Pistes |> List.filter (fun p -> Midi.portee p = portee)
+            |> List.collect (fun p -> fst (Midi.notes p) |> List.map (fun n -> n.Debut) |> List.filter (fun t -> let (m, _, _, _) = Midi.position f.Division mesures t in m >= mesure))
+            |> function [] -> [] | l -> [ portee, List.min l, false ])
+    let textes = textes @ oublies
     let tolerance = f.Division / 32   // décalage des attaques de l'interprétation (quelques millisecondes)
     let mutable deplacees = 0
     let pistes =

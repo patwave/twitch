@@ -51,22 +51,23 @@ open Tomlyn.Model
 /// Archet : `bow = { gap_ms = 110, slur_ms = 120 }` dans un sfz qui suit les liaisons : silence après une liaison, avant le coup
 /// d'archet suivant ; entrée fondue des notes liées, sous la précédente qui se prolonge (contrôleur 23 des SFZ de bank/sfzbow.fsx et
 /// sfzstroke.fsx). Une voix du descriptif peut le remplacer, et ajouter pour un mouvement lent every_stroke = true (silence avant tous
-/// les coups d'archet) et held_trills = true (trilles sur une seule note tenue dont la hauteur alterne, archet posé), à trill_db près du niveau des autres notes. Sans eux, la note liée entre d'un coup et la détachée se
+/// les coups d'archet) et held_trills = true (trilles sur une seule note tenue dont la hauteur alterne, archet posé), à trill_db près du niveau des autres notes.
+/// slur_db remonte les notes liées d'au moins 0,3 s : sans attaque d'archet, elles sont plus faibles que leurs voisines. Sans gap_ms ni slur_ms, la note liée entre d'un coup et la détachée se
 /// fond dans la précédente : on entend les coups d'archet à l'envers.
 /// Prises : `even = { from_bar = 14, amount = 1.0 }` d'une voix du descriptif : à partir de cette mesure, les prises alternées de
 /// l'instrument sont ramenées au même niveau (contrôleur 24, SFZ de bank/sfzeven.fsx) ; amount de 0 à 1.
-type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Archet: (float * float * bool * bool * float) option; Prises: (int * float) option; Famille: string; Libelle: string }
+type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Archet: (float * float * bool * bool * float * float) option; Prises: (int * float) option; Famille: string; Libelle: string }
 
 /// `bow` d'un son ou d'une voix : silence (ms), fondu (ms), silence avant tous les coups d'archet, trilles tenues.
 let private lireArchet (ou: string) (x: obj) =
     match x with
-    | :? TomlTable as b when b.Keys |> Seq.forall (fun k -> List.contains k [ "gap_ms"; "slur_ms"; "every_stroke"; "held_trills"; "trill_db" ]) ->
+    | :? TomlTable as b when b.Keys |> Seq.forall (fun k -> List.contains k [ "gap_ms"; "slur_ms"; "every_stroke"; "held_trills"; "trill_db"; "slur_db" ]) ->
         let ms (cle: string) = match b.TryGetValue cle with | true, (:? int64 as n) when n >= 0L && n <= 1000L -> float n | true, x -> failwithf "%s: bow %s %O, expected 0-1000" ou cle x | _ -> 0.0
         let oui (cle: string) = match b.TryGetValue cle with | true, (:? bool as t) -> t | true, x -> failwithf "%s: bow %s %O, expected true or false" ou cle x | _ -> false
-        let niveau = match b.TryGetValue "trill_db" with | true, (:? int64 as n) when n >= -24L && n <= 6L -> float n | true, (:? float as x) when x >= -24.0 && x <= 6.0 -> x | true, x -> failwithf "%s: bow trill_db %O, expected -24 to 6" ou x | _ -> 0.0
+        let db (cle: string) = match b.TryGetValue cle with | true, (:? int64 as n) when n >= -24L && n <= 6L -> float n | true, (:? float as x) when x >= -24.0 && x <= 6.0 -> x | true, x -> failwithf "%s: bow %s %O, expected -24 to 6" ou cle x | _ -> 0.0
         if b.ContainsKey "trill_db" && not (oui "held_trills") then failwithf "%s: bow trill_db needs held_trills = true" ou
-        Some(ms "gap_ms", ms "slur_ms", oui "every_stroke", oui "held_trills", niveau)
-    | x -> failwithf "%s: bow %O, expected { gap_ms?, slur_ms?, every_stroke?, held_trills?, trill_db? }" ou x
+        Some(ms "gap_ms", ms "slur_ms", oui "every_stroke", oui "held_trills", db "trill_db", db "slur_db")
+    | x -> failwithf "%s: bow %O, expected { gap_ms?, slur_ms?, every_stroke?, held_trills?, trill_db?, slur_db? }" ou x
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -153,7 +154,8 @@ let nomGM (r: RenduSfont) =
 /// Voix des passages « Solo » d'un pupitre (`solo = { sound, velocity? }` d'une voix du descriptif) : canal du pupitre d'où
 /// viennent les notes, et vélocité ajoutée (l'interprétation met l'orchestre en retrait pendant un solo).
 /// velocity peut être une liste, une valeur par passage « Solo » du pupitre dans l'ordre (la dernière vaut pour les suivants).
-type Solo = { Pupitre: int; Velocites: int list }
+/// tutti_bar : mesure où le pupitre rejoue ensemble quand l'édition a oublié son « Tutti ».
+type Solo = { Pupitre: int; Velocites: int list; Tutti: int option }
 
 /// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
 /// volume (contrôleur 7, 0 à 127 ; 100 sans `volume` dans le descriptif, le niveau de la soundfont).
@@ -513,7 +515,12 @@ let voixPour (racineBanque: string) (midi: string) =
                             | true, (:? TomlArray as l) when l.Count > 0 -> [ for x in l -> match x with :? int64 as n -> int n | x -> mauvais x ]
                             | true, x -> mauvais x
                             | _ -> [ 0 ]
-                        { pupitre with Canal = canal; Jumeau = None; Nom = pupitre.Nom + " (solo)"; Son = son; Rendu = rendu; Volume = rendu.Volume; Solo = Some { Pupitre = pupitre.Canal; Velocites = velocites } } ]
+                        let tutti =
+                            match s.TryGetValue "tutti_bar" with
+                            | true, (:? int64 as n) when n >= 1L -> Some(int n)
+                            | true, x -> failwithf "%s: voice %s: solo tutti_bar %O, expected a bar number" (Path.GetFileName descriptif) piste x
+                            | _ -> None
+                        { pupitre with Canal = canal; Jumeau = None; Nom = pupitre.Nom + " (solo)"; Son = son; Rendu = rendu; Volume = rendu.Volume; Solo = Some { Pupitre = pupitre.Canal; Velocites = velocites; Tutti = tutti } } ]
     | _ -> failwithf "%s: no [[voices]]" (Path.GetFileName descriptif)
 
 /// Écrit le son et le volume de chaque voix dans le descriptif du MIDI, à la place de ses lignes `sound`

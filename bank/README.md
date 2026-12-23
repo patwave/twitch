@@ -124,7 +124,7 @@ des indications ; les `[[tempo]]` restent tels qu'écrits. Pendant `bank play`, 
 
 Pour un seul mouvement, sans toucher aux autres : son descriptif peut remplacer des valeurs d'`interpretation.toml`, section par
 section (`[interpretation.phrase]`, `[interpretation.ornaments.trill]`…), et ajouter des nuances que l'édition n'écrit pas, à toutes
-les portées, soliste compris (`[[interpretation.added_dynamics]]` : `bar`, `beat`, `level`). Une clé inconnue est refusée. C'est
+les portées, soliste compris (`[[interpretation.added_dynamics]]` : `bar`, `beat`, `level`, et `tracks` pour ne viser que certaines portées). Une clé inconnue est refusée. C'est
 `bank run` qui les lit, pas `interpret.fsx` lancé seul. Exemple : le Printemps I, réglé pour les cordes VSCO.
 
 ## Écouter
@@ -240,13 +240,13 @@ sfzeven.fsx $V/<chaque violon solo recentré> "Sustain Vibrato"
 - `bow = { gap_ms, slur_ms }` : silence après une liaison et entrée fondue des notes liées (contrôleur 23), à partir de 0,3 s : sur des
   doubles croches, ils hachent le trait. Sans eux, on entend les coups d'archet à l'envers dans un mouvement lent. Une voix du descriptif peut le remplacer et ajouter, pour un mouvement
   lent, `every_stroke` (silence avant tous les coups d'archet) et `held_trills` (trille sur une seule note tenue dont la hauteur
-  alterne : l'archet ne rebondit pas ; `trill_db` règle son niveau) ;
+  alterne : l'archet ne rebondit pas ; `trill_db` règle son niveau) ; `slur_db` remonte les notes liées longues, plus faibles faute d'attaque d'archet ;
 - `even = { from_bar, amount }`, dans une voix du descriptif aussi : prises alternées ramenées au même niveau à partir d'une mesure
   (contrôleur 24) ;
 - `written_trill = { rubato, swell }` : battement écrit en toutes notes, qui s'anime et enfle au lieu de rester égal ;
 - `ensemble` : `repeat_gap_ms` (silence avant une note rejouée), `drift_ms` et `note_ms` (pupitres légèrement décalés),
   `trill_start_drop` (première note des trilles), `rebow_s` (changement d'archet des notes trop longues, contrôleur 22).
 
-Dans le descriptif, une voix peut avoir `place` (-100 à 100) et `solo = { sound, velocity }` (un seul violon de « Solo » à « Tutti »).
+Dans le descriptif, une voix peut avoir `place` (-100 à 100) et `solo = { sound, velocity, tutti_bar }` (un seul violon de « Solo » à « Tutti » ; `tutti_bar` : mesure du retour quand l'édition a oublié le « Tutti »).
 Attention : `[else/midi]` ne garde pas l'ordre des événements d'un même instant ; ne jamais y poser deux valeurs d'un contrôleur, ni
 la fin et la reprise d'une même note.

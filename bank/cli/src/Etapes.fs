@@ -57,8 +57,8 @@ let construire racine (o: Oeuvre) =
     |> Empreintes.ecrire o.Dossier
 
 /// Réglages d'interprétation propres à un mouvement, dans son descriptif : [interpretation.<section>] remplace des valeurs
-/// d'interpretation.toml pour lui seul ; [[interpretation.added_dynamics]] (bar, beat = 1, level) ajoute une nuance à toutes les
-/// portées, soliste compris ([[dynamics]] ne le touche pas). Régler un morceau ne périme donc pas la banque. L'interprétation se fait
+/// d'interpretation.toml pour lui seul ; [[interpretation.added_dynamics]] (bar, beat = 1, level, tracks?) ajoute une nuance à toutes les
+/// portées, ou à celles de tracks, soliste compris ([[dynamics]] ne le touche pas). Régler un morceau ne périme donc pas la banque. L'interprétation se fait
 /// dans une banque temporaire qui porte ces valeurs ; seule la version jouée en revient.
 let private interpreterAvecReglages racine (mid: string) =
     let propres =
@@ -101,7 +101,15 @@ let private interpreterAvecReglages racine (mid: string) =
                         |> Seq.tryFind (fun t -> let (m, b, _, _) = Midi.position f.Division sigs t in (m, float b) >= (mesure, temps - 1.0))
                         |> Option.defaultWith (fun () -> failwithf "[[interpretation.added_dynamics]] bar = %d: after the end" mesure)
                     let rondes = (float tick / float (4 * f.Division)).ToString("F8", Globalization.CultureInfo.InvariantCulture)
-                    for p in portees -> String.Join("\t", [ rondes; p; "-"; "dynamic"; signe ]) ]
+                    let visees =
+                        match c.TryGetValue "tracks" with
+                        | true, (:? Tomlyn.Model.TomlArray as l) ->
+                            let noms = [ for x in l -> string x ]
+                            for n in noms do if not (List.contains n portees) then failwithf "[[interpretation.added_dynamics]] bar = %d: unknown track %s" mesure n
+                            noms
+                        | true, _ -> failwithf "[[interpretation.added_dynamics]] bar = %d: tracks must be a list" mesure
+                        | _ -> portees
+                    for p in visees -> String.Join("\t", [ rondes; p; "-"; "dynamic"; signe ]) ]
             | true, _ -> failwith "[[interpretation.added_dynamics]] in the description: an array of tables is expected"
             | _ -> []
         let tmp = Path.Combine(Path.GetTempPath(), "interpret-bank-" + Guid.NewGuid().ToString("N"))
