@@ -45,29 +45,59 @@ open Tomlyn.Model
 /// trill_start_drop : vélocité retirée à la première note d'une trille, qui a seule le coup d'archet.
 /// rebow_s : une note plus longue change d'archet en route (les prises de VSCO s'arrêtent après 10 à 12 s). 0 : jamais.
 /// Tremolo : `tremolo_below_ms = 90` dans un sfz : une série de notes répétées plus rapprochées que cela devient une note tenue,
-/// jouée avec le trémolo enregistré (contrôleur 21, SFZ de bank/sfzstroke.fsx --tremolo). 0 : jamais.
+/// jouée avec le trémolo enregistré (contrôleur 21, SFZ de bank/sfzstroke.fsx --tremolo). 0 : jamais. Une voix du descriptif peut le
+/// remplacer : un tempo plus retenu écarte les doubles croches au-delà du seuil du catalogue.
 /// Battement : `written_trill = { rubato = 0.2, swell = 12 }` dans un sfz : un battement écrit en toutes notes (deux hauteurs voisines
 /// alternées, à moins de 90 ms) part et finit plus lent que son milieu (rubato, part de l'écart), et enfle puis retombe (swell, en vélocité).
 /// Archet : `bow = { gap_ms = 110, slur_ms = 120 }` dans un sfz qui suit les liaisons : silence après une liaison, avant le coup
 /// d'archet suivant ; entrée fondue des notes liées, sous la précédente qui se prolonge (contrôleur 23 des SFZ de bank/sfzbow.fsx et
 /// sfzstroke.fsx). Une voix du descriptif peut le remplacer, et ajouter pour un mouvement lent every_stroke = true (silence avant tous
 /// les coups d'archet) et held_trills = true (trilles sur une seule note tenue dont la hauteur alterne, archet posé), à trill_db près du niveau des autres notes.
-/// slur_db remonte les notes liées d'au moins 0,3 s : sans attaque d'archet, elles sont plus faibles que leurs voisines. Sans gap_ms ni slur_ms, la note liée entre d'un coup et la détachée se
+/// Ces réglages ne touchent que les notes d'au moins slur_from_ms (300 par défaut) : sur des doubles croches, ils hachent le trait.
+/// slur_db remonte les notes liées : sans attaque d'archet, elles sont plus faibles que leurs voisines. Sans gap_ms ni slur_ms, la note liée entre d'un coup et la détachée se
 /// fond dans la précédente : on entend les coups d'archet à l'envers.
 /// Prises : `even = { from_bar = 14, amount = 1.0 }` d'une voix du descriptif : à partir de cette mesure, les prises alternées de
 /// l'instrument sont ramenées au même niveau (contrôleur 24, SFZ de bank/sfzeven.fsx) ; amount de 0 à 1.
-type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Archet: (float * float * bool * bool * float * float) option; Prises: (int * float) option; Famille: string; Libelle: string }
+/// Prise fixe : `steady_below_ms = 200` d'une voix du descriptif : les notes plus rapprochées que ce seuil gardent toutes le même
+/// échantillon (contrôleur 25, SFZ de bank/sfzsteady.fsx) ; alternées, des doubles croches font entendre des accidents. 0 : jamais.
+/// Cordes : `string_ring = 0.5` d'une voix du descriptif : dans un trait qui alterne entre deux cordes, part du temps jusqu'au retour de
+/// la même corde où la note continue de sonner sous l'autre (0 : non ; 1 : jusqu'à son retour).
+/// Reprises : `repeat_ring = 0.5` d'une voix du descriptif : part de la résonance laissée à une note rejouée aussitôt sur la même hauteur,
+/// quand les attaques sont à moins de 0,3 s (0 : coupée par repeat_gap_ms et le relâchement court ; 1 : ni silence ni relâchement court).
+/// Répétitions rapides : `fast_repeat_gap = 0.35` d'une voix du descriptif : part du temps entre deux attaques laissée en silence quand la même
+/// hauteur est rejouée sous `steady_below_ms`, avec un relâchement court. Sans elle, 8 % et un relâchement long : les deux notes se fondent.
+/// Entrée d'un trémolo : `tremolo_lead_drop = 30` d'une voix du descriptif : vélocité retirée à la note détachée jouée juste avant un
+/// trémolo enregistré, sur la même hauteur ; `tremolo_end_drop`, à celle qui le termine. `tremolo_skip_ms = 400` (0-500) : le trémolo part plus loin dans l'enregistrement, après son
+/// accent de départ, qui sort jusqu'à 10 dB au-dessus de la suite (contrôleur 26, SFZ de bank/sfzstroke.fsx).
+/// Traits liés : `fast_slur_overlap = 0.8` d’une voix du descriptif : part de la note suivante pendant laquelle une note liée rapide tient encore
+/// (60 ms au plus). Sans lui : 0,45, 45 ms au plus ; dans un trait très vif, la suivante n’était pas encore entrée et chaque note s’entendait séparée.
+/// Avec lui, chaque note du trait entre aussi en fondu (contrôleur 23) et l’appui sur le temps est lissé.
+/// Rebond d'une danse à trois temps (`bounce` d'une voix du descriptif : une table, ou une liste de tables pour changer d'humeur en route), sur des plages de mesures : un appui par mesure, les temps faibles
+/// plus légers (WeakDrop) et plus courts (WeakLength, notes d'un temps au plus), les notes entre les temps plus légères (OffbeatDrop), la ligne
+/// qui enfle vers l'aigu (Rise, vélocité par quinte) et le niveau de l'ensemble (Level).
+/// Envoi (`hall`) et Serrage (`compress`) : part de salle et compression de la voix sur ces mesures, changées pendant la lecture ; ailleurs, celles
+/// de la voix. RepriseVive (`fast_repeat_gap`) : part de silence entre les notes répétées rapides de ces mesures, à la place de celle de la voix.
+/// C'est la distance : au loin, le son direct baisse (gain) et se resserre, la salle reste (hall au-delà de 127 : l'envoi compense
+/// le gain, qui agit avant lui). Jouer plus doucement (level) ne suffit pas : on entend un jeu doux, pas un jeu lointain.
+type Rebond = { Plages: (int * int) list; RetraitFaible: float; LongueurFaible: float; RetraitEntre: float; Montee: float; Niveau: float; Envoi: int option; RepriseVive: float option; Serrage: (float * float * float) option }
+
+/// TremoloEcrit (`written_tremolo = { bars = [60, 68], hold = [55, 67] }` d'une voix) : mesures où la partition abrège un trémolo (trois barres
+/// sur la hampe), que le MIDI rend en notes tenues ; hold : hauteurs liées d'un bout à l'autre du passage.
+/// Plusieurs passages : bars = [84, 85, 94, 95]. Une alternance rapide de deux hauteurs y devient les deux hauteurs tremblées ensemble.
+/// Alternance (`fast_alternation_gap` d'une voix, 0-0,8) : part de silence entre les notes d'une alternance rapide de deux hauteurs.
+/// MesuresLiees (`slur_bars = [141, 141]` d'une voix) : plages de mesures jouées d'un seul archet, sans liaison écrite (choix d'interprétation).
+type RenduSfont = { MesuresLiees: (int * int) list; Alternance: float; TremoloEcrit: (int * int * int list) list; Rebonds: Rebond list; PriseFixe: float; Cordes: float; Reprise: float; RepriseVive: float; Recouvrement: float; RetraitTremolo: int; RetraitArrivee: int; SautTremolo: float; Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Archet: (float * float * bool * bool * float * float * float) option; Prises: (int * float) option; Famille: string; Libelle: string }
 
 /// `bow` d'un son ou d'une voix : silence (ms), fondu (ms), silence avant tous les coups d'archet, trilles tenues.
 let private lireArchet (ou: string) (x: obj) =
     match x with
-    | :? TomlTable as b when b.Keys |> Seq.forall (fun k -> List.contains k [ "gap_ms"; "slur_ms"; "every_stroke"; "held_trills"; "trill_db"; "slur_db" ]) ->
+    | :? TomlTable as b when b.Keys |> Seq.forall (fun k -> List.contains k [ "gap_ms"; "slur_ms"; "every_stroke"; "held_trills"; "trill_db"; "slur_db"; "slur_from_ms" ]) ->
         let ms (cle: string) = match b.TryGetValue cle with | true, (:? int64 as n) when n >= 0L && n <= 1000L -> float n | true, x -> failwithf "%s: bow %s %O, expected 0-1000" ou cle x | _ -> 0.0
         let oui (cle: string) = match b.TryGetValue cle with | true, (:? bool as t) -> t | true, x -> failwithf "%s: bow %s %O, expected true or false" ou cle x | _ -> false
         let db (cle: string) = match b.TryGetValue cle with | true, (:? int64 as n) when n >= -24L && n <= 6L -> float n | true, (:? float as x) when x >= -24.0 && x <= 6.0 -> x | true, x -> failwithf "%s: bow %s %O, expected -24 to 6" ou cle x | _ -> 0.0
         if b.ContainsKey "trill_db" && not (oui "held_trills") then failwithf "%s: bow trill_db needs held_trills = true" ou
-        Some(ms "gap_ms", ms "slur_ms", oui "every_stroke", oui "held_trills", db "trill_db", db "slur_db")
-    | x -> failwithf "%s: bow %O, expected { gap_ms?, slur_ms?, every_stroke?, held_trills?, trill_db?, slur_db? }" ou x
+        Some(ms "gap_ms", ms "slur_ms", oui "every_stroke", oui "held_trills", db "trill_db", db "slur_db", (if b.ContainsKey "slur_from_ms" then ms "slur_from_ms" else 300.0))
+    | x -> failwithf "%s: bow %O, expected { gap_ms?, slur_ms?, every_stroke?, held_trills?, trill_db?, slur_db?, slur_from_ms? }" ou x
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -286,7 +316,7 @@ let lireCatalogue (racineBanque: string) =
             | _ -> if estVst then familleParNom (vst + " " + nom) elif estSfz then familleParNom sfz else familleGM banque programme
         // son libre qui remplace un VST là où les plugins manquent (serveur Linux) : `fallback = "grand-piano"`
         let repli = if not estVst then "" else match sfont.TryGetValue "fallback" with | true, (:? string as s) -> s | _ -> ""
-        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Liaisons = liaisons; Ensemble = ensemble; Tremolo = tremolo; Battement = battement; Archet = archet; Prises = None; Famille = famille; Libelle = "" }, repli ]
+        nom, { MesuresLiees = []; Alternance = 0.0; TremoloEcrit = []; Rebonds = []; PriseFixe = 0.0; Cordes = 0.0; Reprise = 0.0; RepriseVive = 0.0; Recouvrement = 0.0; RetraitTremolo = 0; RetraitArrivee = 0; SautTremolo = 0.0; Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Liaisons = liaisons; Ensemble = ensemble; Tremolo = tremolo; Battement = battement; Archet = archet; Prises = None; Famille = famille; Libelle = "" }, repli ]
     |> fun liste ->
         let catalogue = liste |> List.map (fun (nom, r, _) -> nom, r) |> Map.ofList
         // BANK_VST=false (serveur sans plugins) : chaque son VST joue son repli libre
@@ -340,7 +370,7 @@ let presetsSf2 (chemin: string) =
 let private brut soundfont banque programme sfz famille libelle =
     { Soundfont = soundfont; Banque = banque; Programme = programme; Trille = "notes"; TrilleVelocite = 0; Resonance = 0.0
       Volume = 100; Sfz = sfz; Vst = ""; Preset = ""; Salle = (if sfz <> "" then 64 else 0); Seuil = 0.0; Ratio = 1.0
-      Gain = 0.0; Courbe = []; Articulations = None; Liaisons = false; Ensemble = None; Tremolo = 0.0; Battement = None; Archet = None; Prises = None; Famille = famille; Libelle = libelle }
+      Gain = 0.0; Courbe = []; Articulations = None; Liaisons = false; Ensemble = None; Tremolo = 0.0; Battement = None; Archet = None; Prises = None; MesuresLiees = []; Alternance = 0.0; TremoloEcrit = []; Rebonds = []; PriseFixe = 0.0; Cordes = 0.0; Reprise = 0.0; RepriseVive = 0.0; Recouvrement = 0.0; RetraitTremolo = 0; RetraitArrivee = 0; SautTremolo = 0.0; Famille = famille; Libelle = libelle }
 
 /// Sons bruts du dossier soundfonts de la banque, hors ceux que le catalogue rend déjà : les presets des
 /// soundfonts chargées par le lecteur (deux au plus) et tous les instruments SFZ (un nom de fichier avec une
@@ -490,6 +520,108 @@ let voixPour (racineBanque: string) (midi: string) =
                         | _ -> 1.0
                     { rendu with Prises = Some(mesure, part) }
                 | true, x -> failwithf "%s: voice %s: even %O, expected { from_bar?, amount? } on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "slur_bars" with
+                | true, (:? TomlArray as a) when rendu.Liaisons && a.Count > 0 && a.Count % 2 = 0 ->
+                    { rendu with MesuresLiees = [ for x in a -> System.Convert.ToInt32 x ] |> List.chunkBySize 2 |> List.map (fun p -> p[0], p[1]) }
+                | true, _ -> failwithf "%s: voice %s: slur_bars: expected [first, last, ...] on a sound with slurs" (Path.GetFileName descriptif) piste
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "fast_alternation_gap" with
+                | true, (:? float as x) when x >= 0.0 && x <= 0.8 && rendu.Sfz <> "" -> { rendu with Alternance = x }
+                | true, x -> failwithf "%s: voice %s: fast_alternation_gap %O, expected 0.0-0.8 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "written_tremolo" with
+                | true, (:? TomlTable as t) when rendu.Tremolo > 0.0 ->
+                    let entiers (nom: string) = match t.TryGetValue nom with | true, (:? TomlArray as a) -> [ for x in a -> System.Convert.ToInt32 x ] | _ -> []
+                    match entiers "bars" with
+                    | l when not l.IsEmpty && l.Length % 2 = 0 && l |> List.chunkBySize 2 |> List.forall (fun p -> p[1] >= p[0]) && t.Keys |> Seq.forall (fun k -> k = "bars" || k = "hold") ->
+                        { rendu with TremoloEcrit = l |> List.chunkBySize 2 |> List.map (fun p -> p[0], p[1], entiers "hold") }
+                    | _ -> failwithf "%s: voice %s: written_tremolo: expected { bars = [first, last, ...], hold? = [pitches] }" (Path.GetFileName descriptif) piste
+                | true, _ -> failwithf "%s: voice %s: written_tremolo needs a sound with a recorded tremolo" (Path.GetFileName descriptif) piste
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "bounce" with
+                | true, ((:? TomlTable | :? TomlArray) as x) when rendu.Sfz <> "" ->
+                  let tables = match x with :? TomlArray as a -> List.ofSeq a | x -> [ x ]
+                  let lireRebond (x: obj) =
+                    let b = match x with :? TomlTable as b -> b | x -> failwithf "%s: voice %s: bounce %O, expected tables" (Path.GetFileName descriptif) piste x
+                    let refuser quoi = failwithf "%s: voice %s: bounce: %s" (Path.GetFileName descriptif) piste quoi
+                    let connues = [ "bars"; "weak_drop"; "weak_length"; "offbeat_drop"; "rise"; "level"; "hall"; "compress"; "fast_repeat_gap" ]
+                    for k in b.Keys do if not (List.contains k connues) then refuser (sprintf "unknown key %s" k)
+                    let lire (nom: string) defaut = match b.TryGetValue nom with | true, x -> System.Convert.ToDouble x | _ -> defaut
+                    let bornes = match b.TryGetValue "bars" with | true, (:? TomlArray as a) -> [ for x in a -> System.Convert.ToInt32 x ] | _ -> []
+                    if bornes.IsEmpty || bornes.Length % 2 <> 0 then refuser "expected bars = [first, last, ...]"
+                    let longueur = lire "weak_length" 1.0
+                    if longueur < 0.3 || longueur > 1.0 then refuser "expected weak_length 0.3-1.0"
+                    { Plages = bornes |> List.chunkBySize 2 |> List.map (fun l -> l[0], l[1]); RetraitFaible = lire "weak_drop" 0.0; LongueurFaible = longueur
+                      RetraitEntre = lire "offbeat_drop" 0.0; Montee = lire "rise" 0.0; Niveau = lire "level" 0.0
+                      Envoi = (match b.TryGetValue "hall" with
+                               | true, (:? int64 as n) when n >= 0L && n <= 508L -> Some(int n)
+                               | true, x -> refuser (sprintf "hall %O, expected 0-508" x)
+                               | _ -> None)
+                      RepriseVive = (match b.TryGetValue "fast_repeat_gap" with
+                                     | true, x when System.Convert.ToDouble x >= 0.0 && System.Convert.ToDouble x <= 0.8 -> Some(System.Convert.ToDouble x)
+                                     | true, x -> refuser (sprintf "fast_repeat_gap %O, expected 0.0-0.8" x)
+                                     | _ -> None)
+                      Serrage = (match b.TryGetValue "compress" with
+                                 | true, (:? TomlTable as t) ->
+                                     let v (nom: string) defaut = match t.TryGetValue nom with | true, x -> System.Convert.ToDouble x | _ -> defaut
+                                     let seuil, ratio, gain = v "threshold" 0.0, v "ratio" 1.0, v "gain" 0.0
+                                     if t.Keys |> Seq.exists (fun k -> k <> "threshold" && k <> "ratio" && k <> "gain") || seuil > 0.0 || ratio < 1.0 || abs gain > 30.0 then
+                                         refuser "expected compress = { threshold <= 0, ratio >= 1, gain -30..30 }"
+                                     Some(seuil, ratio, gain)
+                                 | true, x -> refuser (sprintf "compress %O, expected a table" x)
+                                 | _ -> None) }
+                  { rendu with Rebonds = tables |> List.map lireRebond }
+                | true, x -> failwithf "%s: voice %s: bounce %O, expected a table on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "string_ring" with
+                | true, (:? float as x) when x >= 0.0 && x <= 1.0 && rendu.Sfz <> "" -> { rendu with Cordes = x }
+                | true, x -> failwithf "%s: voice %s: string_ring %O, expected 0.0-1.0 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "repeat_ring" with
+                | true, (:? float as x) when x >= 0.0 && x <= 1.0 && rendu.Sfz <> "" -> { rendu with Reprise = x }
+                | true, x -> failwithf "%s: voice %s: repeat_ring %O, expected 0.0-1.0 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "tremolo_lead_drop" with
+                | true, (:? int64 as n) when n >= 0L && n <= 100L && rendu.Sfz <> "" -> { rendu with RetraitTremolo = int n }
+                | true, x -> failwithf "%s: voice %s: tremolo_lead_drop %O, expected 0-100 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "tremolo_end_drop" with
+                | true, (:? int64 as n) when n >= 0L && n <= 100L && rendu.Sfz <> "" -> { rendu with RetraitArrivee = int n }
+                | true, x -> failwithf "%s: voice %s: tremolo_end_drop %O, expected 0-100 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "tremolo_below_ms" with
+                | true, (:? int64 as n) when n >= 0L && n <= 300L && rendu.Sfz <> "" -> { rendu with Tremolo = float n }
+                | true, x -> failwithf "%s: voice %s: tremolo_below_ms %O, expected 0-300 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "fast_slur_overlap" with
+                | true, (:? float as x) when x > 0.0 && x <= 0.95 && rendu.Sfz <> "" -> { rendu with Recouvrement = x }
+                | true, x -> failwithf "%s: voice %s: fast_slur_overlap %O, expected 0.0-0.95 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "fast_repeat_gap" with
+                | true, (:? float as x) when x >= 0.0 && x <= 0.8 && rendu.Sfz <> "" -> { rendu with RepriseVive = x }
+                | true, x -> failwithf "%s: voice %s: fast_repeat_gap %O, expected 0.0-0.8 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "tremolo_skip_ms" with
+                | true, (:? int64 as n) when n >= 0L && n <= 500L && rendu.Sfz <> "" -> { rendu with SautTremolo = float n }
+                | true, x -> failwithf "%s: voice %s: tremolo_skip_ms %O, expected 0-500 on an sfz sound" (Path.GetFileName descriptif) piste x
+                | _ -> rendu
+            let rendu =
+                match v.TryGetValue "steady_below_ms" with
+                | true, (:? int64 as n) when n >= 0L && n <= 1000L && rendu.Sfz <> "" -> { rendu with PriseFixe = float n }
+                | true, x -> failwithf "%s: voice %s: steady_below_ms %O, expected 0-1000 on an sfz sound" (Path.GetFileName descriptif) piste x
                 | _ -> rendu
             let place =
                 match v.TryGetValue "place" with

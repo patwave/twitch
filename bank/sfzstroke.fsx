@@ -25,6 +25,7 @@
 //   et se jouent avec la touche du son tenu quand le contrôleur 21 est à 64 ou plus (tremolo_below_ms du catalogue), au lieu de lui.
 //   Niveau : de 0,15 à 1 s après le départ, la partie qu'on entend. L'accent enregistré au départ (jusqu'à 9 dB au violon solo) est adouci
 //   par une enveloppe qui part plus bas (ampeg_start) et remonte en 0,3 s ; il se mesure sur ses 40 ms les plus fortes.
+//   Le contrôleur 26 fait partir le trémolo jusqu'à 0,5 s plus loin, après l'accent (tremolo_skip_ms d'une voix du descriptif).
 // --tremolo-trim : gain (dB) d'une touche du trémolo, réglé à l'oreille ; la région est coupée autour d'elle, ses voisines ne changent pas.
 //   Le contrôleur 22 (rebow_s du catalogue) fait un relais d'archets : entrée en 1 s sans attaque, ancienne note qui s'efface d'autant.
 // --rotate décale l'alternance : deux pupitres à l'unisson (violons I et II) ne jouent pas la même prise.
@@ -200,7 +201,7 @@ let resultat =
         if estBloc "<group>" b then vise <- b |> List.exists (fun l -> commence "sw_label=" l && l.Contains label)
         if not tremolos.IsEmpty && estBloc "<group>" b && tenues |> List.exists (fun r -> r.Groupe = b) then b.Head :: "hicc21=63" :: "ampeg_attack_oncc22=1" :: "ampeg_release_oncc22=14" :: b.Tail
         elif not tremolos.IsEmpty && estBloc "<group>" b && tremolos |> List.exists (fun r -> r.Groupe = b) then
-            b.Head :: "locc21=64" :: sprintf "sw_last=%s" (texte "sw_last" tenues.Head.Groupe).Value :: sans [ "sw_last"; "sw_label" ] b.Tail
+            b.Head :: "locc21=64" :: "offset_oncc26=22050" :: sprintf "sw_last=%s" (texte "sw_last" tenues.Head.Groupe).Value :: sans [ "sw_last"; "sw_label" ] b.Tail
         elif vise && estBloc "<region>" b then
             match tenues |> List.tryFind (fun r -> r.Bloc = b) with
             | Some r -> varier r

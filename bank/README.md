@@ -210,7 +210,7 @@ Une réponse impulsionnelle se prépare une fois, à partir d'une mesure (WAV st
 artificielle) : `dotnet fsi bank/hall-ir.fsx <banque>/soundfonts/halls/<nom> <mesure.wav> [<mesure.wav> …]`
 mélange les mesures, retire le son direct, ramène l'énergie à 1 et écrit `<nom>-44100.wav` et `<nom>-48000.wav`.
 `dotnet fsi bank/sfztune.fsx <instrument.sfz> [--write]` mesure la justesse de chaque échantillon d'un instrument
-SFZ et, avec `--write`, en écrit une copie accordée (`<instrument>-tuned.sfz`).
+SFZ et, avec `--write`, en écrit une copie accordée (`<instrument>-tuned.sfz`). `--from <instrument-tuned.sfz>` reporte ces corrections, sur place, dans un autre instrument fait des mêmes échantillons.
 `dotnet fsi bank/sfzxfade.fsx <instrument.sfz> [--width 12] [--extend 4]` écrit `<instrument>-xfade.sfz` :
 les couches de vélocité y sont fondues l'une dans l'autre (VSCO coupe net à 63 : mesuré +6 dB et un autre
 archet d'un coup sur le violon solo), et `--extend` prolonge les régions extrêmes de chaque groupe (une note
@@ -232,15 +232,31 @@ sfzstroke.fsx $V/ViolinEns-KS-xfade.sfz Sustain --onset Spiccato --trill-db -5.5
     (violons II : --rotate 1 --out ViolinEns-KS-stroke-2.sfz ; altos : ViolaEns ; violoncelles : CelloEns et --tremolo-trim 45=-3)
 sfzcenter.fsx $V/<chaque instrument obtenu>
 sfzeven.fsx $V/<chaque violon solo recentré> "Sustain Vibrato"
+sfzsteady.fsx $V/<chaque violon solo obtenu> "Sustain Vibrato" --spiccato Spiccato   (pupitres : Sustain, sans --spiccato)
+sfzlevel.fsx $V/SViolin-KS-xfade.sfz "Sustain Vibrato"   (toutes les notes au même niveau, trilles comprises : SViolin-KS-xfade-level.sfz)
+sfznatural.fsx $V/SViolin-KS-bow-stroke-center.sfz "Sustain Vibrato" --from $V/SViolin-KS-xfade-level.sfz --out SViolin-KS-bow-natural-center.sfz
+    (violon solo de l'Été I : son d'origine sur les notes longues détachées, traits rapides et liaisons de l'autre)
 ```
 
 À la lecture, `bank play` tire le reste de la partition, d'après ces clés du son dans `instrumentation.toml` :
 
-- `slurs` : liaisons (contrôleur 20) ; `tremolo_below_ms` : notes répétées jouées avec le trémolo enregistré (contrôleur 21) ;
+- `slurs` : liaisons (contrôleur 20) ; `tremolo_below_ms` : notes répétées jouées avec le trémolo enregistré (contrôleur 21), seuil qu'une voix du descriptif peut remplacer ;
 - `bow = { gap_ms, slur_ms }` : silence après une liaison et entrée fondue des notes liées (contrôleur 23), à partir de 0,3 s : sur des
   doubles croches, ils hachent le trait. Sans eux, on entend les coups d'archet à l'envers dans un mouvement lent. Une voix du descriptif peut le remplacer et ajouter, pour un mouvement
   lent, `every_stroke` (silence avant tous les coups d'archet) et `held_trills` (trille sur une seule note tenue dont la hauteur
-  alterne : l'archet ne rebondit pas ; `trill_db` règle son niveau) ; `slur_db` remonte les notes liées longues, plus faibles faute d'attaque d'archet ;
+  alterne : l'archet ne rebondit pas ; `trill_db` règle son niveau) ; `slur_db` remonte les notes liées longues, plus faibles faute d'attaque d'archet ; `slur_from_ms` change le seuil de 0,3 s ;
+- `string_ring`, dans une voix du descriptif : dans un long trait qui alterne entre deux cordes (bariolage), la note tient sous la suivante, de 0 (coupée) à 1 (jusqu'au retour de sa corde) ;
+- `repeat_ring`, dans une voix du descriptif : résonance laissée à une note rejouée aussitôt (attaques à moins de 0,3 s, au-delà de `steady_below_ms`), de 0 (silence et relâchement court) à 1 (ni l'un ni l'autre) ;
+- `tremolo_lead_drop`, dans une voix du descriptif : vélocité retirée à la note détachée qui lance un trémolo enregistré sur la même hauteur ; `tremolo_end_drop` : à celle qui le termine ;
+- `tremolo_skip_ms`, dans une voix du descriptif : le trémolo enregistré part plus loin, après son accent de départ (contrôleur 26, 0 à 500 ms) ;
+- `bounce = { bars = [1, 29], weak_drop, weak_length, offbeat_drop, rise, level, hall, compress, fast_repeat_gap }`, dans une voix du descriptif : rebond d’une danse à trois temps sur ces mesures (un appui par mesure, temps faibles plus légers et plus courts, ligne qui enfle vers l’aigu) ; une liste de tables change d’humeur selon les mesures, `hall` (jusqu’à 508) et `compress = { threshold, ratio, gain }` y changent la part de salle et la compression de la voix pendant la lecture (proche, au loin : le son direct baisse et se resserre, la salle reste) ;
+- `written_tremolo = { bars = [60, 68], hold = [55, 67] }`, dans une voix du descriptif : trémolo que la partition abrège (barres sur la hampe) et que le MIDI rend en notes tenues, joué avec le trémolo enregistré ; `hold` : hauteurs liées sur tout le passage ; plusieurs passages : `bars = [84, 85, 94, 95]` ; une alternance rapide de deux hauteurs y tremble sur les deux ensemble ;
+- `fast_alternation_gap` (0 à 0,8), dans une voix du descriptif : part de silence entre les notes d’une alternance rapide de deux hauteurs (moins de 0,13 s), que rien ne séparait ;
+- `slur_bars = [141, 141]`, dans une voix du descriptif : mesures jouées d’un seul archet, sans liaison écrite ;
+- `fast_slur_overlap`, dans une voix du descriptif : part de la note suivante pendant laquelle une note liée rapide tient encore (0,45 sans lui) ; chaque note y entre aussi plus doucement et l’appui sur le temps est lissé ;
+- point d’orgue (cordes à liaisons, sans réglage) : le dernier cinquième de la tenue (0,3 à 0,9 s) se tait à tous les pupitres avant la reprise ; la durée totale ne change pas ;
+- `fast_repeat_gap`, dans une voix du descriptif : silence avant une note rapide rejouée sur la même hauteur, en part de l'écart entre les deux (0,08 sans lui) ;
+- `steady_below_ms`, dans une voix du descriptif : notes plus rapprochées que ce seuil jouées sur l'échantillon de la note, avec de petites variantes (contrôleur 25), et à peine détachées ; les prises transposées y feraient des accidents, une prise unique une mitraillette ;
 - `even = { from_bar, amount }`, dans une voix du descriptif aussi : prises alternées ramenées au même niveau à partir d'une mesure
   (contrôleur 24) ;
 - `written_trill = { rubato, swell }` : battement écrit en toutes notes, qui s'anime et enfle au lieu de rester égal ;
