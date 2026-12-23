@@ -38,7 +38,17 @@ open Tomlyn.Model
 /// skip_attack_below = 0.25 }` : à la lecture, les notes répétées courtes et détachées prennent la touche short
 /// (spiccato ; facultative), les autres la touche long ; skip_attack_below (facultatif, secondes) fait sauter l'attaque
 /// des notes plus courtes (contrôleur 102 de VSCO, offset dans l'échantillon) : (long, short ou -1, seuil, seuil du saut ou 0).
-type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Famille: string; Libelle: string }
+/// Liaisons : `slurs = true` dans un sfz préparé par bank/sfzbow.fsx ; à la lecture, le contrôleur 20 dit à chaque note si elle a
+/// son coup d'archet (détachée, début de liaison) ou si elle est prise dans une liaison (Player.fs).
+/// Ensemble : `ensemble = { repeat_gap_ms = 60, drift_ms = 6, note_ms = 5 }` dans un sfz ; à la lecture, une note rejouée sur la même
+/// hauteur est précédée d'un silence, et la voix s'écarte de la mesure : une dérive lente et un écart par note (écarts types).
+/// trill_start_drop : vélocité retirée à la première note d'une trille, qui a seule le coup d'archet.
+/// rebow_s : une note plus longue change d'archet en route (les prises de VSCO s'arrêtent après 10 à 12 s). 0 : jamais.
+/// Tremolo : `tremolo_below_ms = 90` dans un sfz : une série de notes répétées plus rapprochées que cela devient une note tenue,
+/// jouée avec le trémolo enregistré (contrôleur 21, SFZ de bank/sfzstroke.fsx --tremolo). 0 : jamais.
+/// Battement : `written_trill = { rubato = 0.2, swell = 12 }` dans un sfz : un battement écrit en toutes notes (deux hauteurs voisines
+/// alternées, à moins de 90 ms) part et finit plus lent que son milieu (rubato, part de l'écart), et enfle puis retombe (swell, en vélocité).
+type RenduSfont = { Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Famille: string; Libelle: string }
 
 /// Noms General MIDI des programmes 1 à 128 (banque 0).
 let nomsGM =
@@ -122,10 +132,16 @@ let nomGM (r: RenduSfont) =
     elif r.Vst <> "" then Path.GetFileNameWithoutExtension r.Vst
     elif r.Banque = 0 && r.Programme >= 1 && r.Programme <= 128 then nomsGM[r.Programme - 1] else sprintf "bank %d" r.Banque
 
+/// Voix des passages « Solo » d'un pupitre (`solo = { sound, velocity? }` d'une voix du descriptif) : canal du pupitre d'où
+/// viennent les notes, et vélocité ajoutée (l'interprétation met l'orchestre en retrait pendant un solo).
+/// velocity peut être une liste, une valeur par passage « Solo » du pupitre dans l'ordre (la dernière vaut pour les suivants).
+type Solo = { Pupitre: int; Velocites: int list }
+
 /// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
 /// volume (contrôleur 7, 0 à 127 ; 100 sans `volume` dans le descriptif, le niveau de la soundfont).
 /// Jumeau : canal où phrase.fsx envoie une note répétée sur deux (même son, même volume, même coupure).
-type Voix = { Piste: string; Canal: int; Jumeau: int option; Nom: string; Son: string; Rendu: RenduSfont; Volume: int }
+/// Place : de -100 (gauche) à 100 (droite), 0 au centre (`place` du descriptif) ; seulement pour les sons SFZ.
+type Voix = { Piste: string; Canal: int; Jumeau: int option; Nom: string; Son: string; Rendu: RenduSfont; Volume: int; Place: int; Solo: Solo option }
 
 /// Canaux d'une voix : le sien et son jumeau.
 let canauxDe (v: Voix) = v.Canal :: Option.toList v.Jumeau
@@ -213,6 +229,30 @@ let lireCatalogue (racineBanque: string) =
                 Some(touche a["long"], (match a.TryGetValue "short" with | true, x -> touche x | _ -> -1), (match a.TryGetValue "short_below" with | true, x -> nombre x | _ -> 0.25), (match a.TryGetValue "skip_attack_below" with | true, x -> nombre x | _ -> 0.0))
             | true, x -> failwithf "instrumentation.toml: %s: articulations %O, expected { long, short?, short_below?, skip_attack_below? } in an sfz" nom x
             | _ -> None
+        let liaisons =
+            match sfont.TryGetValue "slurs" with
+            | true, (:? bool as b) when estSfz -> b
+            | true, x -> failwithf "instrumentation.toml: %s: slurs %O, expected true or false in an sfz" nom x
+            | _ -> false
+        let ensemble =
+            match sfont.TryGetValue "ensemble" with
+            | true, (:? TomlTable as e) when estSfz ->
+                let ms (cle: string) = match e.TryGetValue cle with | true, (:? int64 as n) when n >= 0L -> float n | true, (:? float as x) when x >= 0.0 -> x | true, x -> failwithf "instrumentation.toml: %s: ensemble %s %O, expected a positive number" nom cle x | _ -> 0.0
+                Some(ms "repeat_gap_ms", ms "drift_ms", ms "note_ms", ms "trill_start_drop", ms "rebow_s")
+            | true, x -> failwithf "instrumentation.toml: %s: ensemble %O, expected { repeat_gap_ms?, drift_ms?, note_ms?, trill_start_drop?, rebow_s? } in an sfz" nom x
+            | _ -> None
+        let tremolo =
+            match sfont.TryGetValue "tremolo_below_ms" with
+            | true, (:? int64 as n) when estSfz && n >= 0L -> float n
+            | true, x -> failwithf "instrumentation.toml: %s: tremolo_below_ms %O, expected milliseconds in an sfz" nom x
+            | _ -> 0.0
+        let battement =
+            match sfont.TryGetValue "written_trill" with
+            | true, (:? TomlTable as e) when estSfz ->
+                let lire (cle: string) maxi = match e.TryGetValue cle with | true, x when nombre x >= 0.0 && nombre x <= maxi -> nombre x | true, x -> failwithf "instrumentation.toml: %s: written_trill %s %O, expected 0 to %g" nom cle x maxi | _ -> 0.0
+                Some(lire "rubato" 0.5, lire "swell" 40.0)
+            | true, x -> failwithf "instrumentation.toml: %s: written_trill %O, expected { rubato?, swell? } in an sfz" nom x
+            | _ -> None
         // famille : `family` du son, sinon déduite (programme GM, nom du fichier SFZ ou du plugin)
         let famille =
             match t.TryGetValue "family" with
@@ -221,7 +261,7 @@ let lireCatalogue (racineBanque: string) =
             | _ -> if estVst then familleParNom (vst + " " + nom) elif estSfz then familleParNom sfz else familleGM banque programme
         // son libre qui remplace un VST là où les plugins manquent (serveur Linux) : `fallback = "grand-piano"`
         let repli = if not estVst then "" else match sfont.TryGetValue "fallback" with | true, (:? string as s) -> s | _ -> ""
-        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Famille = famille; Libelle = "" }, repli ]
+        nom, { Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Liaisons = liaisons; Ensemble = ensemble; Tremolo = tremolo; Battement = battement; Famille = famille; Libelle = "" }, repli ]
     |> fun liste ->
         let catalogue = liste |> List.map (fun (nom, r, _) -> nom, r) |> Map.ofList
         // BANK_VST=false (serveur sans plugins) : chaque son VST joue son repli libre
@@ -275,7 +315,7 @@ let presetsSf2 (chemin: string) =
 let private brut soundfont banque programme sfz famille libelle =
     { Soundfont = soundfont; Banque = banque; Programme = programme; Trille = "notes"; TrilleVelocite = 0; Resonance = 0.0
       Volume = 100; Sfz = sfz; Vst = ""; Preset = ""; Salle = (if sfz <> "" then 64 else 0); Seuil = 0.0; Ratio = 1.0
-      Gain = 0.0; Courbe = []; Articulations = None; Famille = famille; Libelle = libelle }
+      Gain = 0.0; Courbe = []; Articulations = None; Liaisons = false; Ensemble = None; Tremolo = 0.0; Battement = None; Famille = famille; Libelle = libelle }
 
 /// Sons bruts du dossier soundfonts de la banque, hors ceux que le catalogue rend déjà : les presets des
 /// soundfonts chargées par le lecteur (deux au plus) et tous les instruments SFZ (un nom de fichier avec une
@@ -408,8 +448,31 @@ let voixPour (racineBanque: string) (midi: string) =
                 | _ -> rendu.Volume
             // `hall` de la voix (0-127) : son envoi vers la salle, à la place de celui du son
             let rendu = match v.TryGetValue "hall" with | true, (:? int64 as n) when n >= 0L && n <= 127L -> { rendu with Salle = int n } | _ -> rendu
+            let place =
+                match v.TryGetValue "place" with
+                | true, (:? int64 as n) when n >= -100L && n <= 100L -> int n
+                | true, x -> failwithf "%s: voice %s: place %O, expected -100 (left) to 100 (right)" (Path.GetFileName descriptif) piste x
+                | _ -> 0
             let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
-            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume } ]
+            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume; Place = place; Solo = None } ]
+        |> fun base' ->
+            // une voix de plus par pupitre qui a des solos, sur un canal libre (le 10 reste aux percussions), après les autres
+            let pris = canaux |> Map.toList |> List.collect (fun (_, (c, j)) -> (c + 1) :: (Option.toList j |> List.map ((+) 1)))
+            let libres = [ 1 .. 16 ] |> List.filter (fun c -> c <> 10 && not (List.contains c pris))
+            let solos = [ for v in voix do match v.TryGetValue "solo" with | true, (:? TomlTable as s) -> string v["track"], s | true, x -> failwithf "%s: solo %O, expected { sound, velocity? }" (Path.GetFileName descriptif) x | _ -> () ]
+            if solos.Length > libres.Length then failwithf "%s: no free MIDI channel for the solo voices" (Path.GetFileName descriptif)
+            base' @ [ for (piste, s), canal in List.zip solos (List.truncate solos.Length libres) do
+                        let pupitre = base' |> List.find (fun v -> v.Piste = piste)
+                        let son = match s.TryGetValue "sound" with | true, (:? string as x) -> x | _ -> failwithf "%s: voice %s: solo without sound" (Path.GetFileName descriptif) piste
+                        let rendu = match catalogue.TryFind son with Some x -> x | None -> failwithf "%s: sound \"%s\" missing from instrumentation.toml" (Path.GetFileName descriptif) son
+                        let velocites =
+                            let mauvais (x: obj) = failwithf "%s: voice %s: solo velocity %O, expected a number or a list of numbers" (Path.GetFileName descriptif) piste x
+                            match s.TryGetValue "velocity" with
+                            | true, (:? int64 as n) -> [ int n ]
+                            | true, (:? TomlArray as l) when l.Count > 0 -> [ for x in l -> match x with :? int64 as n -> int n | x -> mauvais x ]
+                            | true, x -> mauvais x
+                            | _ -> [ 0 ]
+                        { pupitre with Canal = canal; Jumeau = None; Nom = pupitre.Nom + " (solo)"; Son = son; Rendu = rendu; Volume = rendu.Volume; Solo = Some { Pupitre = pupitre.Canal; Velocites = velocites } } ]
     | _ -> failwithf "%s: no [[voices]]" (Path.GetFileName descriptif)
 
 /// Écrit le son et le volume de chaque voix dans le descriptif du MIDI, à la place de ses lignes `sound`
@@ -426,7 +489,7 @@ let enregistrerReglages (midi: string) (voix: Voix list) =
     for (a, b) in List.pairwise debuts do
         let bloc = lignes[a .. b - 1]
         let piste = bloc |> Array.tryFind (fun l -> cle l = "track") |> Option.map valeur
-        match bloc[0].Trim(), piste |> Option.bind (fun p -> voix |> List.tryFind (fun v -> v.Piste = p)) with
+        match bloc[0].Trim(), piste |> Option.bind (fun p -> voix |> List.tryFind (fun v -> v.Piste = p && v.Solo.IsNone)) with
         | "[[voices]]", Some v ->
             for l in bloc do
                 match cle l with

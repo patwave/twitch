@@ -212,3 +212,29 @@ archet d'un coup sur le violon solo), et `--extend` prolonge les régions extrê
 hors des échantillons est muette dans `sfz~`). Les trilles s'y jouent d'un seul coup d'archet : le contrôleur 102
 (posé par `ornaments.fsx` après la première note) fait démarrer l'échantillon après son attaque, le 68 raccourcit
 le relâchement des notes intérieures. Le catalogue joue ces copies.
+
+### Cordes qui suivent la partition (VSCO)
+
+Trois scripts fabriquent les instruments du Printemps I, validés à l'écoute ; chacun explique ses mesures en tête de fichier :
+`sfzbow.fsx` (violon solo : coup d'archet ou liaison choisis par le contrôleur 20), `sfzstroke.fsx` (prises alternées, attaques
+égalisées, trémolos enregistrés, relais d'archets) et `sfzcenter.fsx` (échantillons recentrés, pour que `place` décide seul de la
+position). Pour tout refaire, avec `V` le dossier VSCO-2-CE de la banque, après `sfzxfade.fsx` (et `sfzbow.fsx` pour le solo) :
+
+```
+sfzstroke.fsx $V/SViolin-KS-bow.sfz "Sustain Vibrato" --trill-db -3.5 --short 0.7 --tuned $V/SViolin-KS-tuned-xfade.sfz --tremolo Tremolo --rotate 0 --out SViolin-KS-bow-stroke.sfz
+    (deuxième et troisième solistes : --rotate 1 --out SViolin-KS-bow-stroke-2.sfz, --rotate 2 --out SViolin-KS-bow-stroke-3.sfz)
+sfzstroke.fsx $V/ViolinEns-KS-xfade.sfz Sustain --onset Spiccato --trill-db -5.5 --slur-db 3 --tremolo Tremolo --out ViolinEns-KS-stroke.sfz
+    (violons II : --rotate 1 --out ViolinEns-KS-stroke-2.sfz ; altos : ViolaEns ; violoncelles : CelloEns et --tremolo-trim 45=-3)
+sfzcenter.fsx $V/<chaque instrument obtenu>
+```
+
+À la lecture, `bank play` tire le reste de la partition, d'après ces clés du son dans `instrumentation.toml` :
+
+- `slurs` : liaisons (contrôleur 20) ; `tremolo_below_ms` : notes répétées jouées avec le trémolo enregistré (contrôleur 21) ;
+- `written_trill = { rubato, swell }` : battement écrit en toutes notes, qui s'anime et enfle au lieu de rester égal ;
+- `ensemble` : `repeat_gap_ms` (silence avant une note rejouée), `drift_ms` et `note_ms` (pupitres légèrement décalés),
+  `trill_start_drop` (première note des trilles), `rebow_s` (changement d'archet des notes trop longues, contrôleur 22).
+
+Dans le descriptif, une voix peut avoir `place` (-100 à 100) et `solo = { sound, velocity }` (un seul violon de « Solo » à « Tutti »).
+Attention : `[else/midi]` ne garde pas l'ordre des événements d'un même instant ; ne jamais y poser deux valeurs d'un contrôleur, ni
+la fin et la reprise d'une même note.

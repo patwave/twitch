@@ -167,6 +167,18 @@ let cut (f: Fichier) (start: int) (finish: int) =
                 let aRepere = p.Evenements |> List.exists (fun h -> h.Tick = start && (match h.Ev with Meta(0x51, _) -> true | _ -> false))
                 let garde = if aRepere then None else List.tryLast tempos
                 l |> List.filter (fun h -> match h.Ev with Meta(0x51, _) -> Some h = garde | _ -> true)
+            // une seule valeur par contrôleur, programme et pitch bend, la dernière : au même instant, else/midi ne garde
+            // pas l'ordre du fichier (Printemps I depuis la m. 58 : violoncelles bloqués en trémolo, basse tenue éteinte en route)
+            |> fun l ->
+                let cle h = match h.Ev with Canal(s, d) -> Some(s, (if s &&& 0xF0 = 0xB0 then d[0] else 0uy)) | _ -> None
+                let auRepere = p.Evenements |> List.filter (fun h -> h.Tick = start) |> List.choose cle |> Set.ofList
+                let _, gardes =
+                    List.foldBack (fun h (vus, gardes) ->
+                        match cle h with
+                        | Some k when Set.contains k vus -> vus, gardes
+                        | Some k -> Set.add k vus, h :: gardes
+                        | None -> vus, h :: gardes) l (auRepere, [])
+                gardes
         let held = Collections.Generic.Dictionary<int * int, int>()
         let count k = match held.TryGetValue k with | true, n -> n | _ -> 0
         // Notes qui sonnent déjà au début (liées depuis la mesure d'avant, basse tenue…) : rejouées à 0,
