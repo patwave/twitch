@@ -47,7 +47,7 @@ stream.pd                    racine
  │   │                       [pd voix.sfz] : voix sèches + salle commune (gain 0,3, puis deux else/conv~ par la réponse impulsionnelle de la salle, [pd reponse] la charge)
  │   └ [pd silence]          ctl 123 / 120 sur les 16 canaux
  ├ [pd volume]               /sortie/volume, /sortie/dsp et /sortie/compression ; au chargement DSP allumé, volume 0,85
- ├ [sortie $0]               compresseur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
+ ├ [sortie $0]               gain de 10 dB, puis compresseur (else/compress~ + clip~) → else/out~, visible en graph-on-parent ;
  │                           le volume arrive par [r $1.volume.sortie] sur l'entrée gauche de out~ ;
  │                           seuil et ratio par [r $1.compression.sortie]
  └ /lecteur/fin, /lecteur/pret → [oscformat] → [osc.sortie localhost 9011]
@@ -93,8 +93,8 @@ Sortie, UDP 9011 (9001 est le port OSC de Flash Guard dans OBS) : `/lecteur/fin`
   descriptif (`sound` de chaque voix → `instrumentation.toml` de la banque).
 - `panic` de `[sfont~]` remet aussi les programmes à zéro : il n'est envoyé qu'au chargement, avant la
   configuration des voix. L'arrêt et la panique passent par `ctl 123` / `ctl 120`.
-- La ligne `#X declare` disparaît à chaque sauvegarde dans l'éditeur : vérifier qu'elle est toujours
-  en tête de `lecteur.pd`.
+- Le chemin des soundfonts se déclare par une boîte `[declare -path …]` à la racine du patch : la ligne `#X declare`
+  seule, sans boîte, disparaît au premier enregistrement dans l'éditeur.
 - `[else/out~]` : ses contrôles entrent par la **gauche** (un `[inlet~ fwd]`), pas par la droite comme
   le dit l'aide ; un nombre seul y est ignoré sans erreur : le volume s'envoie `set <0-1>`. Son `on` n'allume
   pas le DSP de façon fiable : `stream.pd` envoie `; pd dsp 1` lui-même.
