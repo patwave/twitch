@@ -60,6 +60,8 @@
     .voice .level { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
     .voice .level span { width: 4em; color: #a0a0aa; }
     .voice .level input { flex: 1; min-width: 0; } .voice .level output { width: 4.5em; text-align: right; color: #a0a0aa; }
+    #conversation { color: #a0a0aa; } #conversation b, #prepared > div > span { color: #e8e8ee; }
+    #say { display: flex; gap: 6px; margin-top: 6px; } #say[hidden] { display: none; } #say input { flex: 1; min-width: 0; } #say button { flex: none; padding: 1px 10px; font-size: 12px; }
     .signature { color: #e3b341; font-size: 12px; margin-top: 2px; }
     .credits { color: #a0a0aa; margin-top: 6px; }
     .progress { height: 4px; border-radius: 2px; background: #3c3f4a; margin-top: 6px; overflow: hidden; }
@@ -71,9 +73,9 @@
     .line .tags { color: #a0a0aa; }
     #found { padding: 6px 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; font-size: 12px; max-height: 300px; overflow-y: auto; }
     .intent { color: #9ecbff; font-size: 12px; margin-top: 2px; }
-    #playlist { padding: 6px 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; font-size: 12px; }
-    #playlist div { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
-    #playlist span { flex: 1; } #playlist button { flex: none; padding: 1px 8px; font-size: 12px; }
+    #playlist, #conversation { padding: 6px 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; font-size: 12px; }
+    #playlist div, #prepared div { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+    #playlist span, #prepared span { flex: 1; } #playlist button, #prepared button { flex: none; padding: 1px 8px; font-size: 12px; }
     li .arr { color: #e3b341; flex: none; font-size: 11px; }
     .voice select { width: 100%; margin-top: 2px; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
   </style>
@@ -99,6 +101,11 @@
     <span class="vol" id="volval">85</span>
   </div>
   <div id="playlist" hidden></div>
+  <div id="conversation">
+    <label class="switch"><input type="checkbox" id="conversationOn"> <b>Follow the chat</b></label>
+    <div id="prepared"></div>
+    <form id="say"><input type="text" id="sayText" placeholder="try a chat message" maxlength="300"><button>Try</button></form>
+  </div>
   <details class="sounds" id="passages" hidden>
     <summary>Passages: <b id="passagecount"></b></summary>
     <div id="passagelist"></div>
@@ -243,8 +250,9 @@ function renderFound() {
   const f = found, arr = f.arrangements.map(arrangement).filter(Boolean);
   const head = f.movements.length ? `<b>${f.movements.length}</b> whole movement${f.movements.length > 1 ? 's' : ''}: Play plays ${f.movements.length > 1 ? 'them' : 'it'}`
     : f.total || arr.length ? `<b>${f.total}</b> passage${f.total === 1 ? '' : 's'}${arr.length ? `, <b>${arr.length}</b> arrangement${arr.length > 1 ? 's' : ''}` : ''}: Play picks one at random, or choose. It goes on to the end of the movement, then the others follow, until something else is asked`
-    : 'Nothing matches, the music goes on';
-  $('found').innerHTML = head + arr.map(a =>
+    : f.refused ? `Play leaves out “${esc(f.refused)}” for a while` : 'Nothing matches, the music goes on';
+  const kept = f.understood && f.understood !== foundWords ? `Understood: “${esc(f.understood)}”<br>` : '';
+  $('found').innerHTML = kept + head + arr.map(a =>
     `<div class="line"><button class="wide" data-arr="${a.id}" title="Play it now">A${a.id} · ${esc(shortTitle(a.title))}<br><span class="tags">${esc(a.signature)} · ${esc(a.keywords.join(' · '))}</span></button>` +
     `<button data-queue="${a.id}" title="After this movement">+</button></div>`).join('') + f.passages.map((p, i) =>
     `<div class="line"><button class="wide" data-i="${i}" title="Play it now">${esc(shortTitle(p.title))} · ${duration(p.seconds)}<br><span class="tags">${esc(p.intent || p.tags.join(' · '))}</span></button>` +
@@ -265,7 +273,7 @@ $('found').addEventListener('click', e => {
 // sinon un arrangement signé (-1 : au serveur de choisir, celle qu'on entend ou celle qu'on fabrique). Changer un son ne
 // change rien à ce qu'on entend : l'arrangement qui en résulte entre dans la playlist, le jeu sera calculé pour lui.
 let voicesKey = '', voices = null, selected = '', version = -1, selectTimer = null, lastPlaying = '';
-let arrangements = [], queue = [], asked = [], chain = [], arrangementsSeen = null;
+let arrangements = [], queue = [], asked = [], chain = [], conversation = { on: false, next: [], unknown: [] }, arrangementsSeen = null;
 function selectMovement(file, id = -1) {
   selected = file; version = id;
   loadVoices(file);
@@ -283,7 +291,7 @@ const loadVoices = movement => {
   }).catch(() => {});
 };
 const loadArrangements = () => fetch('/api/music/arrangements').then(r => r.json()).then(j => {
-  arrangements = j.items; queue = j.queue; asked = j.asked || []; chain = j.chain || []; renderFound(); renderPlaylist(); renderBank(); renderVoices();
+  arrangements = j.items; queue = j.queue; asked = j.asked || []; chain = j.chain || []; conversation = j.conversation || conversation; renderFound(); renderPlaylist(); renderConversation(); renderBank(); renderVoices();
 }).catch(() => {});
 const arrangement = id => arrangements.find(a => a.id === id);
 const shortTitle = t => t.split(' — ').pop();
@@ -300,6 +308,23 @@ function renderPlaylist() {
       `<button data-asked="0" title="Drop these: the music goes back to its course">✕</button></div>` : '');
 }
 $('playlist').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.asked) post('unask', { id: Number(b.dataset.asked) }); else post('arrangements/unqueue', { id: Number(b.dataset.id) }); });
+
+// Ce dont parle le chat prépare la suite : ces morceaux passent après la playlist, à la place de la musique de fond.
+const KINDS = { title: 'title', arranger: 'version by', composer: 'composer', word: 'word' };
+function renderConversation() {
+  $('conversationOn').checked = conversation.on;
+  $('say').hidden = !conversation.on;
+  $('prepared').innerHTML = !conversation.on ? 'Off: the background music picks on its own.' :
+    (conversation.next.length ? conversation.next.map(d =>
+      `<div><span>${d.arrangement ? 'A' + d.arrangement + ' · ' : ''}${esc(shortTitle(d.title))}<br><span class="signature">${KINDS[d.kind]} “${esc(d.words)}”${d.people > 1 ? `, ${d.people} people` : ''}${d.label ? ' · ' + esc(d.label) : ''}</span></span>` +
+      `<button data-movement="${esc(d.movement)}" title="Not this one, for a while">✕</button></div>`).join('') : 'Nothing prepared yet: titles, composers and words like “orage” will show up here.') +
+    (conversation.refused || []).map(r => `<div><span>Not for now: “${esc(r.words)}”, ${r.minutes} min or until all the rest was played</span><button data-allow="${esc(r.words)}" title="Allow it again">✕</button></div>`).join('') +
+    (conversation.unknown.length ? `<div class="unknown">Asked for, unknown to the bank: ${esc(conversation.unknown.join(', '))}</div>` : '');
+}
+setInterval(loadArrangements, 60000);   // un sujet s'efface tout seul
+$('conversationOn').addEventListener('change', e => post('conversation', { on: e.target.checked }));
+$('prepared').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.allow) post('conversation/allow', { words: b.dataset.allow }); else post('conversation/drop', { movement: b.dataset.movement }); });
+$('say').addEventListener('submit', e => { e.preventDefault(); const t = $('sayText').value.trim(); if (t) post('conversation/say', { text: t }); $('sayText').value = ''; });
 
 function renderVoices() {
   if (!voices) return;

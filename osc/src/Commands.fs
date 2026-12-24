@@ -25,7 +25,9 @@ type Music =
       State: unit -> Music.State
       Play: int -> unit
       /// Par des mots, pour cet auteur : ce qui viendra (titre, ce que le passage raconte), ou None
-      Ask: string -> string -> (string * string) option
+      Ask: string -> string -> (string * string * string) option
+      Refuse: string -> string -> (string * int) option   // « pas de vivaldi » : ce qui est refusé, pour combien de minutes
+      Miss: string -> unit   // une demande qui n'a rien trouvé
       Next: unit -> unit }
 
 let private aide =
@@ -133,12 +135,19 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         match Int32.TryParse(mot.Trim('"', '\'', '#', '«', '»')) with
         | false, _ when not (args |> Seq.exists Char.IsLetter) -> $"@{a.Name} tapez !play et un numéro ou des mots, voir !list."
         | false, _ ->
+            let refuse = if a.Follower || a.Moderator || a.Broadcaster then music.Refuse args a.Name else None
+            match refuse with
+            | Some(mots, minutes) -> $"@{a.Name} c'est noté, à éviter pendant {minutes} minutes : {mots}."
+            | None ->
             changer a (fun () ->
                 match music.Ask args a.Name with
-                | None -> $"@{a.Name} je n'ai rien trouvé, la musique continue. Essayez : orage, tendresse, danse, vivaldi…"
-                | Some(titre, sens) ->
+                | None ->
+                    music.Miss args
+                    $"@{a.Name} je n'ai rien trouvé, la musique continue. Essayez : orage, tendresse, danse, vivaldi…"
+                | Some(titre, sens, compris) ->
+                    let compris = if compris = "" then "" else $" (j'ai compris « {compris} »)"
                     dernierChangement <- maintenant ()
-                    if sens = "" then $"@{a.Name} à suivre : {titre}." else $"@{a.Name} à suivre : {titre} ({sens}).")
+                    if sens = "" then $"@{a.Name} à suivre{compris} : {titre}." else $"@{a.Name} à suivre{compris} : {titre} ({sens}).")
         | true, n ->
             match valides () |> List.tryFind (fun m -> m.Number = n) with
             | None -> $"@{a.Name} pas de morceau {n}, voir !list."
@@ -171,6 +180,8 @@ let creer (service: Music.Service) =
           State = (fun () -> fst (service.Snapshot()))
           Play = (fun n -> service.Play(string n, false))
           Ask = (fun mots auteur -> service.Ask(mots, auteur))
+          Refuse = (fun mots auteur -> service.Refuse(mots, auteur))
+          Miss = service.Miss
           Next = service.Next },
         TimeSpan.FromSeconds 30.0,
         TimeSpan.FromSeconds 2.0,

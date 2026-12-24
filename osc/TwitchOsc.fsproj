@@ -27,6 +27,7 @@
     <Compile Include="src/Monitor.fs" />
     <Compile Include="src/Session.fs" />
     <Compile Include="src/Arrangements.fs" />
+    <Compile Include="src/Conversation.fs" />
     <Compile Include="src/Music.fs" />
     <Compile Include="src/Commands.fs" />
     <Compile Include="src/Relay.fs" />

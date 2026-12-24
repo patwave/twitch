@@ -34,6 +34,7 @@
     <Compile Include="../cli/src/View.fs" />
     <Compile Include="Selection.fs" />
     <Compile Include="Meaning.fs" />
+    <Compile Include="Listening.fs" />
     <Compile Include="Player.fs" />
   </ItemGroup>
 

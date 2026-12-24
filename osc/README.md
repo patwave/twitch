@@ -66,6 +66,10 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `GET /api/music/search?q=` | ce que des mots trouvent (`bank/lib/Meaning.fs`) : morceaux entiers, passages (mesures, durée), arrangements par leurs mots clés |
 | `POST /api/music/passage/play` | `{ "movement", "rank", "now", "words" }` : ce passage, tout de suite ou après le morceau en cours. Seul si `words` est vide ; trouvé par ces mots, il continue jusqu'à la fin du morceau et les autres choix suivent, jusqu'à une autre demande |
 | `POST /api/music/unask` | `{ "id" }` : retire une demande de la file ; 0 : les autres choix de la dernière demande |
+| `POST /api/music/conversation` | `{ "on": true }` : suivre ou non la conversation du chat. Ce qu'elle prépare est dans `GET /api/music/arrangements` (`conversation`) |
+| `POST /api/music/conversation/drop` | `{ "movement" }` : pas ce morceau, pendant 30 minutes |
+| `POST /api/music/conversation/allow` | `{ "words" }` : lever un refus (« pas de piano »), par ses mots, tels que les donne `conversation.refused` |
+| `POST /api/music/conversation/say` | `{ "text" }` : essayer une phrase comme si elle venait du chat |
 | `POST /api/music/keywords` | `{ "id", "keywords" }` : mots clés d'un arrangement |
 | `POST /api/music/passage` | `{ "rank": 2 }` : aller à ce passage du morceau qui joue, au début d'une mesure |
 | `POST /api/music/arrangements/switch` | `{ "id": 1 }` : continuer le morceau qui joue dans cette version (0 : celle de la banque), à une mesure à venir |

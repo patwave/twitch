@@ -3,7 +3,7 @@
 /// morceau, l'œuvre, le compositeur). Règles (PLAN.md, « Jouer un passage par son sens ») :
 /// - tous les mots désignent un morceau (titre, compositeur…) : le morceau entier ;
 /// - sinon, les passages où chaque mot se trouve, dont un au moins dans le passage lui-même ;
-/// - rien : la musique enchaîne normalement.
+/// - rien : on recommence avec les seuls mots reconnus (Listening.Vocabulaire.Comprendre) ; toujours rien, la musique enchaîne normalement.
 module Banque.Meaning
 
 open System
@@ -48,6 +48,9 @@ let private formes (mot: string) =
     let singulier = if mot.Length > 4 && (mot.EndsWith 's' || mot.EndsWith 'x') then mot.Substring(0, mot.Length - 1) else mot
     let autres = synonymes.TryFind mot |> Option.orElse (synonymes.TryFind singulier) |> Option.defaultValue []
     singulier :: autres
+
+/// Un mot de spectateur dont on connaît le sens.
+let connu (mot: string) = synonymes.ContainsKey mot
 
 let private present (texte: string) (mot: string) =
     texte.Contains(if mot.Length <= 3 then " " + mot + " " else " " + mot)

@@ -105,8 +105,8 @@ type Request =
       Command: string
       Args: string }
 
-/// Publie le message en OSC ; rend la commande qu'il porte, s'il en porte une.
-let private handleMessage (osc: Sender) (prefix: string) (line: IrcLine) : Request option =
+/// Publie le message en OSC ; rend la commande qu'il porte, s'il en porte une ; sinon `listen` l'entend (auteur, message).
+let private handleMessage (osc: Sender) (prefix: string) (listen: string -> string -> unit) (line: IrcLine) : Request option =
     let message =
         match line.Params with
         | [ _; msg ] -> msg
@@ -137,7 +137,9 @@ let private handleMessage (osc: Sender) (prefix: string) (line: IrcLine) : Reque
               Broadcaster = (tag "badges").Split(',') |> Array.exists (fun b -> b.StartsWith "broadcaster/")
               Command = command
               Args = args }
-    | None -> None
+    | None ->
+        Task.Run(fun () -> try listen name message with e -> eprintfn "Conversation : %s" e.Message) |> ignore
+        None
 
 /// Canal rejoint, pour le dock.
 let mutable connected = false
@@ -148,7 +150,7 @@ let private silenceMax = TimeSpan.FromMinutes 8.0
 
 /// Une session : connexion, authentification, lecture jusqu'à coupure.
 /// Renvoie false si l'authentification a échoué (inutile de réessayer).
-let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer: Request -> string list) (osc: Sender) (ct: CancellationToken) =
+let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer: Request -> string list) (listen: string -> string -> unit) (osc: Sender) (ct: CancellationToken) =
     task {
         use tcp = new TcpClient()
         do! tcp.ConnectAsync("irc.chat.twitch.tv", 6697, ct)
@@ -221,7 +223,7 @@ let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer:
                 match line.Command with
                 | "PING" -> do! ecrire $"PONG :{List.tryHead line.Params |> Option.defaultValue String.Empty}"
                 | "PRIVMSG" ->
-                    match handleMessage osc prefix line with
+                    match handleMessage osc prefix listen line with
                     | Some demande -> Task.Run(Func<Task>(fun () -> repondre demande :> Task)) |> ignore
                     | None -> ()
                 | "RECONNECT" -> running <- false
@@ -242,7 +244,7 @@ let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer:
     }
 
 /// Lance le client chat en tâche de fond, avec reconnexion automatique.
-let start (chat: ChatConfig) (tokens: Token.Service) (answer: Request -> string list) (osc: Sender) (ct: CancellationToken) =
+let start (chat: ChatConfig) (tokens: Token.Service) (answer: Request -> string list) (listen: string -> string -> unit) (osc: Sender) (ct: CancellationToken) =
     if chat.Channel = "" then
         eprintfn "Chat désactivé : CHAT_CHANNEL requis."
     else
@@ -281,7 +283,7 @@ let start (chat: ChatConfig) (tokens: Token.Service) (answer: Request -> string 
                                 let! ok =
                                     task {
                                         try
-                                            return! session chat token tokens.CanWrite answer osc fin.Token
+                                            return! session chat token tokens.CanWrite answer listen osc fin.Token
                                         with :? OperationCanceledException when not ct.IsCancellationRequested ->
                                             return true
                                     }

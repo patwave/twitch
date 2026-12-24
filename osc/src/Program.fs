@@ -211,6 +211,7 @@ let main args =
 
     // réponses aux commandes du chat ; sans musique sur ce serveur, aucune
     let mutable commandes: Commands.Service option = None
+    let mutable ecouter: string -> string -> unit = fun _ _ -> ()
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
     if config.Music.Brain <> "" then
         // suiveur : le Pd de ce poste joue ce que joue le cerveau ; le dock parle au cerveau, par ce serveur
@@ -260,6 +261,7 @@ let main args =
         | None -> ()
         | Some music ->
             commandes <- Some(Commands.creer music)
+            ecouter <- fun nom message -> music.Listen(nom, message)
             // charge du serveur et décrochages du son (MUSIC_MONITOR=true, sur Oracle), pour le dock
             let moniteur = Monitor.start config.Music.Monitor
             app.MapGet("/api/music/server", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Monitor.snapshot moniteur))) |> ignore
@@ -348,6 +350,28 @@ let main args =
                     let maintenant = match doc.RootElement.TryGetProperty "now" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
                     do! essayer ctx (fun () -> music.PlayPassage(texte doc "movement", entier doc "rank" 0, maintenant, texte doc "words"))
                 })) |> ignore
+            app.MapPost("/api/music/conversation", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    let oui = match doc.RootElement.TryGetProperty "on" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                    do! essayer ctx (fun () -> music.SwitchConversation oui)
+                })) |> ignore
+            app.MapPost("/api/music/conversation/drop", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.DropFromConversation(texte doc "movement"))
+                })) |> ignore
+            app.MapPost("/api/music/conversation/allow", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.AllowAgain(texte doc "words"))
+                })) |> ignore
+            // une phrase essayée depuis le dock, comme si quelqu'un la disait dans le chat
+            app.MapPost("/api/music/conversation/say", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.Listen("the dock", texte doc "text"))
+                })) |> ignore
             app.MapPost("/api/music/keywords", route (fun ctx ->
                 task {
                     use! doc = corps ctx
@@ -420,7 +444,7 @@ let main args =
                     { Name = d.Name; Follower = Followers.isAllowed d.UserId; Moderator = d.Moderator; Broadcaster = d.Broadcaster }
                 c.Traiter(auteur, d.Command, d.Args)
 
-        Chat.start config.Chat tokens repondre osc fin
+        Chat.start config.Chat tokens repondre ecouter osc fin
 
     app.WaitForShutdown()
     0

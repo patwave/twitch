@@ -108,8 +108,14 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
 | `!more` | tous | la suite de la dernière liste |
 | `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
-| `!play <mots>` | followers, modérateurs, chaîne | après le morceau en cours : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
+| `!play <mots>` | followers, modérateurs, chaîne | après le morceau en cours : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
+
+On peut aussi refuser (« pas de piano », « vivaldi sauf l'hiver ») : c'est écarté 30 minutes, ou jusqu'à ce que tout le reste ait été joué.
+
+Sans commande, la conversation compte aussi : un titre, un compositeur ou un mot comme « orage » dans une phrase ordinaire prépare un des
+morceaux suivants, à la place de la musique de fond (interrupteur « Follow the chat » du dock). L'analyse se fait sur le serveur, avec des
+listes de mots, sans IA générative ; les messages ne sont pas gardés.
 
 Morceaux validés seulement. 30 s au moins entre deux changements demandés par les followers ; les modérateurs et la
 chaîne passent outre. Musique arrêtée au dock : seule la chaîne peut la relancer (`osc/src/Commands.fs`).
