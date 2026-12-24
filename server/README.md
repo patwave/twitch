@@ -76,7 +76,8 @@ Protections :
 - **Presque rien à écrire** : on choisit parmi les morceaux validés, leurs voix et les sons du catalogue ; tout est revérifié sur le serveur. Seuls les
   mots clés sont libres : réduits à douze mots simples, ils ne s'affichent que pour leur auteur et dans le dock ; la recherche
   de la page s'en sert, donc ils ne sont pas secrets.
-- **Limites** : 240 requêtes par minute et 6 connexions en 10 min par adresse, 6 envois en 10 min par compte, corps de 16 Ko au plus.
+- **Limites** : 240 requêtes par minute et 6 connexions en 10 min par adresse, 6 envois et 10 téléchargements en 10 min par compte (un
+  téléchargement à la fois, 6 pour tout le monde), corps de 16 Ko au plus.
 - Aucune bibliothèque extérieure dans la page, et le navigateur a l'ordre de n'en charger aucune (Content-Security-Policy).
 
 Mise en service (le chat doit être connecté sur ce serveur, c'est lui qui connaît les followers) :
@@ -89,6 +90,16 @@ Mise en service (le chat doit être connecté sur ce serveur, c'est lui qui conn
 5. Vérifier : `https://<nom>/` montre la page, `https://<nom>/music.html` et `https://<nom>/api/music/state` répondent 404.
 
 Fermer la page sans toucher à la musique : `docker compose stop page`.
+
+### Télécharger un arrangement
+
+`DOWNLOADS=true` dans `server/.env` : chaque arrangement joué en entier se télécharge en MP3 dans l'atelier pendant 7 jours, pour toute personne
+connectée. Pd écrit la platine qui le joue (`/lecteur/record`), donc sans le morceau suivant ; ffmpeg l'encode ensuite, au plus bas de la priorité
+(4 minutes de son : environ 3 s de calcul sur Oracle, mesuré le 2026-12-24). Une pause, un passage, un `!next` ou un changement en route : rien n'est gardé.
+
+- Fichiers dans `state/downloads/`, 1 Go au plus ; rien ne s'enregistre s'il reste moins de 2 Go sur le disque. Un arrangement supprimé emporte le sien.
+- Crédits dans le fichier : compositeur, arrangeurs, saisie de la partition, sons, salle ; une partition CC BY-SA impose la même licence au MP3.
+- Refusé si les plugins sont actifs (`BANK_VST` autre que `false`) : leur rendu ne peut pas se redistribuer.
 
 ## Le Mac suit le cerveau
 

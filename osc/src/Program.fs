@@ -287,6 +287,8 @@ let main args =
                             v
                       Now = fun () -> box (music.PageNow())
                       Mine = fun id -> box (music.PageMine id)
+                      Downloads = fun () -> box (music.PageDownloads())
+                      Download = music.PageDownload
                       Submit = fun mouvement version sons mix qui mots ->
                         let r = music.Submit(mouvement, version, sons, mix, qui.Login, qui.Id, mots)
                         if not r.replaced then Chat.say $"{qui.Login} a préparé un arrangement : {r.title}. On l'entend bientôt !"

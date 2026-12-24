@@ -22,6 +22,7 @@ const nomSon = s => {
   return MOTS[court] || court.replace(/-/g, ' ');
 };
 
+let fichiers = null, recoit = false;
 let morceaux = [], voix = null, moi = { login: '' }, attente = 0;
 let brouillon = { movement: '', from: 0, sounds: {}, mix: {}, keywords: '' };
 try { const lu = JSON.parse(localStorage.getItem('draft')); if (lu && typeof lu.movement === 'string') brouillon = { ...brouillon, ...lu }; } catch { /* rien de gardé */ }
@@ -182,6 +183,39 @@ function montrerCompte() {
   }));
 }
 
+// ---- 4. les arrangements à télécharger
+function montrerFichiers(lu) {
+  const avant = JSON.stringify(fichiers);
+  fichiers = lu;
+  $('willBeShared').hidden = !lu.on;
+  $('get').hidden = !lu.items.length;
+  // pendant qu'on en reçoit un, son bouton reste en place
+  if (recoit || JSON.stringify(lu) === avant) return;
+  $('getList').replaceChildren(...lu.items.map(f => {
+    const mo = (f.size / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 }), fin = new Date(f.until).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+    const b = el('button', { type: 'button', ariaLabel: `Télécharger ${f.title}, version de ${f.authors.join(', ')}` }, 'Télécharger');
+    b.onclick = essayer(() => recevoir(f, b));
+    return el('li', {}, el('span', {}, f.title, el('br'), el('span', { className: 'soft' }, `${f.composer} · version de ${f.authors.join(', ')} (n° ${f.id}) · ${mo} Mo · jusqu’au ${fin}`)), b);
+  }));
+}
+
+async function recevoir(f, b) {
+  if (!moi.login) { if (!moi.code) await connecter(); dire('Connectez-vous avec Twitch, puis téléchargez.'); $('login').scrollIntoView({ behavior: 'smooth' }); return; }
+  if (recoit) return;
+  recoit = true;
+  b.disabled = true;
+  b.textContent = 'En cours…';
+  try {
+    const r = await fetch('api/download?id=' + f.id);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Le serveur ne répond pas.');
+    // le nom choisi par le serveur
+    const nom = /filename\*=UTF-8''([^;]+)/.exec(r.headers.get('Content-Disposition') || '');
+    const url = URL.createObjectURL(await r.blob());
+    el('a', { href: url, download: nom ? decodeURIComponent(nom[1]) : `arrangement ${f.id}.mp3` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } finally { recoit = false; b.disabled = false; b.textContent = 'Télécharger'; }
+}
+
 async function connecter() { moi = { login: '', ...await api('login', {}) }; montrerCompte(); clearTimeout(attente); attente = setTimeout(relire, 3000); }
 
 // Une seule lecture à la fois. `revenu` : on revient sur la page, peut-être connecté entre-temps (approuvé sur Twitch, ou dans un autre onglet).
@@ -200,6 +234,7 @@ async function relire(revenu) {
     if (moi.code) encore = 3000;
     // un clic en cours sur « Vraiment ? » n'est pas effacé pour rien
     if (JSON.stringify(moi) !== avant) montrerCompte();
+    montrerFichiers(await api('downloads'));
     const n = await api('now');
     $('now').textContent = n.playing ? `En ce moment : ${n.title} — ${n.composer}` + (n.authors.length ? `, version de ${n.authors.join(', ')}` : '') : 'La musique est arrêtée.';
   } catch (e) { $('now').textContent = e.message; }

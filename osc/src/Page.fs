@@ -8,7 +8,8 @@
 /// - une action exige du JSON venu de la page elle-même (Sec-Fetch-Site) : un autre site ne peut pas agir à la place de quelqu'un ;
 /// - le spectateur choisit des voix et des sons connus, vérifiés par Music.Submit ; il n'écrit que des mots clés, réduits à des mots simples
 ///   (Arrangements.motsSurs), affichés seulement pour lui et au dock ; la recherche de la page s'en sert ;
-/// - tout est compté et borné : requêtes, connexions, envois, taille des corps, séances en mémoire ;
+/// - tout est compté et borné : requêtes, connexions, envois, téléchargements, taille des corps, séances en mémoire ;
+/// - un seul genre de fichier sort d'ici, le MP3 d'un arrangement (Recordings.fs), demandé par son numéro, une fois connecté ;
 /// - une erreur imprévue ne dit rien de plus que « ça n'a pas marché ».
 module TwitchOsc.Page
 
@@ -184,6 +185,9 @@ type Musique =
       Voices: string -> int -> obj
       Now: unit -> obj
       Mine: string -> obj
+      Downloads: unit -> obj
+      /// Le fichier d'un arrangement (son chemin) et le nom à lui donner
+      Download: int -> string * string
       Submit: string -> int -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> User -> string -> obj
       Keywords: int -> User -> string -> unit
       Remove: int -> User -> unit }
@@ -238,6 +242,9 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
         let connexionsTous = Compteur(60, TimeSpan.FromMinutes 10.0, maintenant)
         let envois = Compteur(6, TimeSpan.FromMinutes 10.0, maintenant)
         let retouches = Compteur(30, TimeSpan.FromMinutes 10.0, maintenant)
+        let telechargements = Compteur(10, TimeSpan.FromMinutes 10.0, maintenant)
+        let envoisFichiers = new Threading.SemaphoreSlim(6)   // à la fois : la connexion d'Oracle porte aussi le stream
+        let enTrain = ConcurrentDictionary<string, bool>()           // comptes qui reçoivent un fichier
 
         let repondre (ctx: HttpContext) (statut: int) (valeur: obj) : Task =
             ctx.Response.StatusCode <- statut
@@ -323,6 +330,29 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
         let post (chemin: string) (agir: HttpContext -> Task) = app.MapPost(chemin, RequestDelegate agir) |> ignore
         get "/api/works" (fun _ -> musique.Works())
         get "/api/now" (fun _ -> musique.Now())
+        get "/api/downloads" (fun _ -> musique.Downloads())
+        // le seul fichier servi : son chemin vient du numéro d'un arrangement, jamais du visiteur
+        app.MapGet("/api/download", RequestDelegate(fun ctx ->
+            task {
+                let u = connecte ctx
+                let chemin, nom = musique.Download(match Int32.TryParse(string ctx.Request.Query["id"]) with | true, n -> n | _ -> 0)
+                if not (enTrain.TryAdd(u.Id, true)) then do! refuser ctx 429 "Un seul téléchargement à la fois : attendez la fin du premier."
+                else
+                try
+                 if not (telechargements.Passe u.Id) then do! refuser ctx 429 "Dix téléchargements en dix minutes, c'est le maximum. Attendez un peu."
+                 elif not (envoisFichiers.Wait 0) then do! refuser ctx 503 "Trop de téléchargements en ce moment, réessayez dans une minute."
+                 else
+                    try
+                        use f = new FileStream(chemin, FileMode.Open, FileAccess.Read, FileShare.ReadWrite ||| FileShare.Delete, 65536, true)
+                        ctx.Response.ContentType <- "audio/mpeg"
+                        ctx.Response.ContentLength <- Nullable f.Length
+                        let joint = Microsoft.Net.Http.Headers.ContentDispositionHeaderValue "attachment"
+                        joint.SetHttpFileName nom
+                        ctx.Response.Headers.ContentDisposition <- string joint
+                        do! f.CopyToAsync(ctx.Response.Body, ctx.RequestAborted)
+                    finally envoisFichiers.Release() |> ignore
+                finally enTrain.TryRemove u.Id |> ignore
+            })) |> ignore
         get "/api/voices" (fun ctx ->
             let depart = match Int32.TryParse(string ctx.Request.Query["from"]) with | true, n when n > 0 -> n | _ -> 0
             musique.Voices (string ctx.Request.Query["movement"]) depart)

@@ -444,7 +444,8 @@ let suivre (config: Config) =
               Pret = fun _ ->
                 envoyer {| ``type`` = "ready"; play = play; ok = true |}
                 printfn "session: ready for %s" mvt
-              Place = fun _ t -> place l t }
+              Place = (fun _ t -> place l t)
+              Record = fun _ -> "" }   // c'est le cerveau qui enregistre
         let publier (p: Player.Etat) =
             if p.Mouvement <> "" then
                 if l.Etat.IsNone then l.Depart <- DateTime.UtcNow

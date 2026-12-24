@@ -57,6 +57,8 @@ type Config =
       Page: PageConfig
       /// Où ce serveur garde les arrangements et le suivi du chat (STATE_DIR) ; sur Oracle, le dossier du programme est en lecture seule
       StateDir: string
+      /// Arrangements à télécharger dans la page des spectateurs (DOWNLOADS=true, Recordings.fs) ; demande BANK_VST=false
+      Downloads: bool
       Port: int
       OscHost: string
       OscPort: int
@@ -108,6 +110,7 @@ let load () : Config =
           IdUrl = env "TWITCH_ID_URL" "https://id.twitch.tv"
           ApiUrl = env "TWITCH_API_URL" "https://api.twitch.tv" }
       StateDir = env "STATE_DIR" "state"
+      Downloads = env "DOWNLOADS" "" = "true"
       Page = { Listen = env "PAGE_LISTEN" ""; Host = env "PAGE_HOST" "" }
       Port = envInt "PORT" 3000
       OscHost = env "OSC_HOST" "127.0.0.1"

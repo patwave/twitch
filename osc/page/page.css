@@ -36,7 +36,9 @@ input[type=range] { width: 100%; margin: 0; accent-color: var(--vif); min-height
 .send p { flex: 1; margin: 0; }
 #mineList .words { display: flex; gap: 8px; margin-top: 4px; }
 #mineList li > span { flex: 1; }
-#mineList li { border-top: 1px solid var(--trait); display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; }
+#getList li > span { flex: 1; }
+#getList { max-height: 40vh; overflow-y: auto; }
+#mineList li, #getList li { border-top: 1px solid var(--trait); display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; }
 #message { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2; margin: 0; width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border: 1px solid var(--vif); border-radius: 10px; background: #2b2e39; font-weight: 600; }
 #message:empty { display: none; }
 #message.bad { color: var(--mal); border-color: var(--mal); }

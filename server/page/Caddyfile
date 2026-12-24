@@ -7,7 +7,8 @@
 		timeouts {
 			read_header 10s
 			read_body 10s
-			write 30s
+			# assez long pour un MP3 de l'atelier sur une connexion lente ; le serveur de la page limite leur nombre
+			write 5m
 			idle 1m
 		}
 	}

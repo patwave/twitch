@@ -39,6 +39,8 @@ services:
       # socket partagé avec le service page
       PAGE_HOST: ${PAGE_HOST:-}
       PAGE_LISTEN: ${PAGE_HOST:+unix:/run/page/page.sock}
+      # arrangements à télécharger dans la page (osc/src/Recordings.fs) : DOWNLOADS=true dans server/.env
+      DOWNLOADS: ${DOWNLOADS:-false}
     volumes:
       - ./state:/srv/state
       - ../../stream-midi:/srv/stream-midi

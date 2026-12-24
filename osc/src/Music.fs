@@ -139,6 +139,17 @@ type Service(config: Config, racine: string) =
     // le lecteur annonce le fichier joué : la version interprétée si elle existe
     let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
     let mutable relaisVers: Arrangements.Arrangement option option = None   // changement demandé en route
+    // les arrangements à télécharger (DOWNLOADS=true) ; un plugin interdit de distribuer ce qu'il joue
+    let enregistrements =
+        if not config.Downloads then None
+        elif Environment.GetEnvironmentVariable "BANK_VST" <> "false" then
+            eprintfn "downloads: off, they need BANK_VST=false (what a plugin plays cannot be redistributed)"
+            None
+        else
+            let l = Recordings.Library(Path.Combine(config.StateDir, "downloads"), TimeSpan.FromDays 7.0, fun id -> (arrangements.Find id).IsSome)
+            printfn "downloads: arrangements are recorded as they play, kept 7 days"
+            Some l
+    let jeter (pourquoi: string) = enregistrements |> Option.iter (fun l -> l.Drop pourquoi)
     let mutable passagesJoues = "", ([]: (int * int * float) list)   // fichier joué, puis rang, tick et position (s) de ses passages
     /// Passages d'un fichier joué, par ordre d'entrée : rang, tick, position dans le fichier. Les mesures d'un passage sont celles de
     /// la partition gravée, pas toujours celles que compte le MIDI (cadences) : on passe par Excerpt.barStarts.
@@ -276,6 +287,14 @@ type Service(config: Config, racine: string) =
         let publier (p: Player.Etat) =
             volume <- p.Volume
             hub.Etat(p, suite, etat.Background)
+            if p.Pause then jeter "paused"
+            elif p.Vitesse <> 100 then jeter "played at another speed"
+            // joué jusqu'au bout, et toujours tel qu'il est enregistré ?
+            elif p.Enchaine then
+                match enregistrements, entendu with
+                | Some l, Some a when p.Position >= origine + longueur - 1.0
+                                      && (match arrangements.Find a.Id with Some x -> x.Sounds = a.Sounds && x.Mix = a.Mix | None -> false) -> l.Complete()
+                | _ -> jeter "cut short or changed"
             // départ d'un morceau : l'ancien vient d'être relâché
             if p.Enchaine then commencerFondu ()
             elif p.Mouvement <> "" && p.Mesure = -1 then
@@ -329,6 +348,7 @@ type Service(config: Config, racine: string) =
         let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> None
         let seance: Player.Seance =
             { Relais = (fun sons ->
+                jeter "changed while playing"
                 relaisVers |> Option.iter (fun a ->
                     entendu <- a
                     noterJoue a
@@ -459,7 +479,18 @@ type Service(config: Config, racine: string) =
                     | None, _ -> 0.0, 0.0
                 hub.Annoncer(partition, sonsPrepares (), dosagesPrepares (), bornes, fst aVenir)
               Pret = fun _ -> hub.Pret(fun () -> arretDemande)
-              Place = fun _ _ -> hub.Place(fun () -> arretDemande) }
+              Place = (fun _ _ -> hub.Place(fun () -> arretDemande))
+              Record = fun partition ->
+                match enregistrements, prepare with
+                | Some l, Some a when bornes = "" ->
+                    try
+                        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = cle partition) |> Option.map (fun m -> Recordings.tagsFor racine m a.Sounds (arrangements.Credits a)) with
+                        | Some(Ok tags) -> l.Begin(a.Id, tags)
+                        | Some(Error pourquoi) -> printfn "downloads: A%d is not recorded, %s" a.Id pourquoi; ""
+                        | None -> ""
+                    // la musique ne dépend pas des téléchargements
+                    with e -> eprintfn "downloads: %s" e.Message; ""
+                | _ -> "" }
         /// Un silence (après une erreur), interrompu par Stop ou par une nouvelle lecture.
         let silence () =
             let fin = DateTime.UtcNow.AddSeconds(float config.Music.SilenceSeconds)
@@ -483,6 +514,7 @@ type Service(config: Config, racine: string) =
                         // après une erreur : un silence, puis le mouvement suivant (celui qui a échoué est sauté)
                         if erreur <> "" then
                             eprintfn "music: %s (silence, then the next movement)" erreur
+                            jeter "playback failed"
                             hub.Fin()
                             terminer None
                             finirFondu 0
@@ -901,6 +933,7 @@ type Service(config: Config, racine: string) =
         && (mouvementJoue |> Option.exists (fun m -> cle m.Mid = movement))
 
     member private _.FaireEntendre(dosages: Map<string, Instrumentation.Dosage>) =
+        jeter "mix changed while playing"
         commandes.Enqueue(Player.Doser(etat.Movement, dosages))
         hub.Doser dosages
 
@@ -961,6 +994,27 @@ type Service(config: Config, racine: string) =
            voices = v.voices |> List.map (fun x -> {| voice = x.Voice; name = x.Name; original = x.Sound; chosen = x.Chosen; mix = x.Mix; lowest = x.Lowest; highest = x.Highest |})
            sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; lowest = s.Lowest; highest = s.Highest |}) |}
 
+    /// Les arrangements à télécharger, le dernier joué d'abord. on : ce serveur en enregistre.
+    member _.PageDownloads() =
+        let mouvements = Doctor.mouvementsDe racine |> List.map (fun m -> cle m.Mid, m) |> Map.ofList
+        {| on = enregistrements.IsSome
+           items =
+            enregistrements |> Option.map (fun l -> l.List()) |> Option.defaultValue [] |> List.truncate 50
+            |> List.choose (fun f ->
+                match arrangements.Find f.id with
+                | Some a when mouvements.ContainsKey a.Movement ->
+                    let m = mouvements[a.Movement]
+                    Some {| id = f.id; title = m.Titre; composer = m.Compositeur; authors = arrangements.Credits a |> List.truncate 4; until = f.until; size = f.size |}
+                | _ -> None) |}
+
+    /// Le fichier d'un arrangement et le nom sous lequel il se garde.
+    member _.PageDownload(id: int) =
+        match enregistrements |> Option.bind (fun l -> l.File id), arrangements.Find id with
+        | Some chemin, Some a ->
+            let titre = Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = a.Movement) |> Option.map (fun m -> m.Compositeur + " - " + m.Titre) |> Option.defaultValue "arrangement"
+            chemin, (titre.Replace(" — ", " - ") |> String.map (fun c -> if Char.IsLetterOrDigit c || c = '-' || c = '.' || c = '\'' then c else ' ')) + sprintf " (n° %d).mp3" id
+        | _ -> raise (Arrangements.Spectateur "Ce fichier n'est plus disponible.")
+
     member _.PageNow() =
         let titre, compositeur = mouvementJoue |> Option.map (fun m -> m.Titre, m.Compositeur) |> Option.defaultValue ("", "")
         let joue = etat.Playing && etat.Movement <> ""
@@ -1007,9 +1061,9 @@ type Service(config: Config, racine: string) =
         | Some a when owner <> "" && a.Owner = owner -> arrangements.SetKeywords(id, String.Join(" ", Arrangements.motsSurs keywords)); arrangementsChanges ()
         | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
 
-    member _.RemoveMine(id: int, owner: string) =
+    member this.RemoveMine(id: int, owner: string) =
         match arrangements.Find id with
-        | Some a when owner <> "" && a.Owner = owner -> arrangements.Remove id; arrangementsChanges ()
+        | Some a when owner <> "" && a.Owner = owner -> this.RemoveArrangement id
         | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
 
     member _.PlayArrangement(id: int) =
@@ -1062,7 +1116,10 @@ type Service(config: Config, racine: string) =
 
     member _.QueueArrangement(id: int) = arrangements.Enqueue(id, false); arrangementsChanges ()
     member _.UnqueueArrangement(id: int) = arrangements.Dequeue id; arrangementsChanges ()
-    member _.RemoveArrangement(id: int) = arrangements.Remove id; arrangementsChanges ()
+    member _.RemoveArrangement(id: int) =
+        arrangements.Remove id
+        enregistrements |> Option.iter (fun l -> l.Remove id)
+        arrangementsChanges ()
 
     member _.Pause() = if etat.Playing then commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
     member _.Loop = enBoucle

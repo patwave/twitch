@@ -1050,7 +1050,9 @@ type Seance =
       Bornes: string -> string
       Annoncer: string -> unit
       Pret: string -> unit
-      Place: string -> DateTime -> Place }
+      Place: string -> DateTime -> Place
+      /// Au départ d'un morceau joué depuis son début (partition) : le fichier WAV où Pd écrit cette platine, "" : aucun
+      Record: string -> string }
 
 /// État de la lecture, publié à chaque changement (mouvement, mesure, pause, volume, fin).
 type Etat =
@@ -1423,6 +1425,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             | En p when p > departSecondes + 0.05 ->
                 rejoindre None place |> Option.map (fun (s, m) -> printfn "   joined at bar %d" m; s)
             | En _ | Libre ->
+                (match seance.Record partition with "" -> () | fichier -> pd.Send("/lecteur/record", [ S fichier ]))
                 // le précédent relâche ses notes et finit de résonner dans sa salle, sous le début de celui-ci
                 pd.Send("/lecteur/release", [])
                 finRecue.Reset() |> ignore
@@ -1852,7 +1855,7 @@ let run racine partitions opts interactif lire publier =
             s.Split([| ',' |], StringSplitOptions.RemoveEmptyEntries)
             |> Array.map (fun c -> match c.Split '=' with [| v; son |] -> v.Trim(), son.Trim() | _ -> echouer 2 "--sound %s: expected <voice>=<sound>" c)
             |> Map.ofArray
-    runAvec { Relais = ignore; Inserer = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = fun _ _ -> Libre } racine partitions opts interactif lire publier
+    runAvec { Relais = ignore; Inserer = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Record = fun _ -> "" } racine partitions opts interactif lire publier
     // n sur le dernier morceau : personne ne prend la suite
     let texte k d = opts |> Map.tryFind k |> Option.defaultValue d
     Sender(texte "--host" "127.0.0.1", int (texte "--port" "9000")).Send("/lecteur/lecture", [ I 0 ])

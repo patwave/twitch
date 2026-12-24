@@ -28,6 +28,12 @@
       <ul id="mineList"></ul>
     </section>
 
+    <section id="get" hidden>
+      <h2>À télécharger</h2>
+      <p class="soft">Les arrangements joués en entier ces sept derniers jours, en MP3. Leurs crédits sont dans le fichier : gardez-les si vous le partagez.</p>
+      <ul id="getList"></ul>
+    </section>
+
     <section id="choose">
       <h2><span class="step">1</span> Choisir un morceau</h2>
       <input id="search" type="search" placeholder="Titre, compositeur, arrangeur ou mot clé" aria-label="Chercher un morceau" autocomplete="off">
@@ -53,6 +59,7 @@
         <button id="send" type="button" class="primary">Envoyer</button>
       </div>
       <p class="soft">On l'entend pour la première fois sur le stream, juste après le morceau en cours. Le stream a jusqu'à 30 secondes de retard.</p>
+      <p class="soft" id="willBeShared" hidden>Une fois joué en entier, votre arrangement pourra être téléchargé pendant sept jours par les personnes connectées ici, avec votre nom Twitch. Si vous le supprimez, le fichier disparaît aussi.</p>
     </section>
     <p id="message" role="alert"></p>
   </main>
