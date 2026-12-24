@@ -47,13 +47,22 @@ const sansAccent = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLow
 // ---- 1. le morceau
 function montrerMorceaux() {
   const mots = sansAccent($('search').value).split(/\s+/).filter(Boolean);
-  const trouves = morceaux.filter(m => { const t = sansAccent(m.composer + ' ' + m.title); return mots.every(w => t.includes(w)); });
-  $('works').replaceChildren(...trouves.map(m => {
-    const n = m.versions.length;
-    const b = el('button', { type: 'button' }, m.title, el('small', {}, m.composer + (n ? ` · ${n} arrangement${n > 1 ? 's' : ''}` : '')));
-    b.onclick = essayer(() => ouvrir(m.movement, 0, true));
+  const bouton = (m, petit, version) => {
+    const b = el('button', { type: 'button' }, m.title, el('small', {}, petit));
+    b.onclick = essayer(() => ouvrir(m.movement, version, true));
     return el('li', {}, b);
-  }), ...(trouves.length ? [] : [el('li', { className: 'soft' }, 'Rien trouvé.')]));
+  };
+  const lignes = [];
+  for (const m of morceaux) {
+    const n = m.versions.length, nom = sansAccent(m.composer + ' ' + m.title);
+    if (mots.every(w => nom.includes(w))) { lignes.push(bouton(m, m.composer + (n ? ` · ${n} arrangement${n > 1 ? 's' : ''}` : ''), 0)); continue; }
+    // sinon par ses arrangements : leurs auteurs, leurs mots clés ; un clic part de cette version
+    for (const a of m.versions) {
+      const t = nom + ' ' + sansAccent([...a.authors, ...a.keywords].join(' '));
+      if (mots.every(w => t.includes(w))) lignes.push(bouton(m, `${m.composer} · version de ${a.authors.join(', ')} (n° ${a.id})`, a.id));
+    }
+  }
+  $('works').replaceChildren(...lignes, ...(lignes.length ? [] : [el('li', { className: 'soft' }, 'Rien trouvé.')]));
 }
 
 async function ouvrir(movement, from, neuf) {
@@ -167,7 +176,7 @@ function montrerCompte() {
     });
     const mots = el('input', { type: 'text', maxLength: 300, value: a.keywords.join(', '), placeholder: 'mots clés', ariaLabel: 'Mots clés : ' + a.title, autocomplete: 'off' });
     const garde = el('button', { type: 'button' }, 'Garder');
-    garde.onclick = essayer(async () => { moi = await api('keywords', { id: a.id, keywords: mots.value }); montrerCompte(); dire('Mots clés gardés.'); });
+    garde.onclick = essayer(async () => { moi = await api('keywords', { id: a.id, keywords: mots.value }); montrerCompte(); await lireMorceaux(); dire('Mots clés gardés.'); });
     mots.onkeydown = e => { if (e.key === 'Enter') { mots.blur(); garde.click(); } };
     return el('li', {}, el('span', {}, a.title, el('br'), el('span', { className: 'soft' }, ou), el('span', { className: 'words' }, mots, garde)), b);
   }));

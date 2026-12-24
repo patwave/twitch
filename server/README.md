@@ -72,7 +72,8 @@ Protections :
 - **Connexion chez Twitch, sans aucun droit demandé** : le mot de passe n'est jamais vu ici, et le token est révoqué dès que le compte est connu.
   Séances de 12 h en mémoire, cookie inaccessible au JavaScript et aux autres sites.
 - **Presque rien à écrire** : on choisit parmi les morceaux validés, leurs voix et les sons du catalogue ; tout est revérifié sur le serveur. Seuls les
-  mots clés sont libres : réduits à douze mots simples, ils ne se montrent qu'à leur auteur et au dock.
+  mots clés sont libres : réduits à douze mots simples, ils ne s'affichent que pour leur auteur et dans le dock ; la recherche
+  de la page s'en sert, donc ils ne sont pas secrets.
 - **Limites** : 240 requêtes par minute et 6 connexions en 10 min par adresse, 6 envois en 10 min par compte, corps de 16 Ko au plus.
 - Aucune bibliothèque extérieure dans la page, et le navigateur a l'ordre de n'en charger aucune (Content-Security-Policy).
 

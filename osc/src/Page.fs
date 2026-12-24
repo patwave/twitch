@@ -7,7 +7,7 @@
 /// - séance : 256 bits au hasard dans un cookie HttpOnly, SameSite=Strict, Secure ; le serveur n'en garde que l'empreinte ;
 /// - une action exige du JSON venu de la page elle-même (Sec-Fetch-Site) : un autre site ne peut pas agir à la place de quelqu'un ;
 /// - le spectateur choisit des voix et des sons connus, vérifiés par Music.Submit ; il n'écrit que des mots clés, réduits à des mots simples
-///   (Arrangements.motsSurs) et montrés seulement à lui et au dock ;
+///   (Arrangements.motsSurs), affichés seulement pour lui et au dock ; la recherche de la page s'en sert ;
 /// - tout est compté et borné : requêtes, connexions, envois, taille des corps, séances en mémoire ;
 /// - une erreur imprévue ne dit rien de plus que « ça n'a pas marché ».
 module TwitchOsc.Page

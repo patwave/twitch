@@ -770,7 +770,26 @@ type Service(config: Config, racine: string) =
             let refuse = snd (this.Separer message)
             let version (m: Doctor.Mouvement) (a: Arrangements.Arrangement) : Conversation.Candidat =
                 { Mouvement = m; Passages = []; Arrangement = a.Id; Signature = arrangements.Signature a; Sons = a.Sounds }
-            match v.Ecouter(message, arranges |> List.collect (fun a -> arrangements.Credits a) |> List.distinct), refuse with
+            let entendu = v.Ecouter(message, arranges |> List.collect (fun a -> arrangements.Credits a) |> List.distinct)
+            // les mots clés des arrangements valent un mot de sens : après un titre, une version ou un compositeur
+            let motsCles = v.MotsCles(message, arranges |> List.collect (fun a -> a.Keywords))
+            let parMotsCles: Conversation.Candidat list =
+                if motsCles.IsEmpty then []
+                else
+                    let valides = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
+                    let combien (a: Arrangements.Arrangement) = motsCles |> List.filter (fun k -> List.contains k a.Keywords) |> List.length
+                    let plus = arranges |> List.map combien |> List.max
+                    arranges |> List.filter (fun a -> combien a = plus) |> List.choose (fun a ->
+                        valides |> List.tryFind (fun m -> cle m.Mid = a.Movement)
+                        |> Option.filter (fun m -> match refuse with Some r -> (Listening.Vocabulaire.Garder(r, a.Sounds, m, [])).IsSome | None -> true)
+                        |> Option.map (fun m -> version m a))
+            let entendu =
+                match entendu with
+                | _ when parMotsCles.IsEmpty -> entendu
+                | Listening.Envie s when s.Nature = Listening.Sens -> Listening.Envie { s with Mots = List.distinct (s.Mots @ motsCles) }
+                | Listening.Envie _ -> entendu
+                | _ -> Listening.Envie { Nature = Listening.Sens; Mots = motsCles; Choix = []; Auteur = "" }
+            match entendu, refuse with
             | Listening.Rejet _, Some r
             | (Listening.Rien | Listening.Inconnu _), Some r -> conversation.Refuser(qui, r); arrangementsChanges ()
             | entendu, _ ->
@@ -787,12 +806,13 @@ type Service(config: Config, racine: string) =
                             |> Option.filter (fun m -> match refuse with Some r -> (Listening.Vocabulaire.Garder(r, a.Sounds, m, [])).IsSome | None -> true)
                             |> Option.map (fun m -> version m a))
                     else
-                        s.Choix |> List.collect (fun (m, p) ->
+                        (if s.Nature = Listening.Sens then parMotsCles else [])
+                        @ (s.Choix |> List.collect (fun (m, p) ->
                             // l'original est refusé en ce moment : ses arrangements qui n'ont pas ce qu'on refuse
                             let autres =
                                 if conversation.Permis(m, Map.empty) then []
                                 else arranges |> List.filter (fun a -> a.Movement = cle m.Mid && conversation.Permis(m, a.Sounds)) |> List.map (version m)
-                            { Mouvement = m; Passages = p; Arrangement = 0; Signature = ""; Sons = Map.empty } :: autres)
+                            { Mouvement = m; Passages = p; Arrangement = 0; Signature = ""; Sons = Map.empty } :: autres))
                 if conversation.Entendre(qui, s, candidats) then arrangementsChanges ()
 
     /// Les mots d'une demande que la banque ne connaît pas, comptés : ils pourront enrichir les synonymes.
@@ -931,7 +951,7 @@ type Service(config: Config, racine: string) =
         Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
         |> List.map (fun m ->
             {| movement = cle m.Mid; title = m.Titre; composer = m.Compositeur; seconds = m.Duree
-               versions = tous |> List.filter (fun a -> a.Movement = cle m.Mid) |> List.truncate 30 |> List.map (fun a -> {| id = a.Id; authors = arrangements.Credits a |> List.truncate 4 |}) |})
+               versions = tous |> List.filter (fun a -> a.Movement = cle m.Mid) |> List.truncate 30 |> List.map (fun a -> {| id = a.Id; authors = arrangements.Credits a |> List.truncate 4; keywords = a.Keywords |}) |})
 
     member this.PageVoices(movement: string, from: int) =
         let m = this.Valide movement

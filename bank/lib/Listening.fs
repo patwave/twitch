@@ -49,6 +49,22 @@ let private banals =
                 battement timbale respiration souvenir envol seuil refrain desir mort bete chien chiens solitude insistance reflexion plaisir
                 simplicite jeunesse fatigue epuisement ralenti course crescendo")
 
+/// Mots de tous les jours : mis en mot clé d'un arrangement, ils le feraient revenir à chaque phrase. !play les trouve quand même.
+let private quotidiens =
+    set (mots' "bonjour bonsoir salut coucou hello bienvenue merci desole pardon bravo super genial genre grave cela comme comment pourquoi quand quoi quel quelle
+                quels quelles encore toujours jamais aussi alors apres avant depuis pendant maintenant aujourd hier demain matin midi soir soiree journee semaine
+                mois annee heure heures minute minutes temps fois jour jours chose choses truc trucs gens monde personne personnes tout toute tous toutes rien
+                beaucoup trop tres bien mieux mauvais bonne bonnes bons beau belle grand grande petit petite nouveau nouvelle vrai vraie faux meme autre autres
+                etre etait suis sommes etes sont sera serait avoir avait avons avez faire fais fait faites font aller vais vont voir vois voit savoir sais sait
+                dire dis disent dit parler parle pouvoir peux peut peuvent vouloir veux veut voulez aime aimer adore adorer trouve trouver pense penser croire
+                crois regarder regarde ecoute ecouter entendre entends mettre mets jouer joue joues chercher cherche arriver arrive partir pars venir viens vient
+                prendre prends donner donne passer passe rester reste attends attendre manger mange boire dormir travail boulot maison ecole famille copain copine
+                pote potes amis amie fille garcon mere pere frere soeur bebe chat chaine stream streamer streaming live twitch viewer viewers follow follower
+                followers abonne abonnes modo modos emote emotes video videos image lien page site compte pseudo message ordi telephone ecran micro volume
+                musique musiques morceau morceaux chanson chansons version versions arrangement arrangements playlist titre titres note notes instrument instruments
+                moins plus assez presque vraiment peut juste seulement ensemble dedans dehors dessus dessous partout ici ailleurs voila voici ouais d'accord
+                francais france play next list help")
+
 /// Formules de politesse et tournures qui contiennent un mot de sens.
 let private tournures =
     [ "du tout"; "pas la joie"; "pas la peine"; "pas de souci"; "pas de soucis"; "pas de probleme"; "sans souci"; "sans probleme"; "sans doute"; "bonne nuit"; "bonne soiree"; "bonne fete"; "mort de rire"; "morte de rire"; "ca fait peur"; "j ai peur que"; "au calme"; "a la fete"; "tout doux" ]
@@ -264,15 +280,34 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
                    Morceaux = l |> List.collect (fun r -> r.Morceaux) |> List.distinctBy (fun m -> m.Mid)
                    Passage = fun p -> l |> List.exists (fun r -> r.Passage p) }
 
+    let propositions (message: string) =
+        message.Split([| ','; ';'; '!'; '?'; '\n' |], StringSplitOptions.RemoveEmptyEntries) |> List.ofArray |> List.collect (fun p -> p.Split ". " |> List.ofArray)
+        |> List.map (fun p -> tournures |> List.fold (fun (t: string) x -> t.Replace(" " + x + " ", " ")) (Doctor.normaliser p))
+    // la première de ces expressions dans le texte : ce qui la précède, ce qui la suit
+    let couper (expressions: string list) (t: string) =
+        expressions |> List.choose (fun e -> match t.IndexOf(" " + e + " ") with -1 -> None | i -> Some(i, -e.Length, e)) |> List.sort |> List.tryHead
+        |> Option.map (fun (i, _, e) -> t.Substring(0, i) + " ", t.Substring(i + e.Length + 1))
+
+    /// Parmi ces mots clés d'arrangements, ceux qu'une phrase dit, et qu'elle ne refuse pas (« pas de cirque », « le cirque c'est nul »). Le mot
+    /// entier, de quatre lettres au moins, sauf les mots de tous les jours.
+    member _.MotsCles(message: string, connus: string list) : string list =
+        let rec voulu (t: string) =
+            if faussesNegations |> List.exists (contient t) then t
+            else
+                match couper negations t with
+                | None -> t
+                | Some(avant, apres) -> avant + (match couper reprises apres with Some(_, suite) -> voulu suite | None -> " ")
+        let sansPseudos = String.Join(" ", mots' message |> Array.filter (fun m -> not (m.StartsWith '@' || m.Contains "://")))
+        let dits =
+            propositions sansPseudos |> List.filter (fun p -> not (avis |> List.exists (contient p)) || faussesNegations |> List.exists (contient p))
+            |> List.map (fun p -> " " + String.Join(" ", (voulu p).Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.map singulier) + " ")
+        connus |> List.distinct |> List.filter (fun k ->
+            let mots = (Doctor.normaliser k).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            let courant (w: string) = w.Length < 4 || [ quotidiens; banals; ordinaires ] |> List.exists (fun l -> l.Contains w || l.Contains(singulier w))
+            mots.Length > 0 && not (Array.forall courant mots) && dits |> List.exists (fun d -> contient d (String.Join(" ", mots |> Array.map singulier))))
+
     /// Sépare ce qu'une phrase demande de ce qu'elle refuse : « triste sans piano » → « triste », et le piano refusé.
     member _.Separer(message: string) : string * Refus option =
-        let propositions =
-            message.Split([| ','; ';'; '!'; '?'; '\n' |], StringSplitOptions.RemoveEmptyEntries) |> List.ofArray |> List.collect (fun p -> p.Split ". " |> List.ofArray)
-            |> List.map (fun p -> tournures |> List.fold (fun (t: string) x -> t.Replace(" " + x + " ", " ")) (Doctor.normaliser p))
-        // la première de ces expressions dans le texte : ce qui la précède, ce qui la suit
-        let couper (expressions: string list) (t: string) =
-            expressions |> List.choose (fun e -> match t.IndexOf(" " + e + " ") with -1 -> None | i -> Some(i, -e.Length, e)) |> List.sort |> List.tryHead
-            |> Option.map (fun (i, _, e) -> t.Substring(0, i) + " ", t.Substring(i + e.Length + 1))
         let rec lire (t: string) : string list * Refus list =
             let faux = faussesNegations |> List.exists (contient t)
             match (if faux then None else couper negations t) with
@@ -285,7 +320,7 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
                 | Some r -> avant :: v, r :: n
                 | None when avis |> List.exists (contient t) -> [ t ], n     // « vivaldi j'aime pas »
                 | None -> avant :: refuse :: v, n
-        let lus = propositions |> List.map (fun p ->
+        let lus = propositions message |> List.map (fun p ->
             let voulus, refus = lire p
             let voulu = String.Join(" ", voulus)
             // un avis sur la phrase, quand rien n'a été refusé expressément
