@@ -33,6 +33,7 @@
     <Compile Include="../cli/src/Trame.fs" />
     <Compile Include="../cli/src/View.fs" />
     <Compile Include="Selection.fs" />
+    <Compile Include="Meaning.fs" />
     <Compile Include="Player.fs" />
   </ItemGroup>
 

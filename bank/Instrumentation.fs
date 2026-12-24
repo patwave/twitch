@@ -727,6 +727,25 @@ let voixAvec (sons: Map<string, string>) (racineBanque: string) (midi: string) =
 /// Voix d'un MIDI avec les sons de son descriptif.
 let voixPour racineBanque midi = voixAvec Map.empty racineBanque midi
 
+/// Mixage d'une voix choisi à l'écoute, en écarts autour de l'équilibre du descriptif. Level : dB ; Reverb : envoi vers la salle
+/// (sur 127) ; Pan : place (de -100 à gauche à 100 à droite).
+type Dosage = { Level: int; Reverb: int; Pan: int }
+let dosageNeutre = { Level = 0; Reverb = 0; Pan = 0 }
+/// Le niveau est borné : une voix ne disparaît pas.
+let ecartMin, ecartMax = -12, 6
+let private borner a b x = max a (min b x)
+/// Volume (contrôleur 7) d'une voix avec cet écart. Le contrôleur suit la loi du General MIDI : gain = 40 log10(v / 127) dB. Un
+/// plugin ne le suit pas : son écart passe par le gain du compresseur (Player.fs).
+let volumeAvec (ecart: int) (v: Voix) =
+    if ecart = 0 || v.Rendu.Vst <> "" then v.Volume
+    else int (borner 1.0 127.0 (System.Math.Round(float v.Volume * 10.0 ** (float ecart / 40.0))))
+let salleAvec (d: Dosage) (envoi: int) = borner 0 127 (envoi + d.Reverb)
+let placeAvec (d: Dosage) (v: Voix) = borner -100 100 (v.Place + d.Pan)
+/// Contrôleur 10 pour une place de -100 à 100.
+let controleurPlace (place: int) = int (64.0 + System.Math.Round(float place * 0.63))
+/// Le plus grand écart de niveau utile : au-delà, le contrôleur est au bout de sa course.
+let niveauPossible (v: Voix) =
+    if v.Rendu.Vst <> "" then ecartMax elif v.Volume <= 0 then 0 else min ecartMax (int (floor (40.0 * System.Math.Log10(127.0 / float v.Volume) + 0.01)))
 /// Écrit le son et le volume de chaque voix dans le descriptif du MIDI, à la place de ses lignes `sound`
 /// et `volume` (ajoutée sous `sound` si absente ; retirée si c'est le volume par défaut). Le reste du
 /// fichier est gardé à l'octet : commentaires, ordre, mise en forme.

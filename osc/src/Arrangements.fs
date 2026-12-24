@@ -2,8 +2,9 @@
 /// chat, PLAN.md « Les arrangements comme un jeu »). Le registre est un fichier de ce serveur (state/arrangements.json) :
 /// ni la banque ni ses descriptifs ne changent.
 ///
-/// Règle : modifier crée l'arrangement et l'ajoute à la playlist. Tant qu'il n'a pas été joué, on le fabrique encore :
-/// les changements vont dans le même, et chaque nom s'ajoute. Une fois joué il est terminé : le modifier en crée un
+/// Règle : modifier crée l'arrangement et l'ajoute à la playlist. On le fabrique encore jusqu'à la fin de sa première lecture,
+/// pendant qu'on l'entend aussi : les changements vont dans le même, et chaque nom s'ajoute. Le morceau fini, il est
+/// validé (Plays > 0), à condition qu'on ait entendu ses derniers changements : le modifier en crée alors un
 /// autre, qui garde son origine. Rien n'est effacé : un arrangement retiré ne se montre plus et ne se joue plus, mais ceux
 /// qui en descendent citent toujours ses auteurs.
 module TwitchOsc.Arrangements
@@ -11,20 +12,29 @@ module TwitchOsc.Arrangements
 open System
 open System.IO
 open System.Text.Json
+open Instrumentation
 
-type Change = { Author: string; Voice: string; Sound: string; At: DateTime }   // Sound "" : retour au son du descriptif
+/// Sound "" : retour au son du descriptif ; Mix : le mixage de la voix, null si c'est le son qui change.
+type Change = { Author: string; Voice: string; Sound: string; Mix: Dosage option; At: DateTime }
 
 type Arrangement =
     { Id: int
       Movement: string              // fichier de partition, sans dossier (une validation change le dossier)
       Sounds: Map<string, string>   // voix → son, à la place du descriptif ; origine comprise
+      Mix: Map<string, Dosage>      // voix → mixage, sans les neutres
       Authors: string list          // dans l'ordre d'arrivée, chacun une fois
       From: int                     // arrangement d'origine ; 0 : le morceau de la banque
       Changes: Change list
+      Keywords: string list         // mots clés de ses auteurs, pour le retrouver
       Created: DateTime
       Plays: int
       LastPlayed: DateTime
       Removed: bool }
+
+/// Ce qu'on change d'une voix.
+type Quoi =
+    | Son of string
+    | Mixage of Dosage
 
 /// Queue : les numéros en attente dans la playlist, le premier joué d'abord.
 type Fichier = { Next: int; Items: Arrangement list; Queue: int list }
@@ -43,7 +53,11 @@ type Registre(chemin: string) =
         let vide = { Next = 1; Items = []; Queue = [] }
         if not (File.Exists chemin) then vide
         else
-            try JsonSerializer.Deserialize<Fichier>(File.ReadAllText chemin)
+            try
+                let lu = JsonSerializer.Deserialize<Fichier>(File.ReadAllText chemin)
+                // écrit avant les mots clés ou le mixage : champs absents
+                let sinon (d: 'a) (x: 'a) = if isNull (box x) then d else x
+                { lu with Items = lu.Items |> List.map (fun a -> { a with Keywords = sinon [] a.Keywords; Mix = sinon Map.empty a.Mix }) }
             with e ->
                 // illisible : mis de côté, jamais écrasé
                 let cote = chemin + ".broken-" + DateTime.Now.ToString "yyyyMMdd-HHmmss-fff"
@@ -84,34 +98,57 @@ type Registre(chemin: string) =
         + (match origine with [ o ] -> ", after " + o | _ -> "")
         + (if autres > 0 then sprintf " · and %d other%s" autres (if autres > 1 then "s" else "") else "")
 
-    /// Change le son d'une voix, en partant de `base'` (0 : le morceau de la banque) ; "" : le son du descriptif. Rend
-    /// l'arrangement qui en résulte ; None s'il ne reste rien de changé, ou s'il n'y avait rien à changer.
-    member _.Modify(movement: string, base': int, voice: string, sound: string, author: string) =
+    /// Change le son d'une voix (`Son`) ou son mixage (`Mixage`), en partant de `base'` (0 : le morceau de la banque) ; "" : le son du descriptif. Rend
+    /// l'arrangement qui en résulte ; None s'il ne reste rien de changé, ou s'il n'y avait rien à changer. `playing` :
+    /// l'arrangement qu'on entend ou qui se prépare (0 : aucun) : encore ouvert, il n'a pas à repasser dans la playlist.
+    member _.Modify(movement: string, base': int, voice: string, quoi: Quoi, author: string, playing: int) =
         lock verrou (fun () ->
             let auteur = nettoyer author
             if auteur = "" then failwith "sign the arrangement first (author missing)"
             let origine = if base' = 0 then None else Some(visible base')
             origine |> Option.iter (fun o -> if o.Movement <> movement then failwithf "A%d is an arrangement of %s" o.Id o.Movement)
-            let avant = origine |> Option.map (fun o -> o.Sounds) |> Option.defaultValue Map.empty
-            let apres = if sound = "" then avant.Remove voice else avant.Add(voice, sound)
-            let changement = { Author = auteur; Voice = voice; Sound = sound; At = DateTime.UtcNow }
+            let reglages (a: Arrangement option) = a |> Option.map (fun a -> a.Sounds, a.Mix) |> Option.defaultValue (Map.empty, Map.empty)
+            let sons, mixage = reglages origine
+            let avant = sons, mixage
+            let apres =
+                match quoi with
+                | Son "" -> sons.Remove voice, mixage
+                | Son s -> sons.Add(voice, s), mixage
+                | Mixage d when d = dosageNeutre -> sons, mixage.Remove voice
+                | Mixage d -> sons, mixage.Add(voice, d)
+            let changement =
+                { Author = auteur; Voice = voice; At = DateTime.UtcNow
+                  Sound = (match quoi with Son s -> s | Mixage _ -> ""); Mix = (match quoi with Son _ -> None | Mixage d -> Some d) }
+            // un curseur se règle en plusieurs fois : on ne garde que son dernier état
+            let ajouter (l: Change list) =
+                match List.tryLast l with
+                | Some d when d.Mix.IsSome && changement.Mix.IsSome && d.Voice = voice && meme d.Author auteur -> List.truncate (l.Length - 1) l @ [ changement ]
+                | _ -> l @ [ changement ]
             if apres = avant then origine
             else
                 match origine with
                 | Some o when o.Plays = 0 ->
                     // revenu au point de départ avant d'avoir été joué : ce n'est plus un arrangement
-                    let depart = trouver o.From |> Option.map (fun p -> p.Sounds) |> Option.defaultValue Map.empty
+                    let depart = reglages (trouver o.From)
                     let vide = apres = depart
-                    let a = { o with Sounds = apres; Authors = uniques (o.Authors @ [ auteur ]); Changes = o.Changes @ [ changement ]; Removed = vide }
+                    let a = { o with Sounds = fst apres; Mix = snd apres; Authors = uniques (o.Authors @ [ auteur ]); Changes = ajouter o.Changes; Removed = vide }
                     let file = f.Queue |> List.filter ((<>) o.Id)
-                    ecrire { f with Items = remplacer a; Queue = (if vide then file elif List.contains o.Id f.Queue then f.Queue else file @ [ o.Id ]) }
+                    ecrire { f with Items = remplacer a; Queue = (if vide then file elif o.Id = playing || List.contains o.Id f.Queue then f.Queue else file @ [ o.Id ]) }
                     if vide then trouver o.From |> Option.filter (fun p -> not p.Removed) else Some a
                 | _ ->
                     let a =
-                        { Id = f.Next; Movement = movement; Sounds = apres; Authors = [ auteur ]; From = base'; Changes = [ changement ]
-                          Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false }
+                        { Id = f.Next; Movement = movement; Sounds = fst apres; Mix = snd apres; Authors = [ auteur ]; From = base'; Changes = [ changement ]
+                          Keywords = (match origine with Some o -> o.Keywords | None -> []); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false }
                     ecrire { Next = f.Next + 1; Items = f.Items @ [ a ]; Queue = f.Queue @ [ a.Id ] }
                     Some a)
+
+    /// Ses mots clés, séparés par des virgules ou des espaces ; ils se changent même une fois l'arrangement validé.
+    member _.SetKeywords(id: int, texte: string) =
+        lock verrou (fun () ->
+            let mots =
+                (if isNull texte then "" else texte).Split([| ','; ';'; ' '; '#' |], StringSplitOptions.RemoveEmptyEntries)
+                |> List.ofArray |> List.map (fun m -> (nettoyer m).ToLowerInvariant()) |> List.filter ((<>) "") |> uniques |> List.truncate 12
+            ecrire { f with Items = remplacer { visible id with Keywords = mots } })
 
     /// Dans la playlist : à la fin, ou en tête (`tete`) pour passer tout de suite après.
     member _.Enqueue(id: int, tete: bool) =
@@ -123,25 +160,24 @@ type Registre(chemin: string) =
 
     member _.Dequeue(id: int) = lock verrou (fun () -> if List.contains id f.Queue then ecrire { f with Queue = f.Queue |> List.filter ((<>) id) })
 
-    /// Le prochain de la playlist, retiré de la file pour être joué. Dès lors il est terminé (compté comme joué avant même la
-    /// première note : un changement fait pendant le chargement ne s'entendrait pas) ; le modifier en fera un autre.
+    /// Le prochain de la playlist, retiré de la file pour être joué.
     member _.Take() =
         lock verrou (fun () ->
             match f.Queue with
             | [] -> None
             | id :: reste ->
-                match trouver id |> Option.filter (fun a -> not a.Removed) with
-                | None -> ecrire { f with Queue = reste }; None
-                | Some a ->
-                    let a = { a with Plays = a.Plays + 1; LastPlayed = DateTime.UtcNow }
-                    ecrire { f with Items = remplacer a; Queue = reste }
-                    Some a)
+                ecrire { f with Queue = reste }
+                trouver id |> Option.filter (fun a -> not a.Removed))
 
-    /// Il a pris le relais en plein morceau : même effet que Take, pour celui-là.
-    member _.Started(id: int) =
+    /// Le morceau est fini, on y entendait ces sons et ce mixage. Ce sont ceux de l'arrangement : il est validé. Des changements n'ont pas été
+    /// entendus : il reste ouvert et retourne dans la playlist (sauf si `next`, celui qui suit, est encore lui).
+    member _.Finished(id: int, heard: Map<string, string>, mix: Map<string, Dosage>, next: int) =
         lock verrou (fun () ->
-            trouver id |> Option.iter (fun a ->
-                ecrire { f with Items = remplacer { a with Plays = a.Plays + 1; LastPlayed = DateTime.UtcNow }; Queue = f.Queue |> List.filter ((<>) id) }))
+            match trouver id with
+            | Some a when not a.Removed ->
+                if a.Sounds = heard && a.Mix = mix then ecrire { f with Items = remplacer { a with Plays = a.Plays + 1; LastPlayed = DateTime.UtcNow } }
+                elif next <> id && not (List.contains id f.Queue) then ecrire { f with Queue = f.Queue @ [ id ] }
+            | _ -> ())
 
     /// Ne se montre plus et ne se joue plus ; ses auteurs restent cités par ceux qui en descendent.
     member _.Remove(id: int) =

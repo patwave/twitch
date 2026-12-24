@@ -329,8 +329,35 @@ let main args =
                     use! doc = corps ctx
                     do! voix ctx (fun () -> box (music.ChooseSound(texte doc "movement", entier doc "arrangement" -1, texte doc "voice", texte doc "sound", texte doc "author")))
                 })) |> ignore
+            app.MapPost("/api/music/mix", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    let essai = match doc.RootElement.TryGetProperty "preview" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                    let mouvement, version, nom = texte doc "movement", entier doc "arrangement" 0, texte doc "voice"
+                    let dosage: Instrumentation.Dosage = { Level = entier doc "level" 0; Reverb = entier doc "reverb" 0; Pan = entier doc "pan" 0 }
+                    do! voix ctx (fun () ->
+                        if essai then music.PreviewMix(mouvement, version, nom, dosage); box {| preview = true |}
+                        else box (music.SetMix(mouvement, version, nom, dosage, texte doc "author")))
+                })) |> ignore
             app.MapGet("/api/music/arrangements", route (fun ctx -> voix ctx (fun () -> box (music.Arrangements())))) |> ignore
             app.MapGet("/api/music/passages", route (fun ctx -> voix ctx (fun () -> box (music.Passages(string ctx.Request.Query["movement"]))))) |> ignore
+            app.MapGet("/api/music/search", route (fun ctx -> voix ctx (fun () -> box (music.Search(string ctx.Request.Query["q"]))))) |> ignore
+            app.MapPost("/api/music/passage/play", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    let maintenant = match doc.RootElement.TryGetProperty "now" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                    do! essayer ctx (fun () -> music.PlayPassage(texte doc "movement", entier doc "rank" 0, maintenant, texte doc "words"))
+                })) |> ignore
+            app.MapPost("/api/music/keywords", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.SetKeywords(entier doc "id" 0, texte doc "keywords"))
+                })) |> ignore
+            app.MapPost("/api/music/unask", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.Unask(entier doc "id" 0))
+                })) |> ignore
             app.MapPost("/api/music/passage", route (fun ctx ->
                 task {
                     use! doc = corps ctx

@@ -4,6 +4,7 @@
 /// - !list, !more : tout le monde ; la banque peut être très grande, donc on y navigue, un message à la fois :
 ///   !list donne les compositeurs, !list <mots> cherche des morceaux, !more donne la suite de la dernière liste.
 ///   Morceaux validés seulement, avec les numéros de bank list (ceux du dock)
+/// - !play <mots> : un passage qui raconte cela, ou un morceau par son nom, après ce qui joue ; les mots se cumulent
 /// - !next, !play : followers, modérateurs et la chaîne ; un délai commun entre deux changements, pour qu'un
 ///   morceau ait le temps d'exister. Les modérateurs et la chaîne passent outre ce délai.
 /// Musique arrêtée au dock : seule la chaîne peut la relancer.
@@ -23,11 +24,13 @@ type Music =
     { Bank: unit -> Music.Movement list
       State: unit -> Music.State
       Play: int -> unit
+      /// Par des mots, pour cet auteur : ce qui viendra (titre, ce que le passage raconte), ou None
+      Ask: string -> string -> (string * string) option
       Next: unit -> unit }
 
 let private aide =
     "Commandes : !list (compositeurs) · !list vivaldi (chercher un morceau) · !more (suite de la liste) · "
-    + "!play 28 (jouer un morceau par son numéro) · !next (morceau suivant). "
+    + "!play 28 (jouer un morceau par son numéro) · !play orage, !play vivaldi chasse (un passage par son sens) · !next (morceau suivant). "
     + "!play et !next sont réservés aux followers."
 
 /// Longueur maximale d'un message (500 pour Twitch), en gardant la place de l'invitation à continuer.
@@ -128,7 +131,14 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         // le premier mot seulement : certains clients ajoutent un caractère invisible en fin de message
         let mot = (args.Trim().Split ' ')[0]
         match Int32.TryParse(mot.Trim('"', '\'', '#', '«', '»')) with
-        | false, _ -> $"@{a.Name} tapez !play et un numéro, voir !list."
+        | false, _ when not (args |> Seq.exists Char.IsLetter) -> $"@{a.Name} tapez !play et un numéro ou des mots, voir !list."
+        | false, _ ->
+            changer a (fun () ->
+                match music.Ask args a.Name with
+                | None -> $"@{a.Name} je n'ai rien trouvé, la musique continue. Essayez : orage, tendresse, danse, vivaldi…"
+                | Some(titre, sens) ->
+                    dernierChangement <- maintenant ()
+                    if sens = "" then $"@{a.Name} à suivre : {titre}." else $"@{a.Name} à suivre : {titre} ({sens}).")
         | true, n ->
             match valides () |> List.tryFind (fun m -> m.Number = n) with
             | None -> $"@{a.Name} pas de morceau {n}, voir !list."
@@ -160,6 +170,7 @@ let creer (service: Music.Service) =
         { Bank = service.Bank
           State = (fun () -> fst (service.Snapshot()))
           Play = (fun n -> service.Play(string n, false))
+          Ask = (fun mots auteur -> service.Ask(mots, auteur))
           Next = service.Next },
         TimeSpan.FromSeconds 30.0,
         TimeSpan.FromSeconds 2.0,

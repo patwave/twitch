@@ -108,6 +108,7 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
 | `!more` | tous | la suite de la dernière liste |
 | `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
+| `!play <mots>` | followers, modérateurs, chaîne | après le morceau en cours : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
 
 Morceaux validés seulement. 30 s au moins entre deux changements demandés par les followers ; les modérateurs et la

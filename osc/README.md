@@ -60,11 +60,16 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `POST /api/music/volume` | `{ "value": 85 }` : volume général (0-100) |
 | `GET /api/music/voices` | voix d'un mouvement (`?movement=<fichier>`, sinon celui qui joue) dans une version (`&arrangement=<n>`, 0 : le morceau de la banque) : son d'origine, entendu, choisi, notes extrêmes ; sons du catalogue et leur étendue |
 | `POST /api/music/sound` | `{ "movement": "spring-2-largo.mid", "arrangement": 0, "voice": "solo:", "sound": "flute", "author": "Léo" }` : change une voix (`""` : son d'origine) ; l'arrangement signé qui en résulte entre dans la playlist |
+| `POST /api/music/mix` | `{ "movement", "arrangement", "voice", "level", "reverb", "pan", "author", "preview" }` : mixage d'une voix, en écarts avec l'origine : dB (-12 à +6), envoi vers la salle (sur 127), place (-100 à gauche, 100 à droite). `preview` : l'entendre sans l'enregistrer. Entendu tout de suite si c'est la version qui joue, sinon elle entre dans la playlist |
 | `GET /api/music/arrangements` | arrangements signés (auteurs, origine, crédits, nombre de lectures) et playlist |
 | `GET /api/music/passages` | passages du descriptif d'un mouvement (`?movement=`, sinon celui qui joue) : rang, mesures, mots, intention, vers ; `state.passage` donne celui qu'on entend |
+| `GET /api/music/search?q=` | ce que des mots trouvent (`bank/lib/Meaning.fs`) : morceaux entiers, passages (mesures, durée), arrangements par leurs mots clés |
+| `POST /api/music/passage/play` | `{ "movement", "rank", "now", "words" }` : ce passage, tout de suite ou après le morceau en cours. Seul si `words` est vide ; trouvé par ces mots, il continue jusqu'à la fin du morceau et les autres choix suivent, jusqu'à une autre demande |
+| `POST /api/music/unask` | `{ "id" }` : retire une demande de la file ; 0 : les autres choix de la dernière demande |
+| `POST /api/music/keywords` | `{ "id", "keywords" }` : mots clés d'un arrangement |
 | `POST /api/music/passage` | `{ "rank": 2 }` : aller à ce passage du morceau qui joue, au début d'une mesure |
 | `POST /api/music/arrangements/switch` | `{ "id": 1 }` : continuer le morceau qui joue dans cette version (0 : celle de la banque), à une mesure à venir |
-| `POST /api/music/arrangements/play`, `/queue`, `/unqueue`, `/remove` | `{ "id": 1 }` : jouer tout de suite, mettre dans la playlist, l'en sortir, retirer l'arrangement (ses auteurs restent cités par ceux qui en descendent) |
+| `POST /api/music/arrangements/play`, `/queue`, `/unqueue`, `/remove` | `{ "id": 1 }` : jouer tout de suite, mettre dans la playlist, l'en sortir, supprimer l'arrangement (il n'est plus montré ni joué ; ses auteurs restent cités par ceux qui en descendent) |
 | `GET /api/relay/state` | le relais du stream diffuse-t-il ? (par SSH) |
 | `POST /api/relay/stop`, `/start` | arrête le relais (chaîne hors ligne) / le relance |
 | `POST /api/relay/music-delay?ms=2250` | règle le retard du son de Pd du serveur à la coupure (relais : `MUSIC_DELAY_FILE`), sans redémarrer le relais |
