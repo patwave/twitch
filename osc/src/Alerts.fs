@@ -77,6 +77,23 @@ let deEvent (genre: string) (e: JsonElement) : (string * string * int) option =
     | "channel.raid" -> Some("raid", texte "from_broadcaster_user_name", nombre "viewers")
     | _ -> None
 
+/// Récompense des points de chaîne qui change les couleurs : la chaîne la crée sur Twitch, le mot « thème » dans son titre suffit
+/// (« Thème clair » ou « Thème sombre » en choisit un, sinon il s'inverse). Rend le thème à mettre.
+let themeDemande (actuel: string) (e: JsonElement) : string option =
+    let titre =
+        match e.TryGetProperty "reward" with
+        | true, r when r.ValueKind = JsonValueKind.Object -> (match r.TryGetProperty "title" with | true, t when t.ValueKind = JsonValueKind.String -> t.GetString() | _ -> "")
+        | _ -> ""
+    let simple = titre.Normalize(NormalizationForm.FormD) |> String.filter (fun c -> Char.GetUnicodeCategory c <> Globalization.UnicodeCategory.NonSpacingMark)
+    let dit (mot: string) = simple.Contains(mot, StringComparison.OrdinalIgnoreCase)
+    if not (dit "theme") then None
+    elif dit "clair" then Some "light"
+    elif dit "sombre" then Some "dark"
+    else Some(if actuel = "dark" then "light" else "dark")
+
+/// Points de chaîne échangés contre une récompense.
+let recompense = "channel.channel_points_custom_reward_redemption.add"
+
 /// Webhook de Ko-fi : un formulaire dont le champ data est du JSON. Rend le nom à montrer ("" : don privé) et l'identifiant du message,
 /// ou None si le jeton n'est pas le bon. Montant, message et adresse du donateur ne sont ni gardés ni écrits au journal.
 let lireKofi (jeton: string) (data: string) : (string * string) option =
@@ -142,20 +159,23 @@ let ecouter (config: Config) (tokens: Token.Service) (recu: string -> JsonElemen
     let abonner (seance: string) (chaine: string) (moi: string) =
         task {
             let mutable reussis = 0
-            for genre, version, condition in
+            let voulus =
                 [ "channel.follow", "2", [ "broadcaster_user_id", chaine; "moderator_user_id", moi ]
                   "channel.raid", "1", [ "to_broadcaster_user_id", chaine ]
                   "channel.subscribe", "1", [ "broadcaster_user_id", chaine ]
                   "channel.subscription.message", "1", [ "broadcaster_user_id", chaine ]
-                  "channel.subscription.gift", "1", [ "broadcaster_user_id", chaine ] ] do
+                  "channel.subscription.gift", "1", [ "broadcaster_user_id", chaine ]
+                  recompense, "1", [ "broadcaster_user_id", chaine ] ]
+            for genre, version, condition in voulus do
                 try
                     do! Helix.subscribe config.Twitch.ApiUrl config.Twitch.ClientId tokens.Access genre version condition seance
                     reussis <- reussis + 1
                 with
                 | Helix.Unauthorized _ as e -> raise e
-                // les abonnements demandent un droit de plus : se reconnecter depuis le dock le donne
+                // abonnements et points de chaîne demandent un droit de plus : se reconnecter depuis le dock le donne. Les points
+                // n'existent que pour une chaîne affiliée ou partenaire.
                 | e -> eprintfn "Alertes : %s refusé (%s)" genre e.Message
-            printfn "Alertes : %d abonnements EventSub sur 5." reussis
+            printfn "Alertes : %d abonnements EventSub sur %d." reussis voulus.Length
             if reussis = 0 then failwith "aucun abonnement EventSub accepté"
         }
 

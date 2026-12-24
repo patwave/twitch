@@ -17,7 +17,7 @@ open System.Threading
 open System.Threading.Tasks
 open TwitchOsc.Config
 
-let private scopes = "chat:read chat:edit moderator:read:followers channel:read:subscriptions"
+let private scopes = "chat:read chat:edit moderator:read:followers channel:read:subscriptions channel:read:redemptions"
 
 type private Tokens = { Access: string; Refresh: string }
 
@@ -81,7 +81,7 @@ type Service(config: Config) =
         | "" -> $"HTTP {statut}"
         | m -> m
 
-    /// Compte à qui appartient un token, et s'il permet d'écrire dans le chat et de voir les abonnements (alertes).
+    /// Compte à qui appartient un token, et s'il permet d'écrire dans le chat et de voir les abonnements (alertes) et les points de chaîne (thème).
     let compte (acces: string) =
         task {
             use req = new HttpRequestMessage(HttpMethod.Get, "/oauth2/validate")
@@ -95,7 +95,7 @@ type Service(config: Config) =
                 | true, s when s.ValueKind = JsonValueKind.Array ->
                     s.EnumerateArray() |> Seq.exists (fun x -> x.GetString() = nom)
                 | _ -> false
-            return texte json "login", droit "chat:edit", droit "channel:read:subscriptions"
+            return texte json "login", droit "chat:edit", (droit "channel:read:subscriptions" && droit "channel:read:redemptions")
         }
 
     let attendu =

@@ -41,22 +41,32 @@ let private page = """<!DOCTYPE html>
            display: flex; gap: 18px; align-items: baseline; font-size: 15px; }
   /* ?bare : sans bandeau, pour la présentation du stream, qui montre déjà le titre ; il ne revient que s'il manque la partition */
   :root[data-bare] header.engraved { display: none; }
-  :root[data-bare] { scrollbar-width: none; }
+  :root[data-bare] { scrollbar-width: none; overflow-x: hidden; }
+  /* des lignes entières, centrées : de la place pour défiler au-delà des bords, et des caches sur ce qui dépasse */
+  :root[data-bare] #pages { padding: 100vh 0; max-width: none; }
+  :root[data-bare] .page { margin: 0; background: none; }
+  .mask { display: none; position: fixed; left: 0; right: 0; height: 0; z-index: 1; background: var(--paper); transition: height .5s ease; }
+  :root[data-bare] .mask { display: block; }
+  /* au bout de chaque ligne, la première mesure de la suivante, plus pâle */
+  svg.ahead { position: absolute; width: auto; overflow: hidden; opacity: 0; transition: opacity .5s ease; }
+  #above { top: 0; }
+  #below { bottom: 0; }
   header .bar { font-variant-numeric: tabular-nums; font-weight: 600; }
   header .paused { color: var(--paused); }
   #pages { position: relative; max-width: 1100px; margin: 0 auto; padding: 10px; }
   .page { background: var(--paper); margin: 0 0 14px; box-shadow: var(--shadow); }
   .page svg { display: block; width: 100%; height: auto; }
   /* les notes, pleines, éblouissent plus que les traits fins : elles ont leur couleur ; portées, barres et textes gardent l'encre */
-  .page svg { color: var(--note); }
-  .page svg line, .page svg text, .page svg [data-kind="bar"] { color: var(--ink); }
+  .page svg, svg.ahead { color: var(--note); }
+  :is(.page svg, svg.ahead) :is(line, text, [data-kind="bar"]) { color: var(--ink); }
   /* LilyPond écrit en blanc des caches qui effacent ce qui passe dessous : ils prennent la couleur du papier */
-  .page svg [color^="rgb(100.0000%, 100.0000%, 100.0000%"] { color: var(--paper); }
+  :is(.page svg, svg.ahead) [color^="rgb(100.0000%, 100.0000%, 100.0000%"] { color: var(--paper); }
   #hl { position: absolute; background: var(--highlight); border-radius: 3px; pointer-events: none;
         transition: all .12s ease-out; display: none; }
   #cursor { position: absolute; width: 2px; background: var(--cursor); pointer-events: none; display: none; }
 </style></head>
 <body><header><span id="title">waiting for bank play…</span><span class="bar" id="bar"></span><span class="paused" id="paused"></span></header>
+<div class="mask" id="above"></div><div class="mask" id="below"></div>
 <div id="pages"><div id="hl"></div><div id="cursor"></div></div>
 <script>
 const VERSION = '@VERSION@';
@@ -134,6 +144,7 @@ function show(s) {
 // qui ne tient qu'une ligne, attendre la ligne suivante pour descendre, c'est une mesure trop tard).
 let systemTop = null;
 function follow(n, b) {
+  if (bare) { const i = systems.findIndex(s => s.line === b.line); if (i >= 0 && cadre(i)) return; }
   const header = document.querySelector('header').offsetHeight;
   const origine = pagesDiv.getBoundingClientRect().top + scrollY;     // haut de #pages, dans le document
   let target = origine + b.t - header - 40;                           // la ligne jouée en haut
@@ -167,6 +178,7 @@ async function poll() {
 // sinon on ne peut pas lire en avance. Hauteur d'une ligne : la médiane des mesures 2 à 30.
 const largeurMax = 1100;
 function ajuster() {
+  if (bare) { ajusterCadre(); return; }
   pagesDiv.style.maxWidth = largeurMax + 'px'; boxes.clear(); lines.clear();
   const h = []; for (let n = 2; n <= 30; n++) { const b = box(n); if (b) h.push(b.b - b.t); }
   boxes.clear(); lines.clear(); systemTop = null;
@@ -177,6 +189,149 @@ function ajuster() {
   const echelle = Math.max(0.4, Math.min(1, (innerHeight - header - 60) / (2 * ligne)));
   pagesDiv.style.maxWidth = Math.round(largeurMax * echelle) + 'px';
   boxes.clear(); lines.clear();
+}
+// ?bare : cadre de la présentation. Une ligne de musique y compte avec tout ce qui l'entoure (liaisons, nuances, textes,
+// numéros de mesure), que LilyPond ne marque pas : chaque dessin va à la ligne la plus proche. Ce qui est loin de toute
+// ligne (titre, numéro de page, mention de bas de page) est caché : la présentation montre déjà le titre.
+let systems = [];
+const margin = 14;
+function measure() {
+  const res = [], reach = pagesDiv.clientWidth * 0.06;
+  pagesDiv.querySelectorAll('.page').forEach((page, p) => {
+    const own = new Map();
+    for (const e of page.querySelectorAll('[data-line]')) {
+      const c = rect(e); if (!(c.r > c.l || c.b > c.t)) continue;
+      const s = own.get(e.dataset.line);
+      if (s) { s.t = Math.min(s.t, c.t); s.b = Math.max(s.b, c.b); } else own.set(e.dataset.line, { line: e.dataset.line, page: p, t: c.t, b: c.b });
+    }
+    const here = [...own.values()].sort((a, b) => a.t - b.t);
+    for (const s of here) { s.top = s.t; s.bottom = s.b; s.left = Infinity; s.right = -Infinity; s.drawn = []; }
+    if (!here.length) return;
+    for (const e of page.querySelectorAll('svg path, svg line, svg rect, svg polygon, svg text')) {
+      const c = rect(e); if (!(c.r > c.l || c.b > c.t)) continue;
+      // la gravure dit à quelle ligne va presque tout ; le reste va au plus proche
+      const said = e.closest('[data-line], [data-system]'), sure = said && here.find(s => s.line === (said.dataset.line || said.dataset.system));
+      let best = sure || null, d = sure ? 0 : Infinity;
+      if (!sure) for (const s of here) { const k = Math.max(0, s.t - c.b, c.t - s.b); if (k < d) { d = k; best = s; } }
+      if (d > reach) { e.style.visibility = 'hidden'; continue; }
+      best.top = Math.min(best.top, c.t); best.bottom = Math.max(best.bottom, c.b);
+      best.drawn.push({ el: e, box: c });
+      best.left = Math.min(best.left, c.l); best.right = Math.max(best.right, c.r);
+    }
+    res.push(...here);
+  });
+  // une source qui a deux partitions (l'une pour son MIDI : Debussy, Préludes) se grave deux fois : la seconde, qui reprend au début, est cachée
+  const first = s => Math.min(...[...pagesDiv.querySelectorAll('.page')[s.page].querySelectorAll(`[data-line="${s.line}"][data-kind="note"]`)].map(e => +e.dataset.bar));
+  const again = res.findIndex((s, i) => i > 0 && first(s) < first(res[i - 1]));
+  if (again < 0) return res;
+  for (const s of res.slice(again)) for (const d of s.drawn) d.el.style.visibility = 'hidden';
+  return res.slice(0, again);
+}
+// Première mesure d'une ligne, sans sa clef ni son armure : bords gauche et droit, et ses portées (haut et bas de chacune).
+function firstBar(s) {
+  const here = [...pagesDiv.querySelectorAll('.page')[s.page].querySelectorAll(`[data-line="${s.line}"]`)];
+  const notes = here.filter(e => e.dataset.kind === 'note'), bars = here.filter(e => e.dataset.kind === 'bar');
+  if (!notes.length || !bars.length) return null;
+  const n = Math.min(...notes.map(e => +e.dataset.bar));
+  const own = rects(notes.filter(e => +e.dataset.bar === n)), ends = rects(bars.filter(e => +e.dataset.bar === n + 1));
+  if (!own.length || !ends.length) return null;
+  // une barre par portée ; celles d'une même portée se recouvrent
+  const staves = [];
+  for (const c of rects(bars).sort((a, b) => a.t - b.t)) {
+    const s = staves[staves.length - 1];
+    if (s && c.t < s.b - 1) s.b = Math.max(s.b, c.b); else staves.push({ t: c.t, b: c.b });
+  }
+  const space = Math.min(...own.map(c => c.b - c.t));
+  return { l: Math.min(...own.map(c => c.l)) - 2.5 * space, r: Math.max(...ends.map(c => c.r)), staves, space };
+}
+// Recopie, au bout de la ligne a, la première mesure de la ligne b, chaque portée à la hauteur de la sienne : leur écart change d'une ligne à l'autre.
+function lookAhead(a, b, end) {
+  const from = firstBar(b), to = firstBar(a);
+  if (!from || !to) return;
+  const page = pagesDiv.querySelectorAll('.page')[b.page], svg = page.querySelector('svg'), o = rect(svg);
+  const view = svg.viewBox.baseVal, k = view.width / (o.r - o.l);
+  const copy = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  copy.classList.add('ahead');
+  for (const d of svg.querySelectorAll(':scope > defs, :scope > style')) copy.append(d.cloneNode(true));
+  const same = from.staves.length === to.staves.length, A = to.staves, B = from.staves;
+  const shift = c => {
+    if (!same) return 0;
+    const m = (c.t + c.b) / 2; let best = 0, d = Infinity;
+    B.forEach((s, i) => { const k = Math.max(0, s.t - m, m - s.b); if (k < d) { d = k; best = i; } });
+    return (A[best].t - A[0].t) - (B[best].t - B[0].t);
+  };
+  const seen = new Set();
+  let low = -Infinity;
+  for (const e of b.drawn) {
+    const c = e.box;
+    if (c.r < from.l || c.l > from.r || (c.l < from.l && c.r - c.l < 4 * from.space)) continue;
+    let g = e.el; while (g.parentNode !== svg) g = g.parentNode;
+    if (seen.has(g)) continue;
+    seen.add(g);
+    const dy = shift(c), moved = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    moved.setAttribute('transform', `translate(0, ${dy * k})`);
+    moved.append(g.cloneNode(true)); copy.append(moved);
+    low = Math.max(low, c.b + dy);
+  }
+  // la copie ne doit pas passer pour la vraie mesure
+  copy.querySelectorAll('[data-line]').forEach(e => { e.removeAttribute('data-line'); e.removeAttribute('data-bar'); });
+  const w = from.r - from.l, h = low + 2 - b.top;
+  copy.setAttribute('viewBox', [view.x + (from.l - o.l) * k, view.y + (b.top - o.t) * k, w * k, h * k].join(' '));
+  Object.assign(copy.style, { left: end + 'px', top: (A[0].t - (B[0].t - b.top)) + 'px', width: w + 'px', height: h + 'px' });
+  pagesDiv.append(copy); a.ahead = copy;
+}
+const rankOf = (l, q) => [...l].sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * q))];
+function ajusterCadre() {
+  boxes.clear(); lines.clear(); systemTop = null; systems = [];
+  const pages = [...pagesDiv.querySelectorAll('.page')];
+  if (!pages.length) return;
+  const largeur = 1000;
+  pagesDiv.querySelectorAll('svg.ahead').forEach(e => e.remove());
+  for (const p of pages) p.style.marginTop = '0';
+  pagesDiv.style.width = largeur + 'px'; pagesDiv.style.marginLeft = '0';
+  let s = measure();
+  if (!s.length) return;
+  // écart entre deux lignes d'une même page : il sert aussi d'une page à l'autre, à la place des marges du papier
+  const gaps = s.slice(1).flatMap((b, i) => b.page === s[i].page ? [b.top - s[i].bottom] : []);
+  const gap = gaps.length ? Math.max(6, rankOf(gaps, 0.5)) : 20;
+  const pairs = s.slice(1).map((b, i) => (s[i].bottom - s[i].top) + (b.bottom - b.top) + (b.page === s[i].page ? b.top - s[i].bottom : gap));
+  const one = rankOf(s.map(b => b.bottom - b.top), 0.95), two = pairs.length ? rankOf(pairs, 0.95) : one;
+  // la musique prend la largeur de l'image, sans les marges du papier
+  // et, au bout des lignes, celle de la mesure suivante (un quart de la ligne au plus)
+  const left = Math.min(...s.map(b => b.left)), end = Math.max(...s.map(b => b.right)), apart = 10;
+  const ahead = s.slice(1).map(firstBar).filter(Boolean).map(f => f.r - f.l);
+  const right = end + (ahead.length ? apart + Math.min((end - left) / 4, rankOf(ahead, 0.95)) : 0);
+  // lisible d'abord : deux lignes entières (la jouée et la suivante) si elles tiennent à peu près sur toute la largeur ; sinon
+  // une seule, en grand
+  const wide = (innerWidth - 40) / (right - left), room = innerHeight - 2 * margin;
+  const scale = Math.min(wide, room / (wide * two * 0.8 <= room ? two : one));
+  pagesDiv.style.width = Math.round(largeur * scale) + 'px';
+  pagesDiv.style.marginLeft = Math.round((innerWidth - (left + right) * scale) / 2) + 'px';
+  s = measure();
+  s.forEach((b, i) => { if (i && b.page !== s[i - 1].page) pages[b.page].style.marginTop = Math.round(gap * scale - (b.top - s[i - 1].bottom)) + 'px'; });
+  systems = measure();
+  systems.forEach((b, i) => { if (i) lookAhead(systems[i - 1], b, systems[i - 1].right + apart * scale); });
+  cadre(0, true);
+}
+// Montre la ligne i et toutes les suivantes qui tiennent en entier. Faux si la ligne est plus haute que l'image : le
+// défilement ordinaire prend le relais.
+function cadre(i, now) {
+  const room = innerHeight - 2 * margin, fits = (a, b) => systems[b].bottom - systems[a].top <= room;
+  // la dernière ligne reste sous l'avant-dernière, sans bouger
+  if (i === systems.length - 1 && i > 0 && fits(i - 1, i)) i--;
+  let j = i;
+  while (j + 1 < systems.length && fits(i, j + 1)) j++;
+  // un aperçu peut être plus haut que sa ligne : seuls ceux des lignes montrées se voient, sinon ils débordent sur elles
+  systems.forEach((s, k) => { if (s.ahead) s.ahead.style.opacity = k >= i && k <= j ? .5 : 0; });
+  const above = document.getElementById('above'), below = document.getElementById('below');
+  if (!fits(i, i)) { above.style.height = below.style.height = '0'; if (!now) return false; }
+  const h = systems[j].bottom - systems[i].top, free = Math.max(margin, (innerHeight - h) / 2);
+  if (fits(i, i)) above.style.height = below.style.height = Math.floor(free - 2) + 'px';
+  const target = pagesDiv.getBoundingClientRect().top + scrollY + systems[i].top - free;
+  if (systemTop !== null && Math.abs(target - systemTop) < 2) return true;
+  systemTop = target;
+  scrollTo({ top: target, behavior: now ? 'instant' : 'smooth' });
+  return true;
 }
 let attente = null;
 addEventListener('resize', () => { clearTimeout(attente); attente = setTimeout(() => { ajuster(); last = null; }, 200); });

@@ -228,6 +228,7 @@ let main args =
     let mutable commandes: Commands.Service option = None
     let alertes = Alerts.Hub()
     let mutable ecouter: string -> string -> unit = fun _ _ -> ()
+    let mutable echanger: JsonElement -> unit = ignore   // points de chaîne : le thème de la présentation
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
     if config.Music.Brain <> "" then
         // suiveur : le Pd de ce poste joue ce que joue le cerveau ; le dock parle au cerveau, par ce serveur
@@ -276,7 +277,14 @@ let main args =
         match Music.start config with
         | None -> ()
         | Some music ->
-            ecouter <- fun nom message -> music.Listen(nom, message)
+            // le bot répond tout de suite au premier qui parle de quelque chose, sans commenter toute la discussion
+            let derniereReponse = ref DateTime.MinValue
+            ecouter <- fun nom message ->
+                let reponse = music.Listen(nom, message)
+                if reponse <> "" && DateTime.UtcNow - derniereReponse.Value > TimeSpan.FromSeconds 8.0 then
+                    derniereReponse.Value <- DateTime.UtcNow
+                    Chat.say $"@{nom} {reponse}"
+            echanger <- fun e -> Alerts.themeDemande (fst (music.Snapshot())).Theme e |> Option.iter music.SetTheme
             // la page où les spectateurs préparent leurs arrangements : un serveur web à part, qui n'a que ces actions
             let voixLues = Collections.Concurrent.ConcurrentDictionary<string * int, DateTime * obj>()
             let pagePublique =
@@ -441,7 +449,7 @@ let main args =
             app.MapPost("/api/music/conversation/say", route (fun ctx ->
                 task {
                     use! doc = corps ctx
-                    do! essayer ctx (fun () -> music.Listen("the dock", texte doc "text"))
+                    do! essayer ctx (fun () -> printfn "conversation: %s" (music.Listen("the dock", texte doc "text")))
                 })) |> ignore
             app.MapPost("/api/music/keywords", route (fun ctx ->
                 task {
@@ -518,6 +526,8 @@ let main args =
         Chat.start config.Chat tokens repondre ecouter osc fin
         // follows, abonnements et raids : à l'écran, et en OSC comme par le webhook
         Alerts.ecouter config tokens (fun genre e ->
+          if genre = Alerts.recompense then echanger e
+          else
             let evenement = Events.parse genre e
             osc.Send(Events.toOsc evenement)
             (match evenement with

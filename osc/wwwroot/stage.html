@@ -11,37 +11,41 @@
   :root { --paper: #000; --ink: #d9d3c5; --quiet: #9c978b; --rule: #34322d; --gold: #e0b040; --cursor: #ff5a3c; --card: #15130e; }
   :root[data-theme="light"] { --paper: #d8cfbb; --ink: #1f1b14; --quiet: #544e42; --rule: #b9af99; --gold: #6e4a00; --cursor: #b02410; --card: #c9bfa8; }
   * { box-sizing: border-box; margin: 0; }
+  /* tout suit la taille de l'image : 16 px pour 800 × 600, 19 pour 1280 × 720, 29 pour 1920 × 1080 */
+  html { font-size: min(calc(100vh / 37.5), 2vw); background: var(--paper); }
   html, body { height: 100%; overflow: hidden; }
-  body { background: var(--paper); color: var(--ink); font: 15px/1.35 "Avenir Next", system-ui, sans-serif; display: grid; grid-template-rows: 1fr auto; }
+  body { background: var(--paper); color: var(--ink); font: 0.9375rem/1.35 "Avenir Next", system-ui, sans-serif; display: grid; grid-template-rows: 1fr auto; }
   #score { width: 100%; height: 100%; border: 0; display: block; background: var(--paper); }
 
-  footer { position: relative; display: grid; grid-template-columns: 1.35fr 1fr; gap: 0 26px; padding: 14px 20px 14px; height: 164px; }
+  /* fond répété ici et sur html : le CSS par défaut des sources Navigateur d'OBS rend celui de body transparent */
+  footer { position: relative; background: var(--paper); display: grid; grid-template-columns: 1.35fr 1fr; gap: 0 1.625rem; padding: 0.625rem 1.25rem; height: 9.25rem; }
   /* le filet du haut est la durée du morceau ; le trait rouge est celui du curseur de la partition */
   #line { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--rule); }
   #line i { position: absolute; left: 0; top: 0; height: 2px; width: 100%; background: var(--cursor); transform-origin: left; transform: scaleX(0); }
   section { min-width: 0; overflow: hidden; }
   .serif { font-family: "Hoefler Text", "Iowan Old Style", Baskerville, Georgia, serif; }
-  #title { font-size: 23px; line-height: 1.15; font-weight: 400; text-wrap: balance; }
+  #title { font-size: 1.4375rem; line-height: 1.15; font-weight: 400; text-wrap: balance; }
   .two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #by { color: var(--quiet); margin-top: 3px; }
   #by b { color: var(--gold); font-weight: 500; }
   /* l'intention du passage, en italique comme une indication de la partition */
-  #intent { font-style: italic; font-size: 17px; line-height: 1.25; margin-top: 9px; }
-  h2 { font-size: 13px; font-weight: 500; color: var(--quiet); }
-  #next { list-style: none; padding: 0; margin: 2px 0 9px; }
+  #intent { font-style: italic; font-size: 1.0625rem; line-height: 1.25; margin-top: 0.5625rem; }
+  h2 { font-size: 0.8125rem; font-weight: 500; color: var(--quiet); }
+  #next { list-style: none; padding: 0; margin: 2px 0 0.5625rem; }
   #next li { margin-top: 3px; }
-  #next small { font-size: 13px; color: var(--quiet); display: block; }
+  #next small { font-size: 0.8125rem; color: var(--quiet); display: block; }
   #words { color: var(--gold); }
   #words .without { color: var(--quiet); }
+  #words.invite { color: inherit; }
   .fade { transition: opacity .8s; }
   .out { opacity: 0; }
 
-  #alert { position: absolute; left: 20px; right: 20px; bottom: 178px; padding: 13px 20px 14px; background: var(--card); border-left: 3px solid var(--gold);
-           opacity: 0; transform: translateY(14px); transition: opacity 1s ease, transform 1s ease; pointer-events: none; }
+  #alert { position: absolute; left: 1.25rem; right: 1.25rem; bottom: 10.125rem; padding: 0.8125rem 1.25rem 0.875rem; background: var(--card); border-left: 3px solid var(--gold);
+           opacity: 0; transform: translateY(0.875rem); transition: opacity 1s ease, transform 1s ease; pointer-events: none; }
   #alert.on { opacity: 1; transform: none; }
-  #alert p { font-size: 25px; line-height: 1.2; overflow-wrap: anywhere; }
-  #alert small { font-size: 15px; color: var(--quiet); }
+  #alert p { font-size: 1.5625rem; line-height: 1.2; overflow-wrap: anywhere; }
+  #alert small { font-size: 0.9375rem; color: var(--quiet); }
   /* changement de thème : la nouvelle couleur de papier couvre l'écran en fondu lent, puis s'efface */
   #veil { position: fixed; inset: 0; opacity: 0; transition: opacity 1.5s ease; pointer-events: none; }
   #veil.on { opacity: 1; }
@@ -168,6 +172,8 @@ function loadNext() {
     const talk = j.conversation || {};
     const asked = (j.asked || []).map(wanted), chain = (j.chain || []).map(wanted), talked = talk.on ? (talk.next || []).map(wanted) : [];
     const all = j.submitted ? [...queue.slice(0, 1), ...asked, ...queue.slice(1), ...chain, ...talked] : [...asked, ...queue, ...chain, ...talked];
+    // sans rien du chat, la boucle : on sait toujours ce qui vient
+    if (all.length < 2 && j.background) all.push({ title: j.background });
     const words = [...new Set([...asked, ...chain, ...talked].map(d => d.words).filter(Boolean))].slice(0, 5);
     const refused = talk.on ? (talk.refused || []).map(r => r.words).slice(0, 3) : [];
     const key = JSON.stringify([all.slice(0, 2), words, refused]);
@@ -176,8 +182,11 @@ function loadNext() {
     swap($('side'), () => {
       $('next').replaceChildren(...(all.length
         ? all.slice(0, 2).map((d, i) => { const li = document.createElement('li'); li.append(el('div', d.title, 'one')); if (d.why && !i) li.append(el('small', d.why, 'one')); return li; })
-        : [el('li', 'Un titre, un compositeur ou une humeur dans le chat, et la musique suit.')]));
-      $('wordsHead').hidden = $('words').hidden = !words.length && !refused.length;
+        : [el('li', 'Au gré du chat')]));
+      const heard = words.length || refused.length;
+      $('wordsHead').textContent = heard ? 'Entendu dans le chat' : 'Pour choisir';
+      $('words').classList.toggle('invite', !heard);
+      if (!heard) { $('words').textContent = 'Un titre ou une humeur dans le chat, et la musique suit.'; return; }
       const parts = [...words.map(w => el('span', w)), ...refused.map(w => el('span', 'sans ' + w, 'without'))];
       $('words').replaceChildren(...parts.flatMap((p, i) => i ? [' · ', p] : [p]));
     });

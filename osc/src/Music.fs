@@ -202,6 +202,13 @@ type Service(config: Config, racine: string) =
     let mutable bornesEntendues = ""   // celles de ce qu'on entend
     let mutable origine, longueur = 0.0, 0.0   // position (s) où commence ce qu'on entend, et sa durée
     let mutable aVenir = 0.0, 0.0      // les mêmes, pour ce qui se prépare
+    let mutable voulu, vouluEntendu = false, false   // ce qui se prépare, et ce qu'on entend, vient d'une demande ou de la conversation
+    /// Une demande par mots n'attend pas la fin de ce qu'on entend, si c'est la musique de fond ou un passage trouvé par des mots.
+    let cede () = bornesEntendues.EndsWith '-' || (etat.Background && entendu.IsNone && bornesEntendues = "")
+    /// Ce qu'on entend dure au moins ce temps (s) : la musique de fond, ou ce que quelqu'un a demandé.
+    let dureeGardee () = if vouluEntendu then 60.0 else Meaning.dureeMin
+    /// Le changement se fait à la fin du passage ; s'il tarde plus que cela (s), à la prochaine mesure.
+    let attenteMax = 15.0
     let mutable saut = false           // relais demandé : aller à un passage
     let recents = Collections.Generic.Queue<string * int>()   // derniers passages joués : on évite d'y revenir
     let etendues' = ConcurrentDictionary<string * int, int * int * float>()
@@ -274,6 +281,11 @@ type Service(config: Config, racine: string) =
         |> List.partition (fun m -> conversation.Permis(m, Map.empty))
         ||> List.append
 
+    /// Le tour de musique de fond qui suivra celui-ci, tiré au sort dès qu'on veut savoir ce qui vient.
+    let mutable tour: Doctor.Mouvement list = []
+    let voirTour () = lock verrou (fun () -> (if tour.IsEmpty then tour <- parDefaut ()); tour)
+    let prendreTour () = lock verrou (fun () -> (let t = voirTour () in tour <- []; t))
+
     /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours. La musique ne s'arrête jamais
     /// d'elle-même : une erreur devient un silence de SILENCE_SECONDS puis la suite repart au mouvement suivant,
     /// et une sélection jouée une fois enchaîne sur la musique de fond (en boucle). Seul Stop fait taire.
@@ -307,6 +319,7 @@ type Service(config: Config, racine: string) =
                 finirFondu resonance
                 terminer prepare
                 entendu <- prepare
+                vouluEntendu <- voulu
                 noterJoue entendu
                 // mixage réglé pendant qu'il se préparait
                 match entendu |> Option.bind (fun a -> arrangements.Find a.Id) with
@@ -323,13 +336,21 @@ type Service(config: Config, racine: string) =
                         Arrangement = entendu |> Option.map (fun a -> a.Id) |> Option.defaultValue 0
                         Signature = entendu |> Option.map arrangements.Signature |> Option.defaultValue ""
                         Arrangements = e.Arrangements + 1L })
-            // un passage trouvé par des mots continue jusqu'à la fin du morceau, sauf si d'autres mots sont arrivés : il cède alors la
-            // place à la fin d'un passage
-            if p.Mouvement <> "" && p.Mouvement = etat.Movement && not p.Enchaine && not p.Pause && not etat.Mixing && bornesEntendues.EndsWith '-'
-               && (match demandes with d :: _ -> d.Words <> "" | [] -> false)
-               && p.Position - origine >= Meaning.dureeMin && passageA p.Position <> etat.Passage then
-                commencerFondu ()
-                commandes.Enqueue(touche 'n' ConsoleKey.N)
+            // d'autres mots sont arrivés : la musique de fond, ou un passage trouvé par des mots, leur cède la place à la fin d'un passage,
+            // sinon à la première mesure quand ils attendent depuis trop longtemps
+            if p.Mouvement <> "" && p.Mouvement = etat.Movement && p.Mesure <> etat.Bar && not p.Enchaine && not p.Pause && not etat.Mixing
+               && p.Position - origine >= dureeGardee () && cede () then
+                let depuis =
+                    match demandes with
+                    | d :: _ -> if d.Words <> "" then Some d.At else None
+                    // la conversation ne prend la place que de la musique de fond, pas de ce que quelqu'un a voulu
+                    | [] when not vouluEntendu && arrangements.Queue.IsEmpty -> conversation.Attend(mouvementJoue, derniersJoues ())
+                    | [] -> None
+                match depuis with
+                | Some d when passageA p.Position <> etat.Passage || (DateTime.UtcNow - d).TotalSeconds >= attenteMax ->
+                    commencerFondu ()
+                    commandes.Enqueue(touche 'n' ConsoleKey.N)
+                | _ -> ()
             rang <- p.Rang
             if p.Mouvement <> "" && p.Mouvement <> etat.Movement then
                 mouvementJoue <- Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle (joue m) = p.Mouvement)
@@ -378,6 +399,7 @@ type Service(config: Config, racine: string) =
                 let trouver nom = Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = nom)
                 let annoncer (m: Doctor.Mouvement) = titres <- titres.Add(Path.GetFileName(joue m), (m.Titre, m.Compositeur))
                 bornes <- ""
+                voulu <- false
                 let demandeDe (c: Conversation.Prepared) : Asked =
                     let mesures =
                         match trouver c.Movement with
@@ -458,6 +480,7 @@ type Service(config: Config, racine: string) =
                     | Some m, a ->
                         annoncer m
                         bornes <- d.Bars
+                        voulu <- true
                         if d.Rank > 0 then
                             recents.Enqueue((d.Movement, d.Rank))
                             while recents.Count > 10 do recents.Dequeue() |> ignore
@@ -532,13 +555,13 @@ type Service(config: Config, racine: string) =
                             elif enBoucle then
                                 // la musique de fond change d'ordre à chaque tour ; une sélection en boucle garde le sien
                                 if etat.Background then
-                                    liste <- parDefaut ()
+                                    liste <- prendreTour ()
                                     nommer liste
                                     changer (fun e -> { e with Total = liste.Length })
                                 liste |> List.map (fun m -> m.Mid)
                             else
                                 // sélection finie : la musique de fond prend le relais, en boucle
-                                liste <- parDefaut ()
+                                liste <- prendreTour ()
                                 enBoucle <- true
                                 nommer liste
                                 changer (fun e -> { e with Background = true; Total = liste.Length })
@@ -724,8 +747,11 @@ type Service(config: Config, racine: string) =
                         suiteDAbord <- false
                         this.Passer()
 
-    /// Demande du chat, par des mots : passe après le morceau en cours, ou à la fin du passage si ce morceau a été lui aussi demandé par
-    /// des mots. Rend ce qui viendra, en français (titre, ce que raconte le passage, mots gardés s'il a fallu en laisser) ; None : rien ne correspond, la musique enchaîne
+    /// La dernière demande par mots s'entendra bientôt : rien devant elle, et ce qui joue lui cède la place.
+    member _.Soon() = lock verrou (fun () -> etat.Playing && not etat.Paused && demandes.Length <= 1 && not arrangements.FirstIsSubmitted && cede ())
+
+    /// Demande du chat, par des mots : prend la place de la musique de fond ou d'un autre passage demandé, à la fin du passage qu'on entend ou
+    /// peu après (publier) ; passe après un arrangement ou un morceau choisi au dock. Rend ce qui viendra, en français (titre, ce que raconte le passage, mots gardés s'il a fallu en laisser) ; None : rien ne correspond, la musique enchaîne
     /// normalement. Morceaux validés seulement.
     member this.Ask(demande: string, par: string) =
         let valides = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
@@ -798,11 +824,40 @@ type Service(config: Config, racine: string) =
                     { Id = a.Id; Movement = a.Movement; Title = titre; Signature = arrangements.Signature a; Credits = arrangements.Credits a; Authors = a.Authors
                       From = a.From; Changes = a.Changes; Keywords = a.Keywords; Created = a.Created; Plays = a.Plays; Queued = List.contains a.Id file }))
         {| items = vues; queue = file; submitted = arrangements.FirstIsSubmitted; asked = demandes |> List.map (fun d -> { d with Then = [] }); chain = fil
+           // ce que la boucle jouera si le chat ne demande rien ; inconnu pendant un refus (le tirage se fait à chaque morceau)
+           background = (if not etat.Playing || (etat.Background && conversation.RefuseDepuis.IsSome) then ""
+                         else
+                             match suite |> List.tryItem etat.Rank with
+                             | Some m -> Some m
+                             | None when enBoucle && not etat.Background -> List.tryHead suite
+                             | None -> voirTour () |> List.tryHead |> Option.map (fun m -> m.Mid)
+                             |> Option.bind (fun m -> noms.TryFind(cle m)) |> Option.defaultValue "")
            conversation = {| on = conversation.On; next = conversation.Next(mouvementJoue, derniersJoues ()); refused = conversation.Refused; unknown = conversation.Unknown |} |}
 
-    /// Un message du chat, hors commande : ce qu'il évoque prépare la suite. Morceaux validés seulement ; rien n'est répondu.
-    member this.Listen(qui: string, message: string) =
-        if conversation.On then
+    /// Ce qu'on refuse, et la réponse au chat ; "" si c'était déjà refusé.
+    member private _.Ecarter(qui: string, r: Listening.Refus) =
+        let mots, dits = String.Join(" ", r.Dits), String.Join(", ", r.Dits)
+        let deja = conversation.Refused |> List.exists (fun e -> e.Words = mots)
+        conversation.Refuser(qui, r)
+        arrangementsChanges ()
+        if deja then "" else $"c'est noté, à éviter pendant {int Conversation.dureeRefus.TotalMinutes} minutes : {dits}."
+
+    /// Ce que le bot dit d'un sujet nouveau : le stream a jusqu'à 30 s de retard, sans réponse on croirait que rien ne se passe.
+    member private _.Annonce(s: Listening.Sujet) =
+        let mots = String.Join(" ", s.Mots)
+        match conversation.Next(mouvementJoue, derniersJoues ()) with
+        | c :: _ when c.Words = mots ->
+            let bientot =
+                lock verrou (fun () -> etat.Playing && not etat.Paused && cede () && not vouluEntendu && demandes.IsEmpty && arrangements.Queue.IsEmpty)
+                && (conversation.Attend(mouvementJoue, derniersJoues ())).IsSome
+            if bientot then $"« {mots} », c'est noté, à entendre d'ici une minute environ : {c.Title}." else $"« {mots} », c'est noté pour la suite : {c.Title}."
+        | _ -> $"« {mots} », c'est noté pour la suite."
+
+    /// Un message du chat, hors commande : ce qu'il évoque prépare la suite. Morceaux validés seulement. Rend la réponse du bot, sans le nom ;
+    /// "" : rien à dire (rien compris, ou on en parlait déjà).
+    member this.Listen(qui: string, message: string) : string =
+        if not conversation.On then ""
+        else
             let v = this.Vocabulaire()
             let arranges = arrangements.All()
             let refuse = snd (this.Separer message)
@@ -829,12 +884,12 @@ type Service(config: Config, racine: string) =
                 | _ -> Listening.Envie { Nature = Listening.Sens; Mots = motsCles; Choix = []; Auteur = "" }
             match entendu, refuse with
             | Listening.Rejet _, Some r
-            | (Listening.Rien | Listening.Inconnu _), Some r -> conversation.Refuser(qui, r); arrangementsChanges ()
+            | (Listening.Rien | Listening.Inconnu _), Some r -> this.Ecarter(qui, r)
             | entendu, _ ->
             match entendu with
-            | Listening.Rien -> ()
-            | Listening.Inconnu mots -> conversation.Noter mots; arrangementsChanges ()
-            | Listening.Rejet r -> conversation.Refuser(qui, r); arrangementsChanges ()
+            | Listening.Rien -> ""
+            | Listening.Inconnu mots -> conversation.Noter mots; arrangementsChanges (); ""
+            | Listening.Rejet r -> this.Ecarter(qui, r)
             | Listening.Envie s ->
                 let candidats: Conversation.Candidat list =
                     if s.Nature = Listening.Version then
@@ -851,7 +906,11 @@ type Service(config: Config, racine: string) =
                                 if conversation.Permis(m, Map.empty) then []
                                 else arranges |> List.filter (fun a -> a.Movement = cle m.Mid && conversation.Permis(m, a.Sounds)) |> List.map (version m)
                             { Mouvement = m; Passages = p; Arrangement = 0; Signature = ""; Sons = Map.empty } :: autres))
-                if conversation.Entendre(qui, s, candidats) then arrangementsChanges ()
+                let connu = conversation.Connu s
+                if not (conversation.Entendre(qui, s, candidats)) then ""
+                else
+                    arrangementsChanges ()
+                    if connu then "" else this.Annonce s
 
     /// Les mots d'une demande que la banque ne connaît pas, comptés : ils pourront enrichir les synonymes.
     member this.Miss(demande: string) =

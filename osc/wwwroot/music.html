@@ -580,7 +580,7 @@ setInterval(() => relayCall('state', 'GET'), 60000);
 function renderChat(c) {
   $('chatrow').hidden = !c || !c.enabled;
   if (!c || !c.enabled) return;
-  $('chat').innerHTML = c.connected && !c.code ? `Chat: <b class="on">#${esc(c.channel)}</b>` + (c.canWrite ? '' : ' (cannot reply, connect again)') + (c.canWrite && c.canReadSubscriptions === false ? ' (no subscription alerts, connect again)' : '')
+  $('chat').innerHTML = c.connected && !c.code ? `Chat: <b class="on">#${esc(c.channel)}</b>` + (c.canWrite ? '' : ' (cannot reply, connect again)') + (c.canWrite && c.canReadSubscriptions === false ? ' (no subscription alerts or channel points, connect again)' : '')
     : c.code ? `Chat: enter <b>${esc(c.code)}</b> on <a href="${esc(c.url)}" target="_blank" rel="noopener" style="color:#8fa4ff">twitch.tv/activate</a>`
     : `Chat: <b class="off">not connected</b>` + (c.error ? ` (${esc(c.error)})` : '');
   $('chatbtn').hidden = (c.connected && c.canWrite && c.canReadSubscriptions !== false) || !!c.code;

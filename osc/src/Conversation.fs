@@ -106,6 +106,9 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
             if not oui then (themes.Clear(); ecartes.Clear())
             ecrire ())
 
+    /// On en parle déjà : le bot ne répond qu'au premier.
+    member _.Connu(sujet: Listening.Sujet) = lock verrou (fun () -> nettoyer (); themes.ContainsKey(nature sujet.Nature + ":" + String.Join(" ", List.sort sujet.Mots)))
+
     /// Quelqu'un a parlé de cela ; faux si rien ne change. `candidats` : du sujet, déjà cherchés.
     member _.Entendre(qui: string, sujet: Listening.Sujet, candidats: Candidat list) =
         lock verrou (fun () ->
@@ -166,6 +169,13 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
     member _.Unknown = lock verrou (fun () -> inconnus |> Seq.sortByDescending (fun p -> p.Value) |> Seq.truncate 12 |> Seq.map (fun p -> p.Key) |> List.ofSeq)
 
     member _.Next(actuel, recents) = lock verrou (fun () -> if actif then preparer actuel recents DateTime.MinValue longueur |> List.map montrer else [])
+
+    /// Depuis quand le chat attend autre chose que ce qu'on entend ; None : rien de tel (« j'adore Chopin » pendant un Chopin ne le coupe pas).
+    member _.Attend(actuel: Doctor.Mouvement option, recents) =
+        lock verrou (fun () ->
+            match (if actif then preparer actuel recents DateTime.MinValue 1 else []) with
+            | (t, _) :: _ when not (t.Candidats |> List.exists (fun c -> Some(cle c.Mouvement) = (actuel |> Option.map cle))) -> Some(Seq.min t.Voix.Values)
+            | _ -> None)
 
     /// Le prochain morceau, retiré de la liste. `depuis` : seulement si on en a parlé après.
     member _.Take(actuel, recents, depuis: DateTime) =

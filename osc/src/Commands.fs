@@ -6,7 +6,7 @@
 /// - !list, !more : tout le monde ; la banque peut être très grande, donc on y navigue, un message à la fois :
 ///   !list donne les compositeurs, !list <mots> cherche des morceaux, !more donne la suite de la dernière liste.
 ///   Morceaux validés seulement, avec les numéros de bank list (ceux du dock)
-/// - !play <mots> : un passage qui raconte cela, ou un morceau par son nom, après ce qui joue ; les mots se cumulent
+/// - !play <mots> : un passage qui raconte cela, ou un morceau par son nom, à la fin du passage qu'on entend ; les mots se cumulent
 /// - !theme clair, !theme sombre : modérateurs et la chaîne ; les couleurs de la présentation
 /// - !next, !play : followers, modérateurs et la chaîne ; un délai commun entre deux changements, pour qu'un
 ///   morceau ait le temps d'exister. Les modérateurs et la chaîne passent outre ce délai.
@@ -30,6 +30,7 @@ type Music =
       /// Par des mots, pour cet auteur : ce qui viendra (titre, ce que le passage raconte), ou None
       Ask: string -> string -> (string * string * string) option
       Refuse: string -> string -> (string * int) option   // « pas de vivaldi » : ce qui est refusé, pour combien de minutes
+      Soon: unit -> bool     // la dernière demande n'attendra pas la fin du morceau
       Miss: string -> unit   // une demande qui n'a rien trouvé
       Next: unit -> unit
       Theme: string -> unit
@@ -175,7 +176,9 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 | Some(titre, sens, compris) ->
                     let compris = if compris = "" then "" else $" (j'ai compris « {compris} »)"
                     dernierChangement <- maintenant ()
-                    if sens = "" then $"@{a.Name} à suivre{compris} : {titre}." else $"@{a.Name} à suivre{compris} : {titre} ({sens}).")
+                    // le stream a jusqu'à 30 s de retard sur le chat : le dire évite de croire que rien ne se passe
+                    let quand = if music.Soon() then "c'est noté, à entendre d'ici une minute environ" else "c'est noté, après ce morceau"
+                    if sens = "" then $"@{a.Name} {quand}{compris} : {titre}." else $"@{a.Name} {quand}{compris} : {titre} ({sens}).")
         | true, n ->
             match valides () |> List.tryFind (fun m -> m.Number = n) with
             | None -> $"@{a.Name} pas de morceau {n}, voir !list."
@@ -215,6 +218,7 @@ let creer (service: Music.Service) (page: string) (stateDir: string) =
           Play = (fun n -> service.Play(string n, false))
           Ask = (fun mots auteur -> service.Ask(mots, auteur))
           Refuse = (fun mots auteur -> service.Refuse(mots, auteur))
+          Soon = service.Soon
           Miss = service.Miss
           Next = service.Next
           Theme = service.SetTheme

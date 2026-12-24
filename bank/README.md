@@ -39,6 +39,7 @@ bank markers 11                 # repères en mesures (version jouée ; --score 
 bank tempo 1                    # tempo calculé, d'où vient chaque valeur, tempo de chaque partie, comment le changer
 bank score 4 --marker C         # partition gravée (source corrigée), mesures numérotées, PDF ouvert ; ce que change score.patch
 bank scores ~/scores            # partitions gravées, compressées (.svg.gz), une version par mouvement : à copier sur un serveur qui ne grave pas
+                                 # (--engrave : graver celles qui manquent ; changer score.fsx les périme toutes, environ une demi-heure à refaire)
 bank markers help               # aide de chaque commande
 ```
 

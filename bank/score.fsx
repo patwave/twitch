@@ -198,13 +198,36 @@ let attributs = """#(define (bar-attr kind)
          `((data-kind . ,kind) (data-line . ,(if sys (number->string (object-address sys)) "")) (data-bar . ,(number->string (if (negative? (ly:moment-main (cdr loc))) (- (car loc) 1) (car loc)))))
          '()))))
 """
-let attributsScore = """    \override NoteHead.output-attributes = #(bar-attr "note")
+// Noms d'instruments : la source ne les écrit souvent qu'à la première ligne ; à l'écran, on arrive en cours de route,
+// donc chaque ligne les porte (l'abrégé de la source, sinon le nom entier). Un instrument seul n'est pas nommé.
+let nomsInstruments =
+    Directory.GetFiles(tmp, "*.*ly*", SearchOption.AllDirectories)
+    |> Seq.collect (fun f -> Text.RegularExpressions.Regex.Matches(File.ReadAllText f, @"\binstrumentName\s*=\s*#?([^\n]+)") |> Seq.map (fun m -> m.Groups[1].Value.Trim()))
+    |> Seq.distinct |> Seq.length
+let nommer = nomsInstruments > 1
+let nomPartout = """#(define (system-attr grob)
+  (let ((sys (ly:grob-system grob))) (if sys `((data-system . ,(number->string (object-address sys)))) '())))
+#(define (name-every-line grob)
+  (if (not (markup? (ly:grob-property grob 'text #f)))
+      (ly:grob-set-property! grob 'text (ly:grob-property grob 'long-text "")))
+  (system-start-text::print grob))
+"""
+// Le reste du dessin : seulement sa ligne (data-system), pour que la vue la cadre sans rien couper.
+let attributsLigne =
+    [ "Hairpin"; "DynamicText"; "DynamicTextSpanner"; "DynamicLineSpanner"; "Slur"; "PhrasingSlur"; "Tie"; "TextScript"; "TextSpanner"; "TrillSpanner"; "OttavaBracket"
+      "BarNumber"; "MetronomeMark"; "RehearsalMark"; "Script"; "Fingering"; "LyricText"; "TupletNumber"; "TupletBracket"; "SustainPedal"; "VoltaBracket"
+      "StaffSymbol"; "LedgerLineSpanner"; "SpanBar"; "SystemStartBar"; "SystemStartBrace"; "SystemStartBracket"; "InstrumentName"; "Clef"; "KeySignature"; "KeyCancellation"
+      "TimeSignature"; "Accidental"; "Stem"; "Flag"; "Beam"; "Dots"; "Arpeggio"; "BreathingSign"; "MultiMeasureRestScript"; "MultiMeasureRestText"; "MultiMeasureRestNumber" ]
+    |> List.map (fun g -> sprintf "    \\override %s.output-attributes = #system-attr\n" g) |> String.concat ""
+let attributsScore = attributsLigne + (if nommer then "    \\override InstrumentName.stencil = #name-every-line\n" else "    \\override InstrumentName.stencil = ##f\n") + """    \override NoteHead.output-attributes = #(bar-attr "note")
     \override Rest.output-attributes = #(bar-attr "note")
     \override MultiMeasureRest.output-attributes = #(bar-attr "note")
     \override BarLine.output-attributes = #(bar-attr "bar")
 """
+// La vue est plus large que haute : les coupures de la source, faites pour sa feuille, n'y ont pas de sens.
+let coupures = "break = {}\nnoBreak = {}\npageBreak = {}\nnoPageBreak = {}\npageTurn = {}\nnoPageTurn = {}\n"
 File.WriteAllText(reglages, """\version "2.24.0"
-""" + (if plage.IsSome then extrait else "") + (if svg.IsSome then attributs else "") + """\layout {
+""" + (if svg.IsSome then coupures + nomPartout else "") + (if plage.IsSome then extrait else "") + (if svg.IsSome then attributs else "") + """\layout {
   \context { \Score
     barNumberVisibility = #all-bar-numbers-visible
     \override BarNumber.break-visibility = ##(#f #t #t)
@@ -252,10 +275,74 @@ do
     | None -> if not (texte.Contains "\\layout") then echouer (sprintf "%s: neither \\layout nor \\midi" ly)
     | Some p ->
         let debut = max 0 (texte.LastIndexOf("\\score", p))
-        let bloc = texte.Substring(debut, p - debut)
-        let aUnLayout = bloc.Contains "\\layout" || includes |> List.exists (fun i -> i.Index >= debut && i.Index < p && (inclus i).Contains "\\layout")
+        // jusqu'à l'accolade fermante : le \layout peut suivre le \midi (Vivaldi, Satie), et un second graverait tout deux fois
+        let fin =
+            let rec avancer i profondeur =
+                if i >= texte.Length then texte.Length
+                else
+                    match texte[i] with
+                    | '%' -> (match texte.IndexOf('\n', i) with -1 -> texte.Length | j -> avancer j profondeur)
+                    | '"' -> (match texte.IndexOf('"', i + 1) with -1 -> texte.Length | j -> avancer (j + 1) profondeur)
+                    | '{' -> avancer (i + 1) (profondeur + 1)
+                    | '}' when profondeur = 1 -> i
+                    | '}' -> avancer (i + 1) (profondeur - 1)
+                    | _ -> avancer (i + 1) profondeur
+            avancer debut 0
+        let bloc = texte.Substring(debut, fin - debut)
+        let aUnLayout = bloc.Contains "\\layout" || includes |> List.exists (fun i -> i.Index >= debut && i.Index < fin && (inclus i).Contains "\\layout")
         if not aUnLayout then File.WriteAllText(wrapper, texte.Insert(p, "\\layout { }\n  "))
-let journal = lilypond sortie ((if svg.IsSome then [ "-dbackend=svg" ] else []) @ [ "-dinclude-settings=" + reglages ])
+// Vue : une seule page, haute de toute la musique, sans titre ni pied de page (la présentation du stream les montre).
+// Sa largeur vient de la hauteur des lignes, mesurée par une première gravure : à l'écran, deux lignes l'une sur
+// l'autre remplissent la place de la partition ; une seule quand les portées y seraient trop petites pour être lues
+// (orchestre).
+let feuille (largeur: float) =
+    let mm (x: float) = x.ToString("0.0", Globalization.CultureInfo.InvariantCulture)
+    let modele = """
+\paper {
+  page-breaking = #ly:one-page-breaking
+  paper-width = WIDTH\mm line-width = LINE\mm left-margin = 8\mm right-margin = 4\mm
+  top-margin = 5\mm bottom-margin = 5\mm indent = NAMES\mm short-indent = NAMES\mm
+  page-count = ##f system-count = ##f systems-per-page = ##f max-systems-per-page = ##f min-systems-per-page = ##f
+  system-system-spacing = #'((basic-distance . 1) (minimum-distance . 1) (padding . 2.5) (stretchability . 0))
+  ragged-right = ##f ragged-last = ##f ragged-bottom = ##t
+  oddHeaderMarkup = ##f evenHeaderMarkup = ##f oddFooterMarkup = ##f evenFooterMarkup = ##f
+  bookTitleMarkup = ##f scoreTitleMarkup = ##f tagline = ##f
+}
+"""
+    modele.Replace("WIDTH", mm largeur).Replace("LINE", mm (largeur - 12.0)).Replace("NAMES", if nommer then "24" else "0")
+// place de la partition dans stage.html, en 1280 × 720, moins celle de la mesure suivante au bout des lignes
+let largeurEcran, hauteurEcran = 1060.0, 530.0
+let porteeLisible, porteeMax = 24.0, 30.0        // hauteur d'une portée dans la même image : au moins, et pas plus (il faut assez de mesures par ligne)
+let graverVue (texte: string) (largeur: float) =
+    File.WriteAllText(Path.Combine(tmp, ly), texte + feuille largeur)
+    for f in Directory.GetFiles(sortie, nom + "*.svg") do File.Delete f
+    lilypond sortie [ "-dbackend=svg"; "-dinclude-settings=" + reglages ]
+let journal =
+  if svg.IsSome then
+    let texte = File.ReadAllText(Path.Combine(tmp, ly))
+    let premier = 260.0
+    let journal = graverVue texte premier
+    let pages = Directory.GetFiles(sortie, nom + "*.svg") |> Array.map File.ReadAllText
+    let lignes = pages |> Array.sumBy (fun s -> Text.RegularExpressions.Regex.Matches(s, "data-line=\"([^\"]+)\"") |> Seq.map (fun m -> m.Groups[1].Value) |> Seq.distinct |> Seq.length)
+    let hauteur =
+        pages |> Array.sumBy (fun s ->
+            let m = Text.RegularExpressions.Regex.Match(s, "<svg[^>]*height=\"([0-9.]+)mm\"")
+            if m.Success then Double.Parse(m.Groups[1].Value, Globalization.CultureInfo.InvariantCulture) - 10.0 else 0.0)
+    // une portée de LilyPond : 20 points, sauf réglage de la source
+    let portee =
+        Directory.GetFiles(tmp, "*.*ly", SearchOption.AllDirectories)
+        |> Array.tryPick (fun f ->
+            let m = Text.RegularExpressions.Regex.Match(File.ReadAllText f, @"set-global-staff-size\s+#?([0-9.]+)")
+            if m.Success then Some(Double.Parse(m.Groups[1].Value, Globalization.CultureInfo.InvariantCulture)) else None)
+        |> Option.defaultValue 20.0
+    let ligne = hauteur / float (max 1 lignes)
+    let aLEcran = if portee * 0.3515 * hauteurEcran / (2.0 * ligne) >= porteeLisible then 2.0 else 1.0
+    let largeur = if lignes = 0 || hauteur <= 0.0 then premier else 
+                  let pxParMm = min (hauteurEcran / (aLEcran * ligne)) (porteeMax / (portee * 0.3515))
+                  Math.Clamp(largeurEcran / pxParMm + 12.0, 120.0, 900.0)
+    printfn "%d systems of %.0f mm, staff %.1f pt: %.0f at a time, %.0f mm wide" lignes ligne portee aLEcran largeur
+    if abs (largeur - premier) < 15.0 then journal else graverVue texte largeur
+  else lilypond sortie ((if svg.IsSome then [ "-dbackend=svg" ] else []) @ [ "-dinclude-settings=" + reglages ])
 match svg with
 | Some dossier ->
     Directory.CreateDirectory dossier |> ignore

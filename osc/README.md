@@ -39,9 +39,10 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
   le serveur grave d'avance, une à une, les partitions qui manquent (une minute environ chacune, LilyPond ;
   cache durable dans `~/Library/Caches/bank-score`). Une lecture n'attend jamais : si sa partition manque,
   elle part quand même, la gravure passe devant et la page l'affiche dès qu'elle est prête.
-- **Présentation** : source Navigateur sur `http://127.0.0.1:3000/stage.html` (800 × 600), à la place de la partition, qu'elle contient :
+- **Présentation** : source Navigateur sur `http://127.0.0.1:3000/stage.html` (1280 × 720, la taille que le relais envoie à Twitch ;
+  la page suit toute autre taille), à la place de la partition, qu'elle contient :
   dessous, le morceau, le passage en cours, ce qui vient et ce que le chat a retenu. Thème sombre ou clair (papier crème) : dans le dock, ou
-  `!theme` dans le chat (modérateurs et chaîne) ; `?theme=light` dans l'adresse l'impose.
+  les points de chaîne (récompense dont le titre contient « thème »), `!theme` dans le chat (modérateurs et chaîne) ; `?theme=light` dans l'adresse l'impose.
 - **Alertes**, sur la même page : follow, abonnement, abonnements offerts, raid, don Ko-fi. Un nom, jamais de montant ; image seule, en fondu lent.
   Elles viennent du serveur qui tient le chat (`server/README.md`) ; la ligne « Alert test » du dock en montre une fausse.
 - **Son** : source « Capture audio macOS » sur l'application Pd.

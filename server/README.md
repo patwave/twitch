@@ -156,7 +156,7 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
 | `!more` | tous | la suite de la dernière liste |
 | `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
-| `!play <mots>` | followers, modérateurs, chaîne | après le morceau en cours : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
+| `!play <mots>` | followers, modérateurs, chaîne | à la fin du passage qu'on entend, ou à la première mesure après 15 s d'attente (après le morceau si c'est un arrangement ou un choix du dock) : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
 | `!theme clair`, `!theme sombre` | modérateurs, chaîne | change les couleurs de la présentation, en fondu ; `!theme` seul dit le thème actuel |
 
@@ -169,7 +169,12 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 ### Alertes de la présentation
 
 Le même accès reçoit les follows, les raids et les abonnements (EventSub, connexion sortante : rien à ouvrir). Les abonnements demandent le droit
-`channel:read:subscriptions` : après la mise à jour, se connecter une fois de plus depuis le dock (« Connect » à la ligne Chat).
+`channel:read:subscriptions`, les points de chaîne `channel:read:redemptions` : après la mise à jour, se connecter une fois de plus depuis le
+dock (« Connect » à la ligne Chat).
+
+Couleurs de la présentation contre des points de chaîne : créer la récompense sur Twitch (tableau de bord > Récompenses des spectateurs), avec le
+mot « thème » dans son titre. « Changer le thème » l'inverse ; « Thème clair » ou « Thème sombre » en choisit un. Y cocher « Ignorer la file
+d'attente » et mettre un temps de recharge d'une minute au moins : des changements répétés fatiguent les yeux. Il faut une chaîne affiliée.
 
 Dons Ko-fi : sur ko-fi.com/manage/webhooks, adresse `https://<PAGE_HOST>/api/kofi` ; copier le jeton de vérification (Advanced) dans
 `KOFI_TOKEN=` de `chat.env`, puis `docker compose up -d`. Sans jeton, cette route n'existe pas. Le nom s'affiche si le message est public chez
@@ -178,7 +183,9 @@ Ko-fi, sinon « Quelqu'un » ; montant, message et adresse ne sont ni gardés ni
 On peut aussi refuser (« pas de piano », « vivaldi sauf l'hiver ») : c'est écarté 30 minutes, ou jusqu'à ce que tout le reste ait été joué. Un arrangement qui n'a plus l'instrument refusé reste permis, et passe d'abord.
 
 Sans commande, la conversation compte aussi : un titre, un compositeur ou un mot comme « orage » dans une phrase ordinaire prépare un des
-morceaux suivants, à la place de la musique de fond (interrupteur « Follow the chat » du dock). L'analyse se fait sur le serveur, avec des
+morceaux suivants (interrupteur « Follow the chat » du dock). La musique de fond lui cède la place comme pour `!play`, après 20 s au moins ; un
+morceau que quelqu'un a voulu garde 60 s devant un `!play`, et va jusqu'au bout devant une simple phrase. Le bot répond tout de suite au premier
+qui parle d'un sujet, et dit ce qui vient : le stream a jusqu'à 30 s de retard sur le chat. L'analyse se fait sur le serveur, avec des
 listes de mots, sans IA générative ; les messages ne sont pas gardés.
 
 Morceaux validés seulement. 30 s au moins entre deux changements demandés par les followers ; les modérateurs et la
