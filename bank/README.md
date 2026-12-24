@@ -38,6 +38,7 @@ bank program essai              # vérifie une trame de stream (programs/essai.t
 bank markers 11                 # repères en mesures (version jouée ; --score : la partition ; rubato résumé, --tempo : tout) ; aussi dump, cmp 11 <fichier>
 bank tempo 1                    # tempo calculé, d'où vient chaque valeur, tempo de chaque partie, comment le changer
 bank score 4 --marker C         # partition gravée (source corrigée), mesures numérotées, PDF ouvert ; ce que change score.patch
+bank scores ~/scores            # partitions gravées, compressées (.svg.gz), une version par mouvement : à copier sur un serveur qui ne grave pas
 bank markers help               # aide de chaque commande
 ```
 

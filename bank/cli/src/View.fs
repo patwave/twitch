@@ -3,13 +3,15 @@
 ///
 /// La partition vient de score.fsx --svg : la source telle qu'elle produit le MIDI de la banque, chaque
 /// note, silence et barre marqué de son numéro de mesure (data-bar), le même que Midi.position. La
-/// gravure est gardée dans ~/Library/Caches/bank-score, par empreinte de ses entrées : elle n'est refaite
+/// gravure est gardée dans ~/Library/Caches/bank-score, compressée (.svg.gz : 15 fois moins lourd, et le navigateur
+/// décompresse lui-même), par empreinte de ses entrées : elle n'est refaite
 /// que si la partition ou l'outil change. Elle ne retarde jamais une lecture : faite d'avance (graverDavance)
 /// ou à côté de la lecture (afficherSansAttendre).
 module View
 
 open System
 open System.IO
+open System.IO.Compression
 open System.Net
 open System.Security.Cryptography
 open System.Text
@@ -28,22 +30,30 @@ let private json (s: string) =
 let private page = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>bank play · score</title>
 <style>
-  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f1ea; color: #222; }
-  header { position: sticky; top: 0; z-index: 2; background: #222; color: #eee; padding: 6px 14px;
+  /* Thèmes : un jeu de couleurs chacun, choisi par ?theme=light dans l'adresse ; sans rien, blanc sur noir. */
+  :root { --paper: #000; --ink: #fff; --desk: #000; --shadow: none; --bar: #161616; --bar-ink: #eee; --paused: #f0b040;
+          --highlight: rgba(255, 200, 40, .26); --cursor: #ff5a3c; }
+  :root[data-theme="light"] { --paper: #fff; --ink: #222; --desk: #f4f1ea; --shadow: 0 1px 4px rgba(0,0,0,.2); --bar: #222; --bar-ink: #eee;
+          --paused: #f0b040; --highlight: rgba(255, 200, 40, .28); --cursor: rgba(200, 40, 20, .8); }
+  body { margin: 0; font-family: system-ui, sans-serif; background: var(--desk); color: var(--ink); }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bar); color: var(--bar-ink); padding: 6px 14px;
            display: flex; gap: 18px; align-items: baseline; font-size: 15px; }
   header .bar { font-variant-numeric: tabular-nums; font-weight: 600; }
-  header .paused { color: #f0b040; }
+  header .paused { color: var(--paused); }
   #pages { position: relative; max-width: 1100px; margin: 0 auto; padding: 10px; }
-  .page { background: #fff; margin: 0 0 14px; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .page { background: var(--paper); margin: 0 0 14px; box-shadow: var(--shadow); }
   .page svg { display: block; width: 100%; height: auto; }
-  #hl { position: absolute; background: rgba(255, 200, 40, .28); border-radius: 3px; pointer-events: none;
+  /* LilyPond écrit en blanc des caches qui effacent ce qui passe dessous : ils prennent la couleur du papier */
+  .page svg [color^="rgb(100.0000%, 100.0000%, 100.0000%"] { color: var(--paper); }
+  #hl { position: absolute; background: var(--highlight); border-radius: 3px; pointer-events: none;
         transition: all .12s ease-out; display: none; }
-  #cursor { position: absolute; width: 2px; background: rgba(200, 40, 20, .8); pointer-events: none; display: none; }
+  #cursor { position: absolute; width: 2px; background: var(--cursor); pointer-events: none; display: none; }
 </style></head>
 <body><header><span id="title">waiting for bank play…</span><span class="bar" id="bar"></span><span class="paused" id="paused"></span></header>
 <div id="pages"><div id="hl"></div><div id="cursor"></div></div>
 <script>
 const VERSION = '@VERSION@';
+document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || 'dark';
 const pagesDiv = document.getElementById('pages'), hl = document.getElementById('hl'), cur = document.getElementById('cursor');
 let id = null, boxes = new Map(), last = null, shown = null;
 async function load(s) {
@@ -188,6 +198,7 @@ let private servir (ctx: HttpListenerContext) =
         // seulement une page du mouvement en cours, par son nom : rien d'autre du disque n'est servi
         match morceaux with
         | [| i; p |] when i = e.Id && List.contains p e.Pages ->
+            if p.EndsWith ".gz" then ctx.Response.Headers["Content-Encoding"] <- "gzip"
             repondre ctx 200 "image/svg+xml" (File.ReadAllBytes(Path.Combine(e.Dossier, p)))
         | _ -> repondre ctx 404 "text/plain" (Encoding.UTF8.GetBytes "not found")
     else repondre ctx 404 "text/plain" (Encoding.UTF8.GetBytes "not found")
@@ -251,18 +262,35 @@ let private dossierDe (scoreFsx: string) (outils: string list) (partition: strin
     let nom = Path.GetFileNameWithoutExtension partition
     Path.Combine(cache.Value, nom + "-" + empreinte oeuvre (scoreFsx :: outils))
 
-/// Pages SVG gravées dans un dossier, dans l'ordre (nom-1.svg, nom-2.svg … nom-10.svg).
+/// Pages SVG gravées dans un dossier, dans l'ordre (nom-1.svg.gz, nom-2.svg.gz … nom-10.svg.gz ; .svg pour les
+/// gravures d'avant la compression).
 let private pagesDe (dossier: string) =
     if Directory.Exists dossier then
-        Directory.GetFiles(dossier, "*.svg") |> Array.map Path.GetFileName
-        |> Array.sortBy (fun p -> let s = Path.GetFileNameWithoutExtension p in match Int32.TryParse(s.Substring(s.LastIndexOf '-' + 1)) with | true, n -> n | _ -> 0)
+        Array.append (Directory.GetFiles(dossier, "*.svg")) (Directory.GetFiles(dossier, "*.svg.gz")) |> Array.map Path.GetFileName
+        |> Array.sortBy (fun p -> let s = p.Substring(0, p.LastIndexOf ".svg") in match Int32.TryParse(s.Substring(s.LastIndexOf '-' + 1)) with | true, n -> n | _ -> 0)
         |> List.ofArray
     else []
 
+/// Copie des pages dans un dossier, compressées. Tout s'écrit à côté, puis prend sa place d'un coup : la vue ne voit
+/// jamais une partition à moitié écrite.
+let private compresser (pages: string list) (dossier: string) =
+    let provisoire = dossier + ".part"
+    if Directory.Exists provisoire then Directory.Delete(provisoire, true)
+    Directory.CreateDirectory provisoire |> ignore
+    for p in pages do
+        if p.EndsWith ".gz" then File.Copy(p, Path.Combine(provisoire, Path.GetFileName p))
+        else
+            use entree = File.OpenRead p
+            use sortie = new GZipStream(File.Create(Path.Combine(provisoire, Path.GetFileName p + ".gz")), CompressionLevel.SmallestSize)
+            entree.CopyTo sortie
+    if Directory.Exists dossier then Directory.Delete(dossier, true)
+    Directory.Move(provisoire, dossier)
+
 /// Grave un mouvement par score.fsx (plusieurs secondes : un processus dotnet fsi et LilyPond).
 let private graver (scoreFsx: string) (partition: string) (dossier: string) =
+    let brut = Path.Combine(Path.GetTempPath(), "bank-svg-" + Guid.NewGuid().ToString "N")
     let psi = Diagnostics.ProcessStartInfo("dotnet", RedirectStandardOutput = true, RedirectStandardError = true)
-    for a in [ "fsi"; scoreFsx; Path.GetDirectoryName partition; Path.GetFileName partition; "--svg"; dossier ] do psi.ArgumentList.Add a
+    for a in [ "fsi"; scoreFsx; Path.GetDirectoryName partition; Path.GetFileName partition; "--svg"; brut ] do psi.ArgumentList.Add a
     use p = Diagnostics.Process.Start psi
     // priorité la plus basse (LilyPond, lancé ensuite, en hérite) : la gravure ne doit jamais prendre le
     // processeur à Pd ni à OBS pendant un stream
@@ -272,6 +300,8 @@ let private graver (scoreFsx: string) (partition: string) (dossier: string) =
     p.WaitForExit()
     if p.ExitCode <> 0 then
         eprintfn "score view: engraving %s failed\n%s%s" (Path.GetFileName partition) sortie.Result erreurs.Result
+    else compresser (pagesDe brut |> List.map (fun p -> Path.Combine(brut, p))) dossier
+    if Directory.Exists brut then Directory.Delete(brut, true)
 
 // Gravures : celle du mouvement qui joue part tout de suite, dans son propre fil ; celles demandées d'avance
 // (graverDavance) passent une à une dans un fil de fond. Une gravure prend une à deux minutes (LilyPond) :
@@ -309,6 +339,28 @@ let mutable gravure = true
 /// La partition de ce mouvement est-elle déjà gravée ?
 let estGrave (scoreFsx: string) (outils: string list) (partition: string) =
     not (pagesDe (dossierDe scoreFsx outils partition)).IsEmpty
+
+/// Une partition copiée par exporter : faite, déjà à jour, ou pas gravée.
+type Export = Copiee | DejaLa | Manquante
+
+/// Copie dans `cible` la gravure à jour d'un mouvement, compressée, pour un serveur qui ne grave pas. Ce serveur n'a pas
+/// score.fsx et ses outils : il calcule l'empreinte sur la partition seule ; le dossier copié porte donc celle-là, et
+/// le serveur la retrouve tant que sa banque est la même. Rend le nom du dossier et ce qui a été fait. `graverSiManquante` :
+/// attend la gravure (une à deux minutes) au lieu de la signaler.
+let exporter (scoreFsx: string) (outils: string list) (graverSiManquante: bool) (cible: string) (partition: string) =
+    let dossier = dossierDe scoreFsx outils partition
+    if graverSiManquante && (pagesDe dossier).IsEmpty then graverUne scoreFsx partition dossier
+    let pages = pagesDe dossier
+    let nom = Path.GetFileNameWithoutExtension partition + "-" + empreinte (Path.GetDirectoryName partition) []
+    let sortie = Path.Combine(cible, nom)
+    // repère : l'empreinte complète, qui change aussi avec les outils de gravure
+    let repere = Path.Combine(sortie, "engraving.txt")
+    if pages.IsEmpty then nom, Manquante
+    elif File.Exists repere && File.ReadAllText repere = Path.GetFileName dossier then nom, DejaLa
+    else
+        compresser (pages |> List.map (fun p -> Path.Combine(dossier, p))) sortie
+        File.WriteAllText(repere, Path.GetFileName dossier)
+        nom, Copiee
 
 /// Demande d'avance la gravure de mouvements (au démarrage du serveur de musique) ; ne bloque pas.
 let graverDavance (scoreFsx: string) (outils: string list) (partitions: string list) =

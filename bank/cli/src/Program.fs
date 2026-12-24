@@ -70,6 +70,10 @@ let aide = """bank — the stream's music bank
                                 --marker <m>     only part m, as for play (A, 3, A-C)
                                 --bars <a-b>     only these bars
                                 --no-open        do not open the PDF
+  bank scores <folder> [what]   copy the engraved scores to a folder, compressed, one version per movement,
+                                for a server that does not engrave (server/README.md); all movements
+                                by default. Missing scores are listed; --engrave makes them first
+                                (one to two minutes each). Outdated versions leave the folder
   bank cmp <a> <b> [--score]    compare two MIDI files note by note (a movement or a file each)
                                 --ignore-durations   compare onsets only
   bank acquire <mutopia path> <work folder>
@@ -346,6 +350,28 @@ let doctor racine =
 
 // ── entrée ──────────────────────────────────────────────────────────────────────────────────────
 
+/// bank scores : les partitions gravées, une version par mouvement, dans un dossier à copier sur le serveur.
+let exporterPartitions racine graver (cible: string) (quoi: string list) =
+    let mouvements = if quoi.IsEmpty then Doctor.mouvementsDe racine else designer racine quoi
+    Directory.CreateDirectory cible |> ignore
+    let faits = mouvements |> List.map (fun m -> m, Player.exporterPartition graver cible m.Mid)
+    let combien e = faits |> List.filter (fun (_, (_, x)) -> x = e) |> List.length
+    // versions périmées : seulement les dossiers écrits par cette commande (leur repère), et seulement ceux de ces mouvements
+    let gardes = faits |> List.map (fun (_, (nom, _)) -> nom) |> set
+    let retires =
+        Directory.GetDirectories cible
+        |> Array.filter (fun d ->
+            let nom = Path.GetFileName d
+            File.Exists(Path.Combine(d, "engraving.txt")) && not (gardes.Contains nom)
+            && (quoi.IsEmpty || faits |> List.exists (fun (m, _) -> nom.Length > 13 && nom.Substring(0, nom.Length - 13) = Path.GetFileNameWithoutExtension m.Mid)))
+    for d in retires do Directory.Delete(d, true)
+    for (m, (_, e)) in faits do
+        if e = View.Manquante then printfn "  %s  %s" (jaune "not engraved") m.Titre
+    let octets = Directory.GetFiles(cible, "*.svg.gz", SearchOption.AllDirectories) |> Array.sumBy (fun f -> FileInfo(f).Length)
+    printfn "%d copied, %d up to date, %d not engraved, %d outdated removed; %.1f MB in %s"
+        (combien View.Copiee) (combien View.DejaLa) (combien View.Manquante) retires.Length (float octets / 1e6) cible
+    if combien View.Manquante > 0 then (if not graver then printfn "--engrave engraves the missing ones"); 1 else 0
+
 let scripts = Map [ "acquire", "acquire.fsx"; "prepare", "prepare.fsx"; "dump", "mididump.fsx"
                     "markers", "markers.fsx"; "cmp", "midicmp.fsx" ]
 
@@ -411,6 +437,13 @@ let main argv =
                 printfn "  %3d  %s" m.Numero m.Titre
                 Etapes.lancer ([ script "score.fsx"; m.Oeuvre.Dossier; Path.GetFileName m.Mid ] @ opts))
             |> List.fold max 0
+        | [ "scores" ] -> aideDe "scores" |> ignore; 2
+        | "scores" :: reste ->
+            let graver = reste |> List.contains "--engrave"
+            match reste |> List.filter ((<>) "--engrave") with
+            | [] -> aideDe "scores" |> ignore; 2
+            | o :: _ when o.StartsWith "--" -> eprintfn "unknown option: %s" o; 2
+            | cible :: quoi -> exporterPartitions (racine banqueOpt) graver (Path.GetFullPath cible) quoi
         | [ "tempo" ] -> aideDe "tempo" |> ignore; 2
         | "tempo" :: reste ->
             // carte calculée par tempo.fsx sur la partition, sans rien écrire

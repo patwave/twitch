@@ -1001,6 +1001,10 @@ let graverDavance (partitions: string list) = View.graverDavance scoreFsx outils
 /// La partition de ce mouvement (son MIDI de partition) est-elle déjà gravée ?
 let estGrave (partition: string) = View.estGrave scoreFsx outilsGravure partition
 
+/// Copie la gravure d'un mouvement dans un dossier, pour un serveur qui ne grave pas (bank scores).
+let exporterPartition graverSiManquante cible (partition: string) =
+    View.exporter scoreFsx outilsGravure graverSiManquante cible partition
+
 /// Commande reçue pendant la lecture : une touche de bank play, ou le volume général (0-100).
 type Commande =
     | Touche of ConsoleKeyInfo
