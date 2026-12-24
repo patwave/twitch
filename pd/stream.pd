@@ -31,7 +31,7 @@
 #X connect 10 0 11 0;
 #X connect 12 0 13 0;
 #X restore 130 105 pd volume;
-#N canvas 0 33 982 717 platines 1;
+#N canvas 0 33 982 717 platines 0;
 #X obj 10 10 inlet;
 #X obj 10 35 route deck release;
 #X obj 10 530 expr courante\$0 = 1 - courante\$0;
