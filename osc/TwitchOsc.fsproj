@@ -29,6 +29,7 @@
     <Compile Include="src/Arrangements.fs" />
     <Compile Include="src/Conversation.fs" />
     <Compile Include="src/Music.fs" />
+    <Compile Include="src/Wishes.fs" />
     <Compile Include="src/Commands.fs" />
     <Compile Include="src/Relay.fs" />
     <Compile Include="src/Bank.fs" />

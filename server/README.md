@@ -14,6 +14,8 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
 - **Sons libres** : pas de VST sur Linux. `BANK_VST=false` fait jouer à chaque son VST son repli
   (`fallback` dans `instrumentation.toml` : le Ravel devient le Salamander).
 - **Pas de gravure** (`ENGRAVE=false`) : LilyPond n'est pas installé ; la partition reste sur le Mac.
+  Pour que la vue du serveur trouve les partitions : `bank scores <dossier>` sur le Mac (une dizaine de Mo pour 63 mouvements), copié dans
+  `/root/.local/share/bank-score/svg` du conteneur (pas encore monté). Le serveur les reconnaît tant que sa banque a les mêmes sources.
 - **ELSE** compilé dans l'image (Ubuntu ne l'empaquette pas, la version deken n'a pas de binaires Linux
   arm64), version 1.0 rc14 comme sur le Mac ; son ffmpeg embarqué ne se construit pas et ne sert pas.
 - **JACK, pilote dummy** : l'horloge audio de Pd sans carte son. ffmpeg lit JACK et envoie en RTP
@@ -137,12 +139,20 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | Commande | Qui | Effet |
 |---|---|---|
 | `!help`, `!commands` | tous | la liste des commandes, et l'adresse de l'atelier des arrangements quand la page est ouverte au public (`PAGE_HOST`) |
+| `!rules` | tous | les règles du chat en un message (texte entier : `osc/chat-rules.md`) |
+| `!wishes` | tous | la liste de vœux (`osc/wishes.md`) : objectif de l'année, montant reçu, page de dons ; muette sans `state/wishes.json` |
 | `!list` | tous | les compositeurs, avec leur nombre de morceaux |
 | `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
 | `!more` | tous | la suite de la dernière liste |
 | `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
 | `!play <mots>` | followers, modérateurs, chaîne | après le morceau en cours : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
+
+`state/wishes.json`, tenu à la main et relu à chaque demande (sans adresse en https, la commande se tait) :
+
+```json
+{ "url": "https://…", "wish": "un an de serveur plus puissant", "goal": 400, "received": 0, "year": 2027 }
+```
 
 On peut aussi refuser (« pas de piano », « vivaldi sauf l'hiver ») : c'est écarté 30 minutes, ou jusqu'à ce que tout le reste ait été joué. Un arrangement qui n'a plus l'instrument refusé reste permis, et passe d'abord.
 

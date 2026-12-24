@@ -117,7 +117,8 @@ Résultats mesurés le 2026-12-19 :
    - Image : celle proposée par défaut, **Oracle Linux 9**, convient (utilisateur `opc`) ; le relais
      tourne dans Docker, le système de l'hôte importe peu.
    - Shape : choisir **VM.Standard.A1.Flex** (série Ampere, arm64) **avant** de toucher à l'image ;
-     4 OCPU et 24 Go, le maximum gratuit, avec l'étiquette *Always Free-eligible*. La forme par défaut
+     4 OCPU et 24 Go, gratuits pendant l'essai de 30 jours ; ensuite 2 OCPU et 12 Go pour un compte resté gratuit, ou
+     4 OCPU et 24 Go pour un compte en paiement à l'usage (tarif lu le 2026-12-24) ; avec l'étiquette *Always Free-eligible*. La forme par défaut
      (E2.1.Micro, x86) est trop petite pour réencoder et refuse les images ARM.
    - Réseau : *Create new public subnet*. L'option d'adresse publique peut rester grisée dans ce
      formulaire : l'ajouter après la création (point 3).

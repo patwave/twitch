@@ -295,7 +295,7 @@ let main args =
                       Remove = fun id qui -> music.RemoveMine(id, qui.Id) }
                     (fun u -> Followers.isAllowed u.Id || (config.Chat.Channel <> "" && String.Equals(u.Login, config.Chat.Channel, StringComparison.OrdinalIgnoreCase)))
             // !help donne l'adresse de la page, si elle est ouverte au public
-            commandes <- Some(Commands.creer music (if pagePublique.IsSome && config.Page.Host <> "" then $"https://{config.Page.Host}" else ""))
+            commandes <- Some(Commands.creer music (if pagePublique.IsSome && config.Page.Host <> "" then $"https://{config.Page.Host}" else "") config.StateDir)
             pagePublique |> Option.iter (fun p -> app.Lifetime.ApplicationStopping.Register(fun () -> p.StopAsync(TimeSpan.FromSeconds 2.0).Wait()) |> ignore)
             // charge du serveur et décrochages du son (MUSIC_MONITOR=true, sur Oracle), pour le dock
             let moniteur = Monitor.start config.Music.Monitor

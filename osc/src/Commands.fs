@@ -1,6 +1,8 @@
-/// Commandes du chat sur la musique : !help, !list, !more, !next, !play <numéro>. Sans réseau ni Pd : `Traiter` reçoit
+/// Commandes du chat sur la musique : !help, !rules, !wishes, !list, !more, !next, !play <numéro>. Sans réseau ni Pd : `Traiter` reçoit
 /// un auteur et une commande, et rend les réponses à écrire dans le chat, en français : elles s'adressent aux spectateurs.
 /// - !help (ou !commands) : tout le monde, la liste des commandes et l'adresse de l'atelier des arrangements
+/// - !rules : tout le monde, les règles du chat en un message (le texte entier : osc/chat-rules.md)
+/// - !wishes : tout le monde, la liste de vœux et la page de dons (Wishes.fs) ; muette tant qu'il n'y a pas de page
 /// - !list, !more : tout le monde ; la banque peut être très grande, donc on y navigue, un message à la fois :
 ///   !list donne les compositeurs, !list <mots> cherche des morceaux, !more donne la suite de la dernière liste.
 ///   Morceaux validés seulement, avec les numéros de bank list (ceux du dock)
@@ -30,15 +32,23 @@ type Music =
       Miss: string -> unit   // une demande qui n'a rien trouvé
       Next: unit -> unit
       /// L'adresse publique de l'atelier (Page.fs), "" : fermé
-      Page: string }
+      Page: string
+      /// La liste de vœux, None : pas encore ouverte
+      Wishes: unit -> Wishes.Wish option }
 
 /// Un seul message (500 caractères au plus). `page` : l'adresse de l'atelier des arrangements, "" tant qu'il n'est pas ouvert au public ; elle finit
 /// le message, sans point derrière, pour rester cliquable.
 let aide (page: string) =
     "Commandes : !play orage, !play vivaldi chasse (des mots, un titre, un compositeur, l'auteur d'un arrangement) · "
     + $"!play pas de piano (l'éviter {int Conversation.dureeRefus.TotalMinutes} min) · !play 28 (par numéro) · !next (morceau suivant) · "
-    + "!list (compositeurs) · !list vivaldi (chercher) · !more (la suite). Pour !play et !next, il faut suivre la chaîne."
+    + "!list (compositeurs) · !list vivaldi (chercher) · !more (la suite) · !rules (règles). Pour !play et !next, il faut suivre la chaîne."
     + (if page = "" then "" else $" Faites votre version d'un morceau, avec vos instruments : {page}")
+
+/// Les règles du chat en un message ; le texte entier est dans osc/chat-rules.md, à garder d'accord avec celui-ci.
+let regles =
+    "Règles du chat : respectez tout le monde · ni insulte, ni haine, ni harcèlement, ni contenu sexuel · pas de pub, de spam ni d'infos privées · "
+    + "critiquez la musique, pas les gens · laissez de la place aux demandes des autres · les modérateurs ont le dernier mot. "
+    + "Aucune IA ne lit le chat et le bot ne garde pas vos messages. Bonne écoute !"
 
 /// Longueur maximale d'un message (500 pour Twitch), en gardant la place de l'invitation à continuer.
 let private longueurMax = 440
@@ -169,6 +179,11 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 match commande.ToLowerInvariant() with
                 | "help"
                 | "commands" -> espacer (fun () -> [ aide music.Page ])
+                | "rules" -> espacer (fun () -> [ regles ])
+                | "wishes" ->
+                    match music.Wishes() with
+                    | Some w -> espacer (fun () -> [ Wishes.message w ])
+                    | None -> []
                 | "list" -> espacer (fun () -> liste args)
                 | "more" -> espacer page
                 | "next" -> [ suivant auteur ]
@@ -179,7 +194,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 [ $"@{auteur.Name} ça n'a pas marché." ])
 
 /// Branché sur le serveur de musique.
-let creer (service: Music.Service) (page: string) =
+let creer (service: Music.Service) (page: string) (stateDir: string) =
     Service(
         { Bank = service.Bank
           State = (fun () -> fst (service.Snapshot()))
@@ -188,7 +203,8 @@ let creer (service: Music.Service) (page: string) =
           Refuse = (fun mots auteur -> service.Refuse(mots, auteur))
           Miss = service.Miss
           Next = service.Next
-          Page = page },
+          Page = page
+          Wishes = (fun () -> Wishes.read (IO.Path.Combine(stateDir, "wishes.json"))) },
         TimeSpan.FromSeconds 30.0,
         TimeSpan.FromSeconds 2.0,
         fun () -> DateTime.UtcNow

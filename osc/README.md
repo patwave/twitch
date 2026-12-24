@@ -34,7 +34,8 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 - **Dock** : *Docks > Docks de navigateur personnalisés*, `http://127.0.0.1:3000/music.html`. La banque
   (filtrable, validés seulement par défaut), lecture d'une suite (`28-39 1 12`, `Winter`, mots-clés,
   comme `bank play`), pause, suivant, arrêt, volume général, morceau et mesure en cours.
-- **Partition** : source Navigateur d'OBS sur `http://127.0.0.1:9180` (mesure jouée surlignée). Au démarrage,
+- **Partition** : source Navigateur d'OBS sur `http://127.0.0.1:9180` (mesure jouée surlignée), blanc sur noir ;
+  `http://127.0.0.1:9180/?theme=light` pour noir sur blanc. Au démarrage,
   le serveur grave d'avance, une à une, les partitions qui manquent (une minute environ chacune, LilyPond ;
   cache durable dans `~/Library/Caches/bank-score`). Une lecture n'attend jamais : si sa partition manque,
   elle part quand même, la gravure passe devant et la page l'affiche dès qu'elle est prête.
@@ -200,7 +201,7 @@ twitch/
 │   ├── Chat.fs            # chat IRC (TLS) → OSC
 │   ├── OAuth.fs           # « Renouveler le token »
 │   ├── Music.fs           # musique : la banque jouée par Pd (moteur de bank play)
-│   ├── Commands.fs        # commandes du chat : !list, !more, !play, !next (voir server/README.md)
+│   ├── Commands.fs        # commandes du chat : !rules, !wishes, !list, !more, !play, !next (voir server/README.md)
 │   └── Program.fs         # serveur HTTP, routes
 ├── wwwroot/               # UI (index.html), dock de musique (music.html)
 ├── scripts/start-live.sh  # serveur + ngrok
