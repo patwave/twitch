@@ -202,6 +202,7 @@ type Service(config: Config, racine: string) =
     let mutable bornesEntendues = ""   // celles de ce qu'on entend
     let mutable origine, longueur = 0.0, 0.0   // position (s) où commence ce qu'on entend, et sa durée
     let mutable aVenir = 0.0, 0.0      // les mêmes, pour ce qui se prépare
+    let mutable finEntendue = DateTime.MinValue   // quand le dernier morceau est allé au bout
     let mutable voulu, vouluEntendu = false, false   // ce qui se prépare, et ce qu'on entend, vient d'une demande ou de la conversation
     /// Une demande par mots n'attend pas la fin de ce qu'on entend, si c'est la musique de fond ou un passage trouvé par des mots.
     let cede () = bornesEntendues.EndsWith '-' || (etat.Background && entendu.IsNone && bornesEntendues = "")
@@ -314,7 +315,10 @@ type Service(config: Config, racine: string) =
                                       && (match arrangements.Find a.Id with Some x -> x.Sounds = a.Sounds && x.Mix = a.Mix | None -> false) -> l.Complete()
                 | _ -> jeter "cut short or changed"
             // départ d'un morceau : l'ancien vient d'être relâché
-            if p.Enchaine then commencerFondu ()
+            if p.Enchaine then
+                // allé au bout, et pas remplacé en route : on respire avant le suivant (Pret)
+                if p.Position >= origine + longueur - 1.0 && DateTime.UtcNow - finEntendue > TimeSpan.FromSeconds 10.0 then finEntendue <- DateTime.UtcNow
+                commencerFondu ()
             elif p.Mouvement <> "" && p.Mesure = -1 then
                 finirFondu resonance
                 terminer prepare
@@ -507,7 +511,10 @@ type Service(config: Config, racine: string) =
                     | Some m, _ -> 0.0, m.Duree
                     | None, _ -> 0.0, 0.0
                 hub.Annoncer(partition, sonsPrepares (), dosagesPrepares (), bornes, fst aVenir)
-              Pret = fun _ -> hub.Pret(fun () -> arretDemande)
+              Pret = (fun _ ->
+                // la salle finit de sonner, puis un court silence ; le chargement des sons compte dedans
+                while not arretDemande && DateTime.UtcNow - finEntendue < TimeSpan.FromMilliseconds(float config.Music.GapMs) do Thread.Sleep 20
+                hub.Pret(fun () -> arretDemande))
               Place = (fun _ _ -> hub.Place(fun () -> arretDemande))
               Record = fun partition ->
                 match enregistrements, prepare with

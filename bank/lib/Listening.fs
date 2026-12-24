@@ -72,9 +72,11 @@ let private tournures =
 /// Ce qui suit est refusé.
 let private negations =
     [ "pas de"; "pas d"; "pas des"; "pas du"; "pas l"; "pas le"; "pas la"; "pas les"; "sans"; "sauf"; "ni"; "aucun"; "aucune"; "rien de"; "rien d"; "jamais de"; "marre de"; "marre du"; "marre des"; "marre d"; "assez de"; "assez du"; "ras le bol de"
-      "ras le bol du"; "stop"; "evite"; "evitez"; "aime pas"; "aimes pas"; "deteste"; "supporte pas"; "veux pas"; "veut pas" ]
+      "ras le bol du"; "stop"; "evite"; "evitez"; "aime pas"; "aimes pas"; "deteste"; "supporte pas"; "veux pas"; "veut pas"
+      "annule"; "annulez"; "oublie"; "oubliez"; "laisse tomber" ]
 /// Ces tournures n'en sont pas : « pourquoi pas de l'orgue », « c'est pas du Bach ? ».
-let private faussesNegations = [ "pourquoi pas de"; "pourquoi pas d"; "pourquoi pas du"; "c est pas de"; "c est pas d"; "c est pas du"; "pas nul"; "pas moche"; "pas mal"; "pas horrible" ]
+let private faussesNegations = [ "pourquoi pas de"; "pourquoi pas d"; "pourquoi pas du"; "c est pas de"; "c est pas d"; "c est pas du"; "pas nul"; "pas moche"; "pas mal"; "pas horrible";
+                                  "est pas"; "es pas"; "etait pas"; "pourquoi pas"; "connais pas"; "connait pas"; "connaissais pas"; "savais pas"; "sais pas"; "entends pas"; "trouve pas"; "vois pas" ]
 /// Un refus s'arrête là, et l'envie reprend : « pas de piano mais du violon ».
 let private reprises = [ "mais"; "plutot"; "par contre"; "et du"; "et de la"; "et un"; "et une"; "et mets"; "et joue"; "avec"; "je veux"; "je prefere" ]
 /// Un avis sur tout ce que dit la phrase : « vivaldi c'est nul ».
@@ -162,7 +164,7 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
             let sansArticle (s: string) =
                 [ "les "; "le "; "la "; "l " ] |> List.tryFind s.StartsWith |> Option.map (fun a -> s.Substring a.Length) |> Option.defaultValue s
             let expressions = segments |> List.map sansArticle |> List.filter (fun s -> Meaning.mots s |> List.filter (fun w -> w.Length > 2) |> List.length >= 2)
-            let mots = Meaning.mots m.Titre |> List.filter (fun w -> w.Length >= 3 && Seq.forall Char.IsLetter w)
+            let mots = Meaning.mots m.Titre |> List.filter (fun w -> w.Length >= 3 && Seq.forall Char.IsLetter w && w <> "non")   // « ma non troppo »
             let rares, courants = mots |> List.partition (fun w -> w.Length >= 5 && not (ordinaires.Contains w) && not (Meaning.connu w && not (w = "printemps")))
             { Mouvement = m; Compositeur = nomDe m; Expressions = expressions; Rares = rares; Courants = courants
               Instruments = instrumentsJoues Map.empty m
@@ -320,7 +322,17 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
                 | Some r -> avant :: v, r :: n
                 | None when avis |> List.exists (contient t) -> [ t ], n     // « vivaldi j'aime pas »
                 | None -> avant :: refuse :: v, n
-        let lus = propositions message |> List.map (fun p ->
+        // « non pas beethoven » : sans « de », seulement devant un mot que la banque connaît (« pas grave » : non)
+        let nomme (w: string) =
+            w.Length >= 4 && (nommables.Contains(singulier' w) || (match analyser w [] with Envie _ -> true | _ -> false))
+        let completer (p: string) =
+            let rec suivre = function
+                | "pas" :: ("trop" | "tres" | "si" | "aussi" | "vraiment") :: w :: reste when nomme w -> "pas" :: "de" :: w :: suivre reste
+                | "pas" :: w :: reste when nomme w -> "pas" :: "de" :: w :: suivre reste
+                | w :: reste -> w :: suivre reste
+                | [] -> []
+            " " + String.Join(" ", p.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray |> suivre) + " "
+        let lus = propositions message |> List.map completer |> List.map (fun p ->
             let voulus, refus = lire p
             let voulu = String.Join(" ", voulus)
             // un avis sur la phrase, quand rien n'a été refusé expressément

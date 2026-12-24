@@ -32,6 +32,8 @@ type MusicConfig =
       Engrave: bool
       /// Silence après une erreur de lecture, avant le mouvement suivant (SILENCE_SECONDS, défaut 10)
       SilenceSeconds: int
+      /// Respiration entre deux morceaux, de la dernière note au départ du suivant (MUSIC_GAP_MS, défaut 5000)
+      GapMs: int
       /// Musique de fond lancée au démarrage du serveur (MUSIC_AUTOSTART, true par défaut)
       Autostart: bool
       /// Séance avec un cerveau distant (MUSIC_BRAIN, ex. ws://127.0.0.1:3100/api/music/session) : ce serveur
@@ -133,6 +135,7 @@ let load () : Config =
           ScorePort = envInt "SCORE_PORT" 9180
           Engrave = env "ENGRAVE" "true" <> "false"
           SilenceSeconds = envInt "SILENCE_SECONDS" 10
+          GapMs = envInt "MUSIC_GAP_MS" 5000
           Autostart = env "MUSIC_AUTOSTART" "true" <> "false"
           Brain = env "MUSIC_BRAIN" ""
           Tunnel = env "MUSIC_TUNNEL" ""

@@ -152,6 +152,7 @@ En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui
 | `PD_REPLY_PORT` | Port où Pd répond (`/lecteur/fin`, `/lecteur/pret`), défaut 9011 |
 | `SCORE_PORT` | Port de la vue de la partition, défaut 9180 |
 | `ENGRAVE` | `false` : aucune gravure de partition (pendant un stream, LilyPond prend le processeur à Pd) ; défaut `true` |
+| `MUSIC_GAP_MS` | Respiration entre deux morceaux, de la dernière note au départ du suivant (défaut 5000 ; 0 : aucune). Un morceau quitté en route garde son fondu |
 | `SILENCE_SECONDS` | Silence après une erreur de lecture, avant le mouvement suivant (défaut 10) |
 | `MUSIC_AUTOSTART` | `false` : pas de musique de fond au démarrage (défaut `true`) |
 | `MUSIC_BRAIN` | Séance avec un cerveau distant (ex. `ws://127.0.0.1:3100/api/music/session`) : ce serveur devient suiveur, son Pd joue ce que joue le cerveau, à la même mesure, et le dock parle au cerveau à travers lui. Vide : ce serveur est le cerveau |
