@@ -19,9 +19,10 @@ type Sujet =
       Auteur: string }   // Version : de qui
 
 /// Ce dont on ne veut pas : « pas de vivaldi », « sans piano », « rien de triste ». Une humeur écarte les morceaux qu'elle décrit en entier et,
-/// dans les autres, les passages où elle se trouve.
+/// dans les autres, les passages où elle se trouve. Un instrument se juge sur les sons joués : un arrangement peut l'avoir retiré, ou ajouté.
 type Refus =
     { Dits: string list
+      Instruments: string list         // « violon », « piano »
       Morceaux: Doctor.Mouvement list
       Passage: Doctor.Passage -> bool }
 
@@ -101,22 +102,40 @@ type private Fiche =
       Caractere: string              // ses mots clés, normalisés
       Passages: Doctor.Passage list }
 
-/// Familles d'instruments.
+/// Familles d'instruments, et autres noms d'un instrument.
 let private familles =
-    Map [ "corde", [ "violon"; "alto"; "violoncelle"; "contrebasse" ]; "cuivre", [ "cor"; "trompette" ]; "vent", [ "flute"; "hautbois"; "clarinette"; "basson"; "cor"; "trompette" ]
-          "percussion", [ "timbale" ]; "clavier", [ "piano" ] ]
+    Map [ "corde", [ "violon"; "alto"; "violoncelle"; "contrebasse" ]; "cuivre", [ "cor"; "trompette"; "trombone"; "tuba" ]
+          "vent", [ "flute"; "hautbois"; "clarinette"; "basson"; "saxophone"; "cor"; "trompette"; "trombone"; "tuba" ]
+          "percussion", [ "timbale"; "vibraphone"; "marimba"; "xylophone"; "glockenspiel" ]; "clavier", [ "piano"; "clavecin"; "orgue"; "celesta" ]
+          "synthetiseur", [ "synthe" ]; "saxo", [ "saxophone" ] ]
+
+/// Ce qu'on entend dans un son du catalogue, d'après les mots de son nom.
+let private motsDesSons =
+    Map [ "violin", [ "violon" ]; "fiddle", [ "violon" ]; "viola", [ "alto" ]; "cello", [ "violoncelle" ]; "contrabass", [ "contrebasse" ]; "bass", [ "contrebasse" ]
+          "strings", [ "violon"; "alto"; "violoncelle"; "contrebasse" ]; "piano", [ "piano" ]; "ravel", [ "piano" ]; "harpsichord", [ "clavecin" ]; "organ", [ "orgue" ]
+          "celesta", [ "celesta" ]; "flute", [ "flute" ]; "piccolo", [ "flute" ]; "oboe", [ "hautbois" ]; "clarinet", [ "clarinette" ]; "bassoon", [ "basson" ]; "sax", [ "saxophone" ]
+          "horn", [ "cor" ]; "trumpet", [ "trompette" ]; "trombone", [ "trombone" ]; "tuba", [ "tuba" ]; "timpani", [ "timbale" ]; "vibraphone", [ "vibraphone" ]
+          "marimba", [ "marimba" ]; "xylophone", [ "xylophone" ]; "glockenspiel", [ "glockenspiel" ]; "harp", [ "harpe" ]; "guitar", [ "guitare" ]; "choir", [ "choeur" ]
+          "accordion", [ "accordeon" ]; "synth", [ "synthe" ]; "saw", [ "synthe" ]; "pad", [ "synthe" ]; "glass", [ "synthe" ] ]
+let private nommables = motsDesSons |> Map.toList |> List.collect snd |> set |> Set.union (familles |> Map.toList |> List.map fst |> set)
+let private duSon (son: string) = son.Split '-' |> List.ofArray |> List.collect (fun w -> motsDesSons.TryFind w |> Option.defaultValue [])
 
 /// Mots des noms de voix qui ne sont pas des instruments.
 let private precisions = set (mots' "main gauche droite basse continue jouee joue principal solo con sordini bemol grave tenu chant")
+let private duNom (nom: string) =
+    (Doctor.normaliser nom).Split(' ', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray |> List.filter (fun w -> w.Length >= 3) |> List.map singulier' |> List.filter (precisions.Contains >> not)
 
-/// Toutes les valeurs de `instrument`, où qu'elles soient dans le descriptif.
-let rec private instrumentsDe (t: Tomlyn.Model.TomlTable) : string list =
-    [ for KeyValue(k, v) in t do
-        match v with
-        | :? string as s when k = "instrument" -> yield s
-        | :? Tomlyn.Model.TomlTable as sous -> yield! instrumentsDe sous
-        | :? Tomlyn.Model.TomlTableArray as l -> for x in l do yield! instrumentsDe x
-        | _ -> () ]
+/// Les instruments d'un morceau. `sons` : ceux d'un arrangement, voix → son (vide : le morceau de la banque).
+let instrumentsJoues (sons: Map<string, string>) (m: Doctor.Mouvement) : string list =
+    match m.Descriptif |> Option.map (fun t -> t.TryGetValue "voices") with
+    | Some(true, (:? Tomlyn.Model.TomlTableArray as voix)) ->
+        [ for v in voix do
+            let texte cle = match v.TryGetValue cle with | true, (:? string as s) -> s | _ -> ""
+            let joue voix = match sons.TryFind voix with Some son -> duSon son | None -> duNom (texte "instrument")
+            yield! joue (texte "track")
+            if v.ContainsKey "solo" then yield! joue (Instrumentation.nomSolo (texte "track")) ]
+        |> List.distinct
+    | _ -> []
 
 /// Ce que la banque sait nommer. À refaire quand elle change.
 type Vocabulaire(mouvements: Doctor.Mouvement list) =
@@ -130,10 +149,7 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
             let mots = Meaning.mots m.Titre |> List.filter (fun w -> w.Length >= 3 && Seq.forall Char.IsLetter w)
             let rares, courants = mots |> List.partition (fun w -> w.Length >= 5 && not (ordinaires.Contains w) && not (Meaning.connu w && not (w = "printemps")))
             { Mouvement = m; Compositeur = nomDe m; Expressions = expressions; Rares = rares; Courants = courants
-              Instruments =
-                m.Descriptif |> Option.map instrumentsDe |> Option.defaultValue []
-                |> List.collect (fun s -> (Doctor.normaliser s).Split(' ', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray |> List.filter (fun w -> w.Length >= 3) |> List.map singulier')
-                |> List.filter (precisions.Contains >> not) |> List.distinct
+              Instruments = instrumentsJoues Map.empty m
               Caractere = m.Descriptif |> Option.map (fun t -> Doctor.normaliser (String.Join(" ", Doctor.motsDe t "tags"))) |> Option.defaultValue ""
               Passages = Doctor.passagesDe m |> List.filter (fun p -> p.Debut.IsSome && p.Fin.IsSome) })
     let compositeurs = fiches |> List.map (fun f -> f.Compositeur) |> List.distinct
@@ -227,9 +243,7 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
         let instruments =
             ecrits |> List.map singulier' |> List.distinct |> List.choose (fun w ->
                 let vises = familles.TryFind w |> Option.defaultValue [ w ]
-                match fiches |> List.filter (fun f -> f.Instruments |> List.exists (fun i -> List.contains i vises)) with
-                | [] -> None
-                | l -> Some(w, l |> List.map (fun f -> f.Mouvement)))
+                if nommables.Contains w || fiches |> List.exists (fun f -> f.Instruments |> List.exists (fun i -> List.contains i vises)) then Some(w, vises) else None)
         let reste = String.Join(" ", ecrits |> List.filter (fun w -> not (instruments |> List.exists (fun (i, _) -> i = singulier' w))))
         let mots, morceaux, passage =
             match analyser reste [] with
@@ -240,13 +254,14 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
             | _ -> [], [], (fun _ -> false)
         match List.map fst instruments @ mots with
         | [] -> None
-        | dits -> Some { Dits = dits; Morceaux = (instruments |> List.collect snd) @ morceaux |> List.distinctBy (fun m -> m.Mid); Passage = passage }
+        | dits -> Some { Dits = dits; Instruments = instruments |> List.collect snd |> List.distinct; Morceaux = morceaux |> List.distinctBy (fun m -> m.Mid); Passage = passage }
 
     let reunirRefus (l: Refus list) =
         match l with
         | [] -> None
         | l ->
-            Some { Dits = l |> List.collect (fun r -> r.Dits) |> List.distinct; Morceaux = l |> List.collect (fun r -> r.Morceaux) |> List.distinctBy (fun m -> m.Mid)
+            Some { Dits = l |> List.collect (fun r -> r.Dits) |> List.distinct; Instruments = l |> List.collect (fun r -> r.Instruments) |> List.distinct
+                   Morceaux = l |> List.collect (fun r -> r.Morceaux) |> List.distinctBy (fun m -> m.Mid)
                    Passage = fun p -> l |> List.exists (fun r -> r.Passage p) }
 
     /// Sépare ce qu'une phrase demande de ce qu'elle refuse : « triste sans piano » → « triste », et le piano refusé.
@@ -294,14 +309,15 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
         | voulu, Some r ->
             match analyser voulu arrangeurs with
             | Envie s ->
-                match s.Choix |> List.choose (fun (m, p) -> Vocabulaire.Garder(r, m, p)) with
+                match s.Choix |> List.choose (fun (m, p) -> Vocabulaire.Garder(r, Map.empty, m, p)) with
                 | [] when s.Nature <> Version -> Rejet r
                 | l -> Envie { s with Choix = l; Mots = s.Mots @ ("sans" :: r.Dits) }
             | _ -> Rejet r
 
-    /// Ce qui reste d'un morceau et de ses passages après un refus ; None : rien.
-    static member Garder(r: Refus, m: Doctor.Mouvement, passages: Doctor.Passage list) =
+    /// Ce qui reste d'un morceau et de ses passages après un refus ; None : rien. `sons` : ceux d'un arrangement (vide : l'original).
+    static member Garder(r: Refus, sons: Map<string, string>, m: Doctor.Mouvement, passages: Doctor.Passage list) =
         if r.Morceaux |> List.exists (fun x -> x.Mid = m.Mid) then None
+        elif not r.Instruments.IsEmpty && instrumentsJoues sons m |> List.exists (fun i -> List.contains i r.Instruments) then None
         else
             match passages, passages |> List.filter (r.Passage >> not) with
             | _ :: _, [] -> None

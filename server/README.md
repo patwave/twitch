@@ -111,7 +111,7 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | `!play <mots>` | followers, modérateurs, chaîne | après le morceau en cours : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
 
-On peut aussi refuser (« pas de piano », « vivaldi sauf l'hiver ») : c'est écarté 30 minutes, ou jusqu'à ce que tout le reste ait été joué.
+On peut aussi refuser (« pas de piano », « vivaldi sauf l'hiver ») : c'est écarté 30 minutes, ou jusqu'à ce que tout le reste ait été joué. Un arrangement qui n'a plus l'instrument refusé reste permis, et passe d'abord.
 
 Sans commande, la conversation compte aussi : un titre, un compositeur ou un mot comme « orage » dans une phrase ordinaire prépare un des
 morceaux suivants, à la place de la musique de fond (interrupteur « Follow the chat » du dock). L'analyse se fait sur le serveur, avec des

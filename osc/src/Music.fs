@@ -177,7 +177,9 @@ type Service(config: Config, racine: string) =
     let derniersJoues () =
         let l = lectures |> Seq.sortByDescending (fun p -> p.Value) |> Seq.truncate 8 |> Seq.map (fun p -> p.Key) |> set
         Doctor.mouvementsDe racine |> List.filter (fun m -> l.Contains(Path.GetFileName(joue m))) |> List.map (fun m -> cle m.Mid)
-    let joueLe = ConcurrentDictionary<string, DateTime>()   // partition → dernière lecture : ce qui reste à jouer quand on refuse quelque chose
+    // partition, ou « A<numéro> » d'un arrangement → dernière lecture : ce qui reste à jouer quand on refuse quelque chose
+    let joueLe = ConcurrentDictionary<string, DateTime>()
+    let noterJoue (a: Arrangements.Arrangement option) = a |> Option.iter (fun a -> joueLe[sprintf "A%d" a.Id] <- DateTime.UtcNow)
     let mutable insere = false         // le lecteur prépare un morceau hors de la suite
     let mutable bornes = ""            // mesures du morceau qu'il prépare
     let mutable bornesEntendues = ""   // celles de ce qu'on entend
@@ -238,6 +240,8 @@ type Service(config: Config, racine: string) =
         | _ -> ()
 
 
+    let sonsDe (arrangement: int) = arrangements.Find arrangement |> Option.map (fun a -> a.Sounds) |> Option.defaultValue Map.empty
+
     /// La musique de fond, quand rien d'autre n'est demandé : les mouvements dont la partition est gravée (la
     /// vue a de quoi montrer), sinon les validés, mélangés (melanger).
     /// Ce qu'on refuse en ce moment vient en dernier.
@@ -250,7 +254,7 @@ type Service(config: Config, racine: string) =
             match lectures.TryGetValue(Path.GetFileName(joue m)) with
             | true, n -> n
             | _ -> 0L)
-        |> List.partition conversation.Permis
+        |> List.partition (fun m -> conversation.Permis(m, Map.empty))
         ||> List.append
 
     /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours. La musique ne s'arrête jamais
@@ -278,6 +282,7 @@ type Service(config: Config, racine: string) =
                 finirFondu resonance
                 terminer prepare
                 entendu <- prepare
+                noterJoue entendu
                 // mixage réglé pendant qu'il se préparait
                 match entendu |> Option.bind (fun a -> arrangements.Find a.Id) with
                 | Some a when entendu.Value.Mix <> a.Mix ->
@@ -326,6 +331,7 @@ type Service(config: Config, racine: string) =
             { Relais = (fun sons ->
                 relaisVers |> Option.iter (fun a ->
                     entendu <- a
+                    noterJoue a
                     a |> Option.iter (fun a -> arrangements.Dequeue a.Id)
                     relaisVers <- None
                     hub.Doser(a |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty)
@@ -373,7 +379,7 @@ type Service(config: Config, racine: string) =
                             let dit =
                                 if not etat.Background then None
                                 else conversation.Take(mouvementJoue, derniersJoues (), (if fil.IsEmpty then DateTime.MinValue else filDepuis))
-                            fil <- fil |> List.filter (fun d -> trouver d.Movement |> Option.exists conversation.Permis)
+                            fil <- fil |> List.filter (fun d -> trouver d.Movement |> Option.exists (fun m -> conversation.Permis(m, sonsDe d.Arrangement)))
                             match dit, fil with
                             | Some c, _ ->
                                 fil <- fil |> List.filter (fun d -> d.Movement <> c.Movement)
@@ -387,15 +393,25 @@ type Service(config: Config, racine: string) =
                                   match (if etat.Background then conversation.RefuseDepuis else None) with
                                   | None -> None
                                   | Some depuis ->
-                                    let joueDepuis (m: Doctor.Mouvement) = match joueLe.TryGetValue(cle m.Mid) with | true, q -> q >= depuis | _ -> false
-                                    let actuel = mouvementJoue |> Option.map (fun m -> m.Mid)
-                                    match parDefaut () |> List.filter (fun m -> conversation.Permis m && not (joueDepuis m) && Some m.Mid <> actuel) with
+                                    let joueDepuis (nom: string) = match joueLe.TryGetValue nom with | true, q -> q >= depuis | _ -> false
+                                    let actuel = mouvementJoue |> Option.map (fun m -> cle m.Mid)
+                                    let originaux =
+                                        parDefaut () |> List.filter (fun m -> conversation.Permis(m, Map.empty) && not (joueDepuis (cle m.Mid)) && Some(cle m.Mid) <> actuel)
+                                        |> List.map (fun m -> None, m)
+                                    // les arrangements sans ce qu'on refuse dans l'original passent d'abord, un par morceau ; les autres du même morceau, à la fin
+                                    let nouveaux, autres =
+                                        arrangements.All() |> List.choose (fun a -> trouver a.Movement |> Option.map (fun m -> Some a, m))
+                                        |> List.filter (fun (a, m) ->
+                                            not (conversation.Permis(m, Map.empty)) && conversation.Permis(m, a.Value.Sounds)
+                                            && not (joueDepuis (sprintf "A%d" a.Value.Id)) && (entendu |> Option.map (fun e -> e.Id)) <> Some a.Value.Id)
+                                        |> List.partition (fun (_, m) -> not (joueDepuis (cle m.Mid)) && Some(cle m.Mid) <> actuel)
+                                    match nouveaux @ originaux @ autres with
                                     | [] ->
                                         printfn "music: nothing else left to play, allowed again: %s" (conversation.LeverAncien())
                                         permis ()
-                                    | m :: _ ->
+                                    | (a, m) :: _ ->
                                         annoncer m
-                                        Some(None, m.Mid)
+                                        Some(a, m.Mid)
                                 permis ()
                         | Some a ->
                             match trouver a.Movement with
@@ -545,17 +561,27 @@ type Service(config: Config, racine: string) =
         lock verrou (fun () -> demandes <- if tete then d :: demandes else demandes @ [ d ])
 
     /// Ce que trouve une demande : ses mots gardés, les morceaux ou passages, les arrangements, sans ce qu'elle refuse (« triste sans piano ») ;
-    /// et ce refus.
+    /// et ce refus. « vivaldi sans violon » trouve aussi les arrangements de Vivaldi qui n'en ont plus.
     member private this.Chercher(demande: string, mouvements: Doctor.Mouvement list) =
         let voulu, refus = this.Separer demande
         let mots = this.Comprendre(voulu.Trim(), mouvements)
-        let garder m p = match refus with None -> Some(m, p) | Some r -> Listening.Vocabulaire.Garder(r, m, p)
+        let garderAvec sons m p = match refus with None -> Some(m, p) | Some r -> Listening.Vocabulaire.Garder(r, sons, m, p)
+        let garder = garderAvec Map.empty
+        let large = Meaning.chercher mouvements mots
         let trouve =
-            match Meaning.chercher mouvements mots with
+            match large with
             | Meaning.Rien -> Meaning.Rien
             | Meaning.Morceaux l -> (match l |> List.choose (fun m -> garder m []) with [] -> Meaning.Rien | l -> Meaning.Morceaux(List.map fst l))
             | Meaning.Passages l -> (match l |> List.choose (fun (m, p) -> garder m [ p ]) with [] -> Meaning.Rien | l -> Meaning.Passages(l |> List.map (fun (m, p) -> m, p.Head)))
-        let arr = this.ArrangementsPour(mots, mouvements) |> List.filter (fun (_, m) -> (garder m []).IsSome)
+        let ecartes =
+            match large with
+            | Meaning.Morceaux l when refus.IsSome -> l |> List.filter (fun m -> (garder m []).IsNone) |> List.map (fun m -> m.Mid)
+            | _ -> []
+        let arr =
+            this.ArrangementsPour(mots, mouvements)
+            @ (arrangements.All() |> List.choose (fun a -> mouvements |> List.tryFind (fun m -> cle m.Mid = a.Movement && List.contains m.Mid ecartes) |> Option.map (fun m -> a, m)))
+            |> List.distinctBy (fun (a, _) -> a.Id)
+            |> List.filter (fun (a, m) -> (garderAvec a.Sounds m []).IsSome)
         let dits = match refus with Some r when mots <> "" -> mots + " sans " + String.Join(" ", r.Dits) | _ -> mots
         {| mots = dits; trouve = trouve; arrangements = arr; refus = (if mots = "" then refus else None) |}
 
@@ -587,7 +613,7 @@ type Service(config: Config, racine: string) =
         let tous = battre ((parMorceau |> List.map versDemande) @ entiers @ (if morceaux.IsEmpty then arr else []))
         let recent (d: Asked) = List.contains (d.Movement, d.Rank) deja
         // ce que quelqu'un d'autre refuse en ce moment vient en dernier : on l'a demandé exprès
-        let refuse (d: Asked) = mouvements |> List.exists (fun m -> cle m.Mid = d.Movement && not (conversation.Permis m))
+        let refuse (d: Asked) = mouvements |> List.exists (fun m -> cle m.Mid = d.Movement && not (conversation.Permis(m, sonsDe d.Arrangement)))
         let estChoisi (d: Asked) = choisi = Some(d.Movement, d.Rank)
         match tous |> List.sortBy (fun d -> (if estChoisi d then 0 else 1), (if refuse d then 1 else 0), (if recent d then 1 else 0)) with
         | [] -> []
@@ -737,6 +763,8 @@ type Service(config: Config, racine: string) =
             let v = this.Vocabulaire()
             let arranges = arrangements.All()
             let refuse = snd (this.Separer message)
+            let version (m: Doctor.Mouvement) (a: Arrangements.Arrangement) : Conversation.Candidat =
+                { Mouvement = m; Passages = []; Arrangement = a.Id; Signature = arrangements.Signature a; Sons = a.Sounds }
             match v.Ecouter(message, arranges |> List.collect (fun a -> arrangements.Credits a) |> List.distinct), refuse with
             | Listening.Rejet _, Some r
             | (Listening.Rien | Listening.Inconnu _), Some r -> conversation.Refuser(qui, r); arrangementsChanges ()
@@ -751,8 +779,15 @@ type Service(config: Config, racine: string) =
                         let valides = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
                         arranges |> List.filter (fun a -> List.contains s.Auteur a.Authors) |> List.choose (fun a ->
                             valides |> List.tryFind (fun m -> cle m.Mid = a.Movement && (s.Choix.IsEmpty || s.Choix |> List.exists (fun (x, _) -> x.Mid = m.Mid)))
-                            |> Option.map (fun m -> { Mouvement = m; Passages = []; Arrangement = a.Id; Signature = arrangements.Signature a }: Conversation.Candidat))
-                    else s.Choix |> List.map (fun (m, p) -> { Mouvement = m; Passages = p; Arrangement = 0; Signature = "" })
+                            |> Option.filter (fun m -> match refuse with Some r -> (Listening.Vocabulaire.Garder(r, a.Sounds, m, [])).IsSome | None -> true)
+                            |> Option.map (fun m -> version m a))
+                    else
+                        s.Choix |> List.collect (fun (m, p) ->
+                            // l'original est refusé en ce moment : ses arrangements qui n'ont pas ce qu'on refuse
+                            let autres =
+                                if conversation.Permis(m, Map.empty) then []
+                                else arranges |> List.filter (fun a -> a.Movement = cle m.Mid && conversation.Permis(m, a.Sounds)) |> List.map (version m)
+                            { Mouvement = m; Passages = p; Arrangement = 0; Signature = ""; Sons = Map.empty } :: autres)
                 if conversation.Entendre(qui, s, candidats) then arrangementsChanges ()
 
     /// Les mots d'une demande que la banque ne connaît pas, comptés : ils pourront enrichir les synonymes.
@@ -767,7 +802,7 @@ type Service(config: Config, racine: string) =
         match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = movement) with
         | None -> failwithf "no movement %s in the bank" movement
         | Some m ->
-            conversation.Refuser("the dock", { Dits = [ m.Titre ]; Morceaux = [ m ]; Passage = fun _ -> false })
+            conversation.Refuser("the dock", { Dits = [ m.Titre ]; Instruments = []; Morceaux = [ m ]; Passage = fun _ -> false })
             arrangementsChanges ()
     /// Lève un refus, par ses mots.
     member _.AllowAgain(mots: string) = conversation.Lever mots; arrangementsChanges ()

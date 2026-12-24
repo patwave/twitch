@@ -17,8 +17,8 @@ type Refused = { Words: string; Minutes: int }
 
 type private Ecarte = { Qui: string; Quand: DateTime; Refus: Listening.Refus }
 
-/// Un morceau possible pour un sujet.
-type Candidat = { Mouvement: Doctor.Mouvement; Passages: Doctor.Passage list; Arrangement: int; Signature: string }
+/// Un morceau possible pour un sujet. Sons : ceux de l'arrangement, vide pour l'original.
+type Candidat = { Mouvement: Doctor.Mouvement; Passages: Doctor.Passage list; Arrangement: int; Signature: string; Sons: Map<string, string> }
 
 type private Theme =
     { Cle: string
@@ -68,8 +68,8 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
         for t in List.ofSeq themes.Values do if derniere t < limite then themes.Remove t.Cle |> ignore
         for e in List.ofSeq ecartes do if e.Value.Quand < maintenant () - dureeRefus then ecartes.Remove e.Key |> ignore
     /// Ce morceau et ses passages, sans ce qui est refusé.
-    let garder (m: Doctor.Mouvement) (passages: Doctor.Passage list) =
-        (Some(m, passages), ecartes.Values) ||> Seq.fold (fun reste e -> reste |> Option.bind (fun (m, p) -> Listening.Vocabulaire.Garder(e.Refus, m, p)))
+    let garder (sons: Map<string, string>) (m: Doctor.Mouvement) (passages: Doctor.Passage list) =
+        (Some(m, passages), ecartes.Values) ||> Seq.fold (fun reste e -> reste |> Option.bind (fun (m, p) -> Listening.Vocabulaire.Garder(e.Refus, sons, m, p)))
     let etiquettes (m: Doctor.Mouvement) = m.Descriptif |> Option.map (fun t -> Doctor.motsDe t "tags") |> Option.defaultValue [] |> set
     /// Les morceaux à venir, avec le sujet de chacun. `actuel` : ce qu'on entend ; `recents` : les derniers joués.
     let preparer (actuel: Doctor.Mouvement option) (recents: string list) (depuis: DateTime) (nombre: int) =
@@ -82,7 +82,7 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
                 let libres (t: Theme) =
                     t.Candidats
                     |> List.filter (fun c -> let k = cle c.Mouvement in not (List.contains k pris) && not (t.Joues.Contains k) && Some k <> (actuel |> Option.map cle))
-                    |> List.choose (fun c -> garder c.Mouvement c.Passages |> Option.map (fun (_, p) -> { c with Passages = p }))
+                    |> List.choose (fun c -> garder c.Sons c.Mouvement c.Passages |> Option.map (fun (_, p) -> { c with Passages = p }))
                 match sujets |> List.map (fun t -> t, libres t) |> List.filter (fun (_, l) -> not l.IsEmpty) with
                 | [] -> []
                 | l ->
@@ -129,7 +129,7 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
                 // on change d'avis : vouloir ce qu'on avait refusé soi-même lève le refus
                 if sujet.Nature <> Listening.Sens then
                     for e in List.ofSeq ecartes do
-                        if e.Value.Qui = qui && candidats |> List.forall (fun c -> (Listening.Vocabulaire.Garder(e.Value.Refus, c.Mouvement, [])).IsNone) then ecartes.Remove e.Key |> ignore
+                        if e.Value.Qui = qui && candidats |> List.forall (fun c -> (Listening.Vocabulaire.Garder(e.Value.Refus, c.Sons, c.Mouvement, [])).IsNone) then ecartes.Remove e.Key |> ignore
                 true)
 
     /// Plus de cela pendant un temps, ni par la conversation ni dans la musique de fond ; une demande expresse (!play) passe outre.
@@ -150,7 +150,8 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
             ecartes |> Seq.map (fun e -> { Words = e.Key; Minutes = int (Math.Ceiling((dureeRefus - (maintenant () - e.Value.Quand)).TotalMinutes)) }) |> List.ofSeq)
     /// Depuis quand on refuse quelque chose ; None : tout est permis.
     member _.RefuseDepuis = lock verrou (fun () -> nettoyer (); if ecartes.Count = 0 then None else Some(ecartes.Values |> Seq.map (fun e -> e.Quand) |> Seq.min))
-    member _.Permis(m: Doctor.Mouvement) = lock verrou (fun () -> nettoyer (); (garder m []).IsSome)
+    /// `sons` : ceux d'un arrangement, vide pour l'original.
+    member _.Permis(m: Doctor.Mouvement, sons: Map<string, string>) = lock verrou (fun () -> nettoyer (); (garder sons m []).IsSome)
 
     /// Des mots demandés que la banque ne connaît pas : comptés, sans dire de qui.
     member _.Noter(mots: string list) =
