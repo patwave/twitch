@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<!-- Présentation du stream, source Navigateur d'OBS : la partition en haut, ce qu'on entend et ce qui vient en bas, les alertes entre les deux.
+     Même jeu de couleurs que la partition (bank/cli/src/View.fs) ; ?theme=light pour un papier crème.
+     Photosensibilité : rien ne clignote, les alertes montent et descendent en fondu lent, sans blanc plein écran.
+     Tout ce qui vient d'un spectateur passe par textContent, jamais par du HTML. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>stage</title>
+<style>
+  :root { --paper: #000; --ink: #d9d3c5; --quiet: #9c978b; --rule: #34322d; --gold: #e0b040; --cursor: #ff5a3c; --card: #15130e; }
+  :root[data-theme="light"] { --paper: #d8cfbb; --ink: #1f1b14; --quiet: #544e42; --rule: #b9af99; --gold: #6e4a00; --cursor: #b02410; --card: #c9bfa8; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body { background: var(--paper); color: var(--ink); font: 15px/1.35 "Avenir Next", system-ui, sans-serif; display: grid; grid-template-rows: 1fr auto; }
+  #score { width: 100%; height: 100%; border: 0; display: block; background: var(--paper); }
+
+  footer { position: relative; display: grid; grid-template-columns: 1.35fr 1fr; gap: 0 26px; padding: 14px 20px 14px; height: 164px; }
+  /* le filet du haut est la durée du morceau ; le trait rouge est celui du curseur de la partition */
+  #line { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--rule); }
+  #line i { position: absolute; left: 0; top: 0; height: 2px; width: 100%; background: var(--cursor); transform-origin: left; transform: scaleX(0); }
+  section { min-width: 0; overflow: hidden; }
+  .serif { font-family: "Hoefler Text", "Iowan Old Style", Baskerville, Georgia, serif; }
+  #title { font-size: 23px; line-height: 1.15; font-weight: 400; text-wrap: balance; }
+  .two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #by { color: var(--quiet); margin-top: 3px; }
+  #by b { color: var(--gold); font-weight: 500; }
+  /* l'intention du passage, en italique comme une indication de la partition */
+  #intent { font-style: italic; font-size: 17px; line-height: 1.25; margin-top: 9px; }
+  h2 { font-size: 13px; font-weight: 500; color: var(--quiet); }
+  #next { list-style: none; padding: 0; margin: 2px 0 9px; }
+  #next li { margin-top: 3px; }
+  #next small { font-size: 13px; color: var(--quiet); display: block; }
+  #words { color: var(--gold); }
+  #words .without { color: var(--quiet); }
+  .fade { transition: opacity .8s; }
+  .out { opacity: 0; }
+
+  #alert { position: absolute; left: 20px; right: 20px; bottom: 178px; padding: 13px 20px 14px; background: var(--card); border-left: 3px solid var(--gold);
+           opacity: 0; transform: translateY(14px); transition: opacity 1s ease, transform 1s ease; pointer-events: none; }
+  #alert.on { opacity: 1; transform: none; }
+  #alert p { font-size: 25px; line-height: 1.2; overflow-wrap: anywhere; }
+  #alert small { font-size: 15px; color: var(--quiet); }
+  /* changement de thème : la nouvelle couleur de papier couvre l'écran en fondu lent, puis s'efface */
+  #veil { position: fixed; inset: 0; opacity: 0; transition: opacity 1.5s ease; pointer-events: none; }
+  #veil.on { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { #alert { transform: none; transition: opacity 1s; } }
+</style>
+</head>
+<body>
+<iframe id="score" title="partition"></iframe>
+<div id="alert" role="status"><p class="serif two" id="alertText"></p><small id="alertMore"></small></div>
+<footer>
+  <div id="line"><i id="progress"></i></div>
+  <section id="now" class="fade">
+    <h1 id="title" class="serif two"></h1>
+    <p id="by" class="one"></p>
+    <p id="intent" class="serif two fade"></p>
+  </section>
+  <section id="side" class="fade">
+    <h2 id="nextHead">À suivre</h2>
+    <ul id="next"></ul>
+    <h2 id="wordsHead">Entendu dans le chat</h2>
+    <p id="words" class="one"></p>
+  </section>
+</footer>
+<div id="veil"></div>
+<script>
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+// Le thème suit le dock et !theme ; ?theme= dans l'adresse l'impose.
+const PAPER = { dark: '#000', light: '#d8cfbb' };
+const forced = params.get('theme');
+let theme = PAPER[forced] ? forced : 'dark', veiled = false;
+document.documentElement.dataset.theme = theme;
+function setTheme(name) {
+  if (PAPER[forced] || !PAPER[name] || name === theme || veiled) return;
+  veiled = true;
+  $('veil').style.background = PAPER[name];
+  $('veil').classList.add('on');
+  setTimeout(() => {
+    theme = document.documentElement.dataset.theme = name;
+    $('score').contentWindow.postMessage({ theme }, '*');
+    setTimeout(() => {
+      $('veil').classList.remove('on');
+      // un autre choix fait pendant le fondu
+      setTimeout(() => { veiled = false; if (state) setTheme(state.theme); }, 1600);
+    }, 200);
+  }, 1600);
+}
+const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+const get = path => fetch(path).then(r => r.ok ? r.json() : Promise.reject(r.status));
+
+// La partition vient de ce poste. Rechargée quand le serveur revient après une absence : sinon la page d'erreur du navigateur resterait là.
+let up = false;
+async function score() {
+  try {
+    const { scorePort } = await get('/api/stage');
+    if (!up) $('score').src = `http://${location.hostname}:${scorePort}/?bare&theme=${encodeURIComponent(theme)}`;
+    up = true;
+  } catch (e) { up = false; }
+  setTimeout(score, 3000);
+}
+score();
+
+let state = null, stateAt = 0, movement = null, passages = [], shownNow = '', shownIntent = '', shownSide = '';
+
+// Un texte ne change qu'une fois éteint. `key` évite de le refaire pour rien.
+const swaps = new Map();
+function swap(box, fill) {
+  clearTimeout(swaps.get(box));
+  box.classList.add('out');
+  swaps.set(box, setTimeout(() => { fill(); box.classList.remove('out'); }, 800));
+}
+
+function renderNow() {
+  const s = state;
+  const key = !s ? 'off' : !s.playing ? 'silence' : [s.title, s.composer, s.signature, s.arrangement, s.paused].join('|');
+  if (key !== shownNow) {
+    shownNow = key;
+    swap($('now'), () => {
+      $('by').textContent = '';
+      if (!s || !s.playing) { $('title').textContent = s ? 'La musique arrive…' : ''; return; }
+      $('title').textContent = s.title;
+      $('by').append(s.composer || '');
+      if (s.arrangement) $('by').append(s.composer ? ', ' : '', el('b', signature(s.signature)));
+      if (s.paused) $('by').append(' (en pause)');
+    });
+  }
+  const p = s && s.playing && passages.find(p => p.rank === s.passage);
+  const intent = p ? p.intent : '';
+  if (intent !== shownIntent) { shownIntent = intent; swap($('intent'), () => { $('intent').textContent = intent; }); }
+}
+// Le serveur signe en anglais pour le dock (« arranged by X ») ; ici, on parle aux spectateurs.
+const signature = s => s.replace(/^arranged by /, 'arrangement de ');
+
+function progress() {
+  const s = state;
+  if (s && s.playing && s.duration > 0) {
+    const at = s.position + (s.paused ? 0 : (performance.now() - stateAt) / 1000);
+    $('progress').style.transform = `scaleX(${Math.min(1, Math.max(0, at / s.duration)).toFixed(4)})`;
+  } else $('progress').style.transform = 'scaleX(0)';
+}
+setInterval(progress, 250);
+
+function onState(s) {
+  state = s; stateAt = performance.now();
+  if (s.movement !== movement) {
+    movement = s.movement; passages = [];
+    if (movement) {
+      const asked = movement;
+      get('/api/music/passages?movement=' + encodeURIComponent(asked)).then(j => { if (movement === asked) { passages = j.passages || []; renderNow(); } }).catch(() => {});
+    }
+    loadNext();
+  }
+  if (s.arrangements !== onState.seen) { onState.seen = s.arrangements; loadNext(); }
+  setTheme(s.theme); renderNow(); progress();
+}
+
+// Ce qui vient, dans l'ordre où le serveur le prendra (Music.fs, prendre) : l'arrangement envoyé par un spectateur, les demandes, les
+// arrangements en attente, la suite d'une demande par mots, puis ce que le chat a préparé.
+function loadNext() {
+  get('/api/music/arrangements').then(j => {
+    const byId = id => (j.items || []).find(a => a.id === id);
+    const queue = (j.queue || []).map(byId).filter(Boolean).map(a => ({ title: a.title, why: signature(a.signature) }));
+    const wanted = d => ({ title: d.title, why: d.arrangement ? signature(d.label) : d.words ? `pour « ${d.words} »` : d.label, words: d.words });
+    const talk = j.conversation || {};
+    const asked = (j.asked || []).map(wanted), chain = (j.chain || []).map(wanted), talked = talk.on ? (talk.next || []).map(wanted) : [];
+    const all = j.submitted ? [...queue.slice(0, 1), ...asked, ...queue.slice(1), ...chain, ...talked] : [...asked, ...queue, ...chain, ...talked];
+    const words = [...new Set([...asked, ...chain, ...talked].map(d => d.words).filter(Boolean))].slice(0, 5);
+    const refused = talk.on ? (talk.refused || []).map(r => r.words).slice(0, 3) : [];
+    const key = JSON.stringify([all.slice(0, 2), words, refused]);
+    if (key === shownSide) return;
+    shownSide = key;
+    swap($('side'), () => {
+      $('next').replaceChildren(...(all.length
+        ? all.slice(0, 2).map((d, i) => { const li = document.createElement('li'); li.append(el('div', d.title, 'one')); if (d.why && !i) li.append(el('small', d.why, 'one')); return li; })
+        : [el('li', 'Un titre, un compositeur ou une humeur dans le chat, et la musique suit.')]));
+      $('wordsHead').hidden = $('words').hidden = !words.length && !refused.length;
+      const parts = [...words.map(w => el('span', w)), ...refused.map(w => el('span', 'sans ' + w, 'without'))];
+      $('words').replaceChildren(...parts.flatMap((p, i) => i ? [' · ', p] : [p]));
+    });
+  }).catch(() => {});
+}
+setInterval(loadNext, 30000);   // un sujet du chat s'efface tout seul
+
+function listen() {
+  const es = new EventSource('/api/music/events');
+  es.onmessage = e => onState(JSON.parse(e.data));
+  es.onerror = () => { es.close(); state = null; movement = null; renderNow(); progress(); setTimeout(listen, 2000); };
+}
+listen();
+
+// Alertes : une à la fois ; les follows qui attendent ensemble n'en font qu'une.
+const waiting = []; let showing = false, last = 0;
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+const TEXTS = {
+  follow: a => [a.others ? `${a.name} et ${plural(a.others, 'autre personne suivent', 'autres personnes suivent')} la chaîne` : `${a.name} suit la chaîne`, 'Bienvenue !'],
+  subscribe: a => [`${a.name} s'abonne` + (a.count > 1 ? `, ${a.count}e mois` : ''), 'Merci !'],
+  gift: a => [`${a.name || 'Quelqu’un'} offre ${plural(a.count || 1, 'abonnement', 'abonnements')}`, 'Merci !'],
+  raid: a => [`${a.name} arrive avec ${plural(a.count, 'personne', 'personnes')}`, 'Bienvenue ! Un titre ou une humeur dans le chat, et la musique suit.'],
+  tip: a => [`${a.name || 'Quelqu’un'} soutient le stream sur Ko-fi`, 'Merci !']
+};
+function onAlert(a) {
+  last = a.id;
+  if (!TEXTS[a.kind]) return;
+  const same = a.kind === 'follow' && waiting.find(w => w.kind === 'follow');
+  if (same) same.others = (same.others || 0) + 1;
+  else if (waiting.length < 20) waiting.push(a);
+  showAlert();
+}
+function showAlert() {
+  if (showing || !waiting.length) return;
+  showing = true;
+  const a = waiting.shift(), [text, more] = TEXTS[a.kind](a);
+  $('alertText').textContent = text; $('alertMore').textContent = more;
+  $('alert').classList.add('on');
+  setTimeout(() => {
+    $('alert').classList.remove('on');
+    setTimeout(() => { showing = false; showAlert(); }, 1500);
+  }, a.kind === 'raid' ? 12000 : 7000);
+}
+function alerts() {
+  const es = new EventSource('/api/music/alerts' + (last ? '?after=' + last : ''));
+  let timer;
+  const again = () => { clearTimeout(timer); es.close(); setTimeout(alerts, 5000); };
+  const alive = () => { clearTimeout(timer); timer = setTimeout(again, 30000); };
+  es.onmessage = e => { alive(); onAlert(JSON.parse(e.data)); };
+  es.addEventListener('alive', alive);
+  es.onerror = again;
+  alive();
+}
+alerts();
+</script>
+</body>
+</html>

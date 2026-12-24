@@ -10,6 +10,7 @@
 ///   (Arrangements.motsSurs), affichés seulement pour lui et au dock ; la recherche de la page s'en sert ;
 /// - tout est compté et borné : requêtes, connexions, envois, téléchargements, taille des corps, séances en mémoire ;
 /// - un seul genre de fichier sort d'ici, le MP3 d'un arrangement (Recordings.fs), demandé par son numéro, une fois connecté ;
+/// - le webhook de Ko-fi (/api/kofi) n'existe que si KOFI_TOKEN est donné ; sans ce jeton, comparé en temps constant, rien n'est lu ;
 /// - une erreur imprévue ne dit rien de plus que « ça n'a pas marché ».
 module TwitchOsc.Page
 
@@ -193,7 +194,8 @@ type Musique =
       Remove: int -> User -> unit }
 
 /// Démarre le serveur de la page. `suiveur` : ce compte suit-il la chaîne (ou est-ce elle) ?
-let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost option =
+/// `don` : un don Ko-fi vient d'arriver, avec le nom à montrer (vide : don privé).
+let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: string -> unit) : IHost option =
     let page = config.Page
     if page.Listen = "" then None
     elif page.Listen.StartsWith "unix:" && page.Host = "" then
@@ -244,6 +246,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
         let retouches = Compteur(30, TimeSpan.FromMinutes 10.0, maintenant)
         let telechargements = Compteur(10, TimeSpan.FromMinutes 10.0, maintenant)
         let envoisFichiers = new Threading.SemaphoreSlim(6)   // à la fois : la connexion d'Oracle porte aussi le stream
+        let dons = Compteur(30, TimeSpan.FromMinutes 1.0, maintenant)
         let enTrain = ConcurrentDictionary<string, bool>()           // comptes qui reçoivent un fichier
 
         let repondre (ctx: HttpContext) (statut: int) (valeur: obj) : Task =
@@ -272,7 +275,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
                     && (origine = "" || (match Uri.TryCreate(origine, UriKind.Absolute) with | true, u -> String.Equals(u.Authority, ctx.Request.Host.Value, StringComparison.OrdinalIgnoreCase) | _ -> false))
                 if not bonHote then ctx.Response.StatusCode <- 421
                 elif not (requetes.Passe(adresse ctx)) then do! refuser ctx 429 "Trop de requêtes, attendez une minute."
-                elif HttpMethods.IsPost ctx.Request.Method && not (memeSite && ctx.Request.HasJsonContentType()) then do! refuser ctx 403 "Requête refusée."
+                elif HttpMethods.IsPost ctx.Request.Method && not (config.KofiToken <> "" && ctx.Request.Path.Value = "/api/kofi") && not (memeSite && ctx.Request.HasJsonContentType()) then do! refuser ctx 403 "Requête refusée."
                 else
                     try do! suite.Invoke ctx
                     with
@@ -418,6 +421,28 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
                 musique.Remove (entier e "id") u
                 do! repondre ctx 200 (moi u)
             })
+        // Ko-fi annonce un don : son serveur n'a ni cookie ni origine, seul le jeton le fait reconnaître
+        if config.KofiToken <> "" then
+            let recus = Queue<string>()   // Ko-fi répète un message resté sans réponse
+            post "/api/kofi" (fun ctx ->
+                task {
+                    if not (dons.Passe "") then ctx.Response.StatusCode <- 429
+                    elif not ctx.Request.HasFormContentType then ctx.Response.StatusCode <- 415
+                    else
+                        let! f = ctx.Request.ReadFormAsync ctx.RequestAborted
+                        match Alerts.lireKofi config.KofiToken (string f["data"]) with
+                        | None -> ctx.Response.StatusCode <- 403
+                        | Some(nom, id) ->
+                            let neuf =
+                                lock recus (fun () ->
+                                    if id <> "" && recus.Contains id then false
+                                    else
+                                        recus.Enqueue id
+                                        if recus.Count > 100 then recus.Dequeue() |> ignore
+                                        true)
+                            if neuf then don nom
+                            ctx.Response.StatusCode <- 200
+                })
         try
             app.StartAsync().Wait()
             // le dossier du socket n'est partagé qu'avec Caddy, qui tourne sous un autre compte

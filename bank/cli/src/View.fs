@@ -30,19 +30,26 @@ let private json (s: string) =
 let private page = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>bank play · score</title>
 <style>
-  /* Thèmes : un jeu de couleurs chacun, choisi par ?theme=light dans l'adresse ; sans rien, blanc sur noir. */
-  :root { --paper: #000; --ink: #fff; --desk: #000; --shadow: none; --bar: #161616; --bar-ink: #eee; --paused: #f0b040;
+  /* Thèmes : un jeu de couleurs chacun, choisi par ?theme=light dans l'adresse ; sans rien, clair sur noir.
+     Ni blanc pur ni papier blanc : à l'écran, ils fatiguent les yeux. */
+  :root { --paper: #000; --ink: #d9d3c5; --note: #a8a293; --desk: #000; --shadow: none; --bar: #161616; --bar-ink: #eee; --paused: #f0b040;
           --highlight: rgba(255, 200, 40, .26); --cursor: #ff5a3c; }
-  :root[data-theme="light"] { --paper: #fff; --ink: #222; --desk: #f4f1ea; --shadow: 0 1px 4px rgba(0,0,0,.2); --bar: #222; --bar-ink: #eee;
+  :root[data-theme="light"] { --paper: #d8cfbb; --ink: #1f1b14; --note: #1f1b14; --desk: #d8cfbb; --shadow: none; --bar: #222; --bar-ink: #eee;
           --paused: #f0b040; --highlight: rgba(255, 200, 40, .28); --cursor: rgba(200, 40, 20, .8); }
   body { margin: 0; font-family: system-ui, sans-serif; background: var(--desk); color: var(--ink); }
   header { position: sticky; top: 0; z-index: 2; background: var(--bar); color: var(--bar-ink); padding: 6px 14px;
            display: flex; gap: 18px; align-items: baseline; font-size: 15px; }
+  /* ?bare : sans bandeau, pour la présentation du stream, qui montre déjà le titre ; il ne revient que s'il manque la partition */
+  :root[data-bare] header.engraved { display: none; }
+  :root[data-bare] { scrollbar-width: none; }
   header .bar { font-variant-numeric: tabular-nums; font-weight: 600; }
   header .paused { color: var(--paused); }
   #pages { position: relative; max-width: 1100px; margin: 0 auto; padding: 10px; }
   .page { background: var(--paper); margin: 0 0 14px; box-shadow: var(--shadow); }
   .page svg { display: block; width: 100%; height: auto; }
+  /* les notes, pleines, éblouissent plus que les traits fins : elles ont leur couleur ; portées, barres et textes gardent l'encre */
+  .page svg { color: var(--note); }
+  .page svg line, .page svg text, .page svg [data-kind="bar"] { color: var(--ink); }
   /* LilyPond écrit en blanc des caches qui effacent ce qui passe dessous : ils prennent la couleur du papier */
   .page svg [color^="rgb(100.0000%, 100.0000%, 100.0000%"] { color: var(--paper); }
   #hl { position: absolute; background: var(--highlight); border-radius: 3px; pointer-events: none;
@@ -54,6 +61,11 @@ let private page = """<!DOCTYPE html>
 <script>
 const VERSION = '@VERSION@';
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || 'dark';
+// vue par les spectateurs : elle leur parle en français
+const bare = new URLSearchParams(location.search).has('bare');
+// la présentation change de thème en route : elle le dit à la partition, qu'elle contient
+addEventListener('message', e => { if (bare && e.source === parent && ['dark', 'light'].includes(e.data && e.data.theme)) document.documentElement.dataset.theme = e.data.theme; });
+if (bare) { document.documentElement.dataset.bare = ''; document.getElementById('title').textContent = 'La partition arrive…'; }
 const pagesDiv = document.getElementById('pages'), hl = document.getElementById('hl'), cur = document.getElementById('cursor');
 let id = null, boxes = new Map(), last = null, shown = null;
 async function load(s) {
@@ -61,6 +73,8 @@ async function load(s) {
   document.getElementById('title').textContent = s.title;
   // gravure ratée (bank play l'écrit dans le terminal) : le dire ici plutôt qu'une page blanche
   if (!s.pages.length) document.getElementById('title').textContent = s.title + (s.pending ? ' · engraving the score…' : ' · no score (engraving off, or failed: see the log)');
+  if (!s.pages.length && bare) document.getElementById('title').textContent = s.pending ? 'La partition arrive…' : 'Pas de partition pour ce morceau';
+  document.querySelector('header').classList.toggle('engraved', s.pages.length > 0);
   pagesDiv.querySelectorAll('.page').forEach(p => p.remove());
   for (const p of s.pages) {
     const div = document.createElement('div'); div.className = 'page';

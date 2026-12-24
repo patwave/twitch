@@ -32,6 +32,8 @@ type State =
       Bar: int
       Paused: bool
       Volume: int
+      /// Thème de la présentation (wwwroot/stage.html) : dark ou light
+      Theme: string
       Error: string
       Background: bool
       /// Fondu en cours : le suivant se charge, ou le précédent résonne encore. Play et Next sont ignorés.
@@ -48,6 +50,8 @@ type State =
       Duration: float
       /// Croît à chaque changement des arrangements ou de la playlist : le dock les relit
       Arrangements: int64 }
+
+let themes = [ "dark"; "light" ]
 
 /// Un arrangement, pour le dock.
 type ArrangementView =
@@ -120,11 +124,13 @@ type Service(config: Config, racine: string) =
     let lectures = ConcurrentDictionary<string, int64>()
     let mutable nbLectures = 0L
     let mutable volume = 85
+    let fichierTheme = Path.Combine(config.StateDir, "theme")
+    let themeGarde = try (match (File.ReadAllText fichierTheme).Trim() with t when List.contains t themes -> t | _ -> "dark") with _ -> "dark"
     let mutable arretDemande = false   // arrêt voulu : une boucle ne repart pas
     let mutable enBoucle = false
     let mutable suite: string list = []   // partitions de la passe en cours, pour l'état partagé
     let mutable etat =
-        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Error = ""; Background = false; Mixing = false; Arrangement = 0; Signature = ""; Passage = 0; Bars = ""; Position = 0.0; Duration = 0.0; Arrangements = 0L }
+        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; Bar = -1; Paused = false; Volume = volume; Theme = themeGarde; Error = ""; Background = false; Mixing = false; Arrangement = 0; Signature = ""; Passage = 0; Bars = ""; Position = 0.0; Duration = 0.0; Arrangements = 0L }
     let mutable version = 0L
     let changer f =
         lock verrou (fun () ->
@@ -791,7 +797,7 @@ type Service(config: Config, racine: string) =
                 noms.TryFind a.Movement |> Option.map (fun titre ->
                     { Id = a.Id; Movement = a.Movement; Title = titre; Signature = arrangements.Signature a; Credits = arrangements.Credits a; Authors = a.Authors
                       From = a.From; Changes = a.Changes; Keywords = a.Keywords; Created = a.Created; Plays = a.Plays; Queued = List.contains a.Id file }))
-        {| items = vues; queue = file; asked = demandes |> List.map (fun d -> { d with Then = [] }); chain = fil
+        {| items = vues; queue = file; submitted = arrangements.FirstIsSubmitted; asked = demandes |> List.map (fun d -> { d with Then = [] }); chain = fil
            conversation = {| on = conversation.On; next = conversation.Next(mouvementJoue, derniersJoues ()); refused = conversation.Refused; unknown = conversation.Unknown |} |}
 
     /// Un message du chat, hors commande : ce qu'il évoque prépare la suite. Morceaux validés seulement ; rien n'est répondu.
@@ -1133,6 +1139,15 @@ type Service(config: Config, racine: string) =
             arretDemande <- true
             commandes.Enqueue(touche 'q' ConsoleKey.Q)
         | _ -> ()
+
+    /// Change les couleurs de la présentation ; gardé d'un démarrage à l'autre.
+    member _.SetTheme(nom: string) =
+        if not (List.contains nom themes) then failwithf "unknown theme: %s" nom
+        changer (fun e -> { e with Theme = nom })
+        try
+            Directory.CreateDirectory config.StateDir |> ignore
+            File.WriteAllText(fichierTheme, nom)
+        with e -> eprintfn "theme: not saved: %s" e.Message
 
     member _.SetVolume(v: int) =
         volume <- max 0 (min 100 v)

@@ -13,9 +13,10 @@ exception Unauthorized of string
 let normalizeToken (token: string) =
     if not (isNull token) && token.StartsWith "oauth:" then token.Substring 6 else token
 
-let private getJson (api: string) (clientId: string) (token: string) (path: string) =
+let private appeler (methode: HttpMethod) (api: string) (clientId: string) (token: string) (path: string) (corps: string) =
     task {
-        use req = new HttpRequestMessage(HttpMethod.Get, Uri(Uri api, path))
+        use req = new HttpRequestMessage(methode, Uri(Uri api, path))
+        if corps <> "" then req.Content <- new StringContent(corps, Text.Encoding.UTF8, "application/json")
         req.Headers.Add("Client-Id", clientId)
         req.Headers.Add("Authorization", $"Bearer {normalizeToken token}")
         use! res = http.SendAsync req
@@ -43,6 +44,8 @@ let private getJson (api: string) (clientId: string) (token: string) (path: stri
             return doc.Value.RootElement.Clone()
     }
 
+let private getJson api clientId token path = appeler HttpMethod.Get api clientId token path ""
+
 /// ID du broadcaster à partir de son login.
 let getBroadcasterId api clientId token (login: string) =
     task {
@@ -53,6 +56,25 @@ let getBroadcasterId api clientId token (login: string) =
             return failwith "Broadcaster introuvable"
         else
             return data[0].GetProperty("id").GetString()
+    }
+
+/// ID du compte à qui appartient le token.
+let getOwnId api clientId token =
+    task {
+        let! json = getJson api clientId token "/helix/users"
+        let data = json.GetProperty "data"
+        return if data.GetArrayLength() = 0 then failwith "Compte introuvable" else data[0].GetProperty("id").GetString()
+    }
+
+/// Abonnement EventSub livré par WebSocket, à la séance donnée.
+let subscribe api clientId token (genre: string) (version: string) (condition: (string * string) list) (seance: string) =
+    task {
+        let corps =
+            JsonSerializer.Serialize
+                {| ``type`` = genre; version = version; condition = dict condition
+                   transport = {| method = "websocket"; session_id = seance |} |}
+        let! _ = appeler HttpMethod.Post api clientId token "/helix/eventsub/subscriptions" corps
+        return ()
     }
 
 /// Tous les followers (pagination par 100). Scope requis : moderator:read:followers.

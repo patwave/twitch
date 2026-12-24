@@ -22,6 +22,7 @@
     <Compile Include="src/Helix.fs" />
     <Compile Include="src/Token.fs" />
     <Compile Include="src/Followers.fs" />
+    <Compile Include="src/Alerts.fs" />
     <Compile Include="src/Chat.fs" />
     <Compile Include="src/OAuth.fs" />
     <Compile Include="src/Monitor.fs" />

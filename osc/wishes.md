@@ -19,7 +19,8 @@ et le reste pour les frais de paiement. C'est une estimation.
 - **Un don est libre.** Il n'achète rien : ni priorité, ni privilège, ni garantie qu'un vœu soit réalisé.
 - Ne donnez que ce que vous pouvez vous permettre. Écouter, parler et participer comptent autant.
 - L'argent va d'abord au serveur. Ce qui dépasse l'objectif sert à l'année suivante.
-- Le total reçu et ce qu'il a payé sont tenus à jour. Aucun nom de donateur n'est publié sans son accord.
+- Le total reçu et ce qu'il a payé sont tenus à jour. Aucun nom de donateur n'est publié sans son accord : l'écran du stream
+  remercie par le nom Ko-fi si votre don est public, sans nom s'il est privé, et jamais avec le montant.
 - L'hébergeur facture chaque mois : le serveur est agrandi quand l'année entière est couverte, ou avant, pour autant de mois que les dons le
   permettent.
 - Si l'objectif n'est pas atteint, le stream continue comme aujourd'hui.

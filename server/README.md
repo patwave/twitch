@@ -158,12 +158,22 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
 | `!play <mots>` | followers, modérateurs, chaîne | après le morceau en cours : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
+| `!theme clair`, `!theme sombre` | modérateurs, chaîne | change les couleurs de la présentation, en fondu ; `!theme` seul dit le thème actuel |
 
 `state/wishes.json`, tenu à la main et relu à chaque demande (sans adresse en https, la commande se tait) :
 
 ```json
 { "url": "https://…", "wish": "un an de serveur plus puissant", "goal": 400, "received": 0, "year": 2027 }
 ```
+
+### Alertes de la présentation
+
+Le même accès reçoit les follows, les raids et les abonnements (EventSub, connexion sortante : rien à ouvrir). Les abonnements demandent le droit
+`channel:read:subscriptions` : après la mise à jour, se connecter une fois de plus depuis le dock (« Connect » à la ligne Chat).
+
+Dons Ko-fi : sur ko-fi.com/manage/webhooks, adresse `https://<PAGE_HOST>/api/kofi` ; copier le jeton de vérification (Advanced) dans
+`KOFI_TOKEN=` de `chat.env`, puis `docker compose up -d`. Sans jeton, cette route n'existe pas. Le nom s'affiche si le message est public chez
+Ko-fi, sinon « Quelqu'un » ; montant, message et adresse ne sont ni gardés ni écrits au journal.
 
 On peut aussi refuser (« pas de piano », « vivaldi sauf l'hiver ») : c'est écarté 30 minutes, ou jusqu'à ce que tout le reste ait été joué. Un arrangement qui n'a plus l'instrument refusé reste permis, et passe d'abord.
 

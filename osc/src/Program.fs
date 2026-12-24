@@ -117,7 +117,7 @@ let main args =
     app.Use(fun (ctx: HttpContext) (suite: RequestDelegate) ->
         task {
             let chemin = ctx.Request.Path.Value
-            if chemin = "/api/music/events" || chemin = "/api/music/session" then
+            if chemin = "/api/music/events" || chemin = "/api/music/alerts" || chemin = "/api/music/session" then
                 use _arret = app.Lifetime.ApplicationStopping.Register(fun () -> ctx.Abort())
                 do! suite.Invoke ctx
             else do! suite.Invoke ctx
@@ -144,6 +144,7 @@ let main args =
                connected = Chat.connected
                channel = config.Chat.Channel
                canWrite = tokens.CanWrite
+               canReadSubscriptions = tokens.CanReadSubscriptions
                code = (match tokens.Pending with Some p -> p.Code | None -> "")
                url = (match tokens.Pending with Some p -> p.Url | None -> "")
                error = tokens.Error |}
@@ -161,6 +162,9 @@ let main args =
     app.MapGet("/oauth/start", route (oauthStart config)) |> ignore
     app.MapGet("/oauth/callback", route (oauthCallback config)) |> ignore
     app.MapPost("/webhooks/twitch", route (webhook config osc)) |> ignore
+
+    // la présentation (wwwroot/stage.html) affiche la partition de ce poste
+    app.MapGet("/api/stage", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| scorePort = config.Music.ScorePort |})) |> ignore
 
     // tampon audio du Pd de ce poste, jamais relayé au cerveau
     AudioDelay.demarrer ()
@@ -222,6 +226,7 @@ let main args =
 
     // réponses aux commandes du chat ; sans musique sur ce serveur, aucune
     let mutable commandes: Commands.Service option = None
+    let alertes = Alerts.Hub()
     let mutable ecouter: string -> string -> unit = fun _ _ -> ()
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
     if config.Music.Brain <> "" then
@@ -296,6 +301,7 @@ let main args =
                       Keywords = fun id qui mots -> music.KeywordsMine(id, qui.Id, mots)
                       Remove = fun id qui -> music.RemoveMine(id, qui.Id) }
                     (fun u -> Followers.isAllowed u.Id || (config.Chat.Channel <> "" && String.Equals(u.Login, config.Chat.Channel, StringComparison.OrdinalIgnoreCase)))
+                    (fun nom -> alertes.Add("tip", nom, 0))
             // !help donne l'adresse de la page, si elle est ouverte au public
             commandes <- Some(Commands.creer music (if pagePublique.IsSome && config.Page.Host <> "" then $"https://{config.Page.Host}" else "") config.StateDir)
             pagePublique |> Option.iter (fun p -> app.Lifetime.ApplicationStopping.Register(fun () -> p.StopAsync(TimeSpan.FromSeconds 2.0).Wait()) |> ignore)
@@ -325,6 +331,29 @@ let main args =
                 with e ->
                     ctx.Response.StatusCode <- 400
                     ctx.Response.WriteAsJsonAsync {| error = e.Message |}
+            // alertes de la présentation, une par une ; ?after= : la dernière que la page a vue, avant une coupure
+            app.MapGet("/api/music/alerts", route (fun ctx ->
+                task {
+                    ctx.Response.ContentType <- "text/event-stream"
+                    ctx.Response.Headers.CacheControl <- "no-cache"
+                    let options = JsonSerializerOptions(JsonSerializerDefaults.Web)
+                    let mutable vu = match Int64.TryParse(string ctx.Request.Query["after"]) with | true, n when n > 0L -> n | _ -> alertes.Last
+                    let mutable tours = 0
+                    while not ctx.RequestAborted.IsCancellationRequested do
+                        for a in alertes.Since vu do
+                            vu <- a.Id
+                            do! ctx.Response.WriteAsync("data: " + JsonSerializer.Serialize(a, options) + "\n\n")
+                        // un signe de vie toutes les 10 s : la page voit ainsi une connexion morte
+                        if tours % 50 = 0 then do! ctx.Response.WriteAsync "event: alive\ndata:\n\n"
+                        tours <- tours + 1
+                        do! ctx.Response.Body.FlushAsync()
+                        try do! Task.Delay(200, ctx.RequestAborted) with _ -> ()
+                })) |> ignore
+            app.MapPost("/api/music/alerts/test", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> alertes.Test(match doc.RootElement.TryGetProperty "kind" with | true, v -> v.GetString() | _ -> ""))
+                })) |> ignore
             app.MapGet("/api/music/bank", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Bank()))) |> ignore
             // heure commune : écart d'horloge de chaque suiveur avec le cerveau
             // l'état de lecture partagé (synchro maître / esclave)
@@ -351,6 +380,11 @@ let main args =
                     use! doc = corps ctx
                     let v = match doc.RootElement.TryGetProperty "value" with | true, v -> v.GetInt32() | _ -> 85
                     do! essayer ctx (fun () -> music.SetVolume v)
+                })) |> ignore
+            app.MapPost("/api/music/theme", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.SetTheme(match doc.RootElement.TryGetProperty "name" with | true, v -> v.GetString() | _ -> ""))
                 })) |> ignore
             // voix d'un mouvement dans une version, et arrangements signés (Arrangements.fs) avec leur playlist
             let voix (ctx: HttpContext) (lire: unit -> obj) : Task =
@@ -482,6 +516,14 @@ let main args =
                 c.Traiter(auteur, d.Command, d.Args)
 
         Chat.start config.Chat tokens repondre ecouter osc fin
+        // follows, abonnements et raids : à l'écran, et en OSC comme par le webhook
+        Alerts.ecouter config tokens (fun genre e ->
+            let evenement = Events.parse genre e
+            osc.Send(Events.toOsc evenement)
+            (match evenement with
+             | Events.Follow(id, nom) -> Followers.add id nom
+             | _ -> ())
+            Alerts.deEvent genre e |> Option.iter alertes.Add) fin
 
     app.WaitForShutdown()
     0

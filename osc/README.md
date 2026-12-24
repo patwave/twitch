@@ -34,11 +34,16 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 - **Dock** : *Docks > Docks de navigateur personnalisés*, `http://127.0.0.1:3000/music.html`. La banque
   (filtrable, validés seulement par défaut), lecture d'une suite (`28-39 1 12`, `Winter`, mots-clés,
   comme `bank play`), pause, suivant, arrêt, volume général, morceau et mesure en cours.
-- **Partition** : source Navigateur d'OBS sur `http://127.0.0.1:9180` (mesure jouée surlignée), blanc sur noir ;
-  `http://127.0.0.1:9180/?theme=light` pour noir sur blanc. Au démarrage,
+- **Partition** : source Navigateur d'OBS sur `http://127.0.0.1:9180` (mesure jouée surlignée), ivoire sur noir ;
+  `http://127.0.0.1:9180/?theme=light` pour un papier crème. Au démarrage,
   le serveur grave d'avance, une à une, les partitions qui manquent (une minute environ chacune, LilyPond ;
   cache durable dans `~/Library/Caches/bank-score`). Une lecture n'attend jamais : si sa partition manque,
   elle part quand même, la gravure passe devant et la page l'affiche dès qu'elle est prête.
+- **Présentation** : source Navigateur sur `http://127.0.0.1:3000/stage.html` (800 × 600), à la place de la partition, qu'elle contient :
+  dessous, le morceau, le passage en cours, ce qui vient et ce que le chat a retenu. Thème sombre ou clair (papier crème) : dans le dock, ou
+  `!theme` dans le chat (modérateurs et chaîne) ; `?theme=light` dans l'adresse l'impose.
+- **Alertes**, sur la même page : follow, abonnement, abonnements offerts, raid, don Ko-fi. Un nom, jamais de montant ; image seule, en fondu lent.
+  Elles viennent du serveur qui tient le chat (`server/README.md`) ; la ligne « Alert test » du dock en montre une fausse.
 - **Son** : source « Capture audio macOS » sur l'application Pd.
 - **La musique ne s'arrête pas** : au démarrage, la musique de fond part en boucle (mouvements dont la
   partition est gravée, sinon les validés) ; une sélection jouée une fois enchaîne dessus ; une erreur de
@@ -199,11 +204,12 @@ twitch/
 │   ├── Token.fs           # token du chat : connexion par code, renouvellement
 │   ├── Followers.fs       # liste followers (viewers autorisés)
 │   ├── Chat.fs            # chat IRC (TLS) → OSC
+│   ├── Alerts.fs          # follows, abonnements, raids (EventSub par WebSocket) et dons Ko-fi, pour la présentation
 │   ├── OAuth.fs           # « Renouveler le token »
 │   ├── Music.fs           # musique : la banque jouée par Pd (moteur de bank play)
 │   ├── Commands.fs        # commandes du chat : !rules, !wishes, !list, !more, !play, !next (voir server/README.md)
 │   └── Program.fs         # serveur HTTP, routes
-├── wwwroot/               # UI (index.html), dock de musique (music.html)
+├── wwwroot/               # UI (index.html), dock de musique (music.html), présentation (stage.html)
 ├── scripts/start-live.sh  # serveur + ngrok
 └── pd/                    # tes patches
 ```

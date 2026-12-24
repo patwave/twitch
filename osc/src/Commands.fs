@@ -7,6 +7,7 @@
 ///   !list donne les compositeurs, !list <mots> cherche des morceaux, !more donne la suite de la dernière liste.
 ///   Morceaux validés seulement, avec les numéros de bank list (ceux du dock)
 /// - !play <mots> : un passage qui raconte cela, ou un morceau par son nom, après ce qui joue ; les mots se cumulent
+/// - !theme clair, !theme sombre : modérateurs et la chaîne ; les couleurs de la présentation
 /// - !next, !play : followers, modérateurs et la chaîne ; un délai commun entre deux changements, pour qu'un
 ///   morceau ait le temps d'exister. Les modérateurs et la chaîne passent outre ce délai.
 /// Musique arrêtée au dock : seule la chaîne peut la relancer.
@@ -31,6 +32,7 @@ type Music =
       Refuse: string -> string -> (string * int) option   // « pas de vivaldi » : ce qui est refusé, pour combien de minutes
       Miss: string -> unit   // une demande qui n'a rien trouvé
       Next: unit -> unit
+      Theme: string -> unit
       /// L'adresse publique de l'atelier (Page.fs), "" : fermé
       Page: string
       /// La liste de vœux, None : pas encore ouverte
@@ -144,6 +146,17 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 dernierChangement <- maintenant ()
                 $"@{a.Name} morceau suivant !")
 
+    let theme (a: Author) (args: string) =
+        // lettres du premier mot seulement : certains clients ajoutent un caractère invisible en fin de message
+        let mot = (simple (args.Trim())).Split(' ')[0] |> String.filter Char.IsAsciiLetter
+        let nom t = if t = "light" then "clair" else "sombre"
+        if not (a.Moderator || a.Broadcaster) then $"@{a.Name} seuls les modérateurs peuvent changer le thème."
+        else
+            match mot with
+            | "clair" | "light" | "creme" | "papier" -> music.Theme "light"; $"@{a.Name} thème clair."
+            | "sombre" | "dark" | "noir" | "nuit" -> music.Theme "dark"; $"@{a.Name} thème sombre."
+            | _ -> $"@{a.Name} thème actuel : {nom (music.State()).Theme}. Pour changer : !theme clair ou !theme sombre."
+
     let jouer (a: Author) (args: string) =
         // le premier mot seulement : certains clients ajoutent un caractère invisible en fin de message
         let mot = (args.Trim().Split ' ')[0]
@@ -188,6 +201,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 | "more" -> espacer page
                 | "next" -> [ suivant auteur ]
                 | "play" -> [ jouer auteur args ]
+                | "theme" | "thème" -> [ theme auteur args ]
                 | _ -> []
             with e ->
                 eprintfn "Commande !%s : %s" commande e.Message
@@ -203,6 +217,7 @@ let creer (service: Music.Service) (page: string) (stateDir: string) =
           Refuse = (fun mots auteur -> service.Refuse(mots, auteur))
           Miss = service.Miss
           Next = service.Next
+          Theme = service.SetTheme
           Page = page
           Wishes = (fun () -> Wishes.read (IO.Path.Combine(stateDir, "wishes.json"))) },
         TimeSpan.FromSeconds 30.0,

@@ -106,6 +106,8 @@
     <div id="prepared"></div>
     <form id="say"><input type="text" id="sayText" placeholder="try a chat message" maxlength="300"><button>Try</button></form>
   </div>
+  <div class="row relay" id="themerow" title="Colours of the stage page (stage.html); !theme in the chat does the same" hidden><span>Theme</span><select id="theme" style="flex:none"><option value="dark">Dark</option><option value="light">Light</option></select></div>
+  <div class="row relay" id="alertrow" title="Shows a made-up alert on the stage page (stage.html)"><span>Alert test</span><button data-alert="follow" style="flex:none;padding:4px 8px">Follow</button><button data-alert="subscribe" style="flex:none;padding:4px 8px">Sub</button><button data-alert="gift" style="flex:none;padding:4px 8px">Gift</button><button data-alert="raid" style="flex:none;padding:4px 8px">Raid</button><button data-alert="tip" style="flex:none;padding:4px 8px">Tip</button></div>
   <details class="sounds" id="passages" hidden>
     <summary>Passages: <b id="passagecount"></b></summary>
     <div id="passagelist"></div>
@@ -578,10 +580,10 @@ setInterval(() => relayCall('state', 'GET'), 60000);
 function renderChat(c) {
   $('chatrow').hidden = !c || !c.enabled;
   if (!c || !c.enabled) return;
-  $('chat').innerHTML = c.connected && !c.code ? `Chat: <b class="on">#${esc(c.channel)}</b>` + (c.canWrite ? '' : ' (cannot reply, connect again)')
+  $('chat').innerHTML = c.connected && !c.code ? `Chat: <b class="on">#${esc(c.channel)}</b>` + (c.canWrite ? '' : ' (cannot reply, connect again)') + (c.canWrite && c.canReadSubscriptions === false ? ' (no subscription alerts, connect again)' : '')
     : c.code ? `Chat: enter <b>${esc(c.code)}</b> on <a href="${esc(c.url)}" target="_blank" rel="noopener" style="color:#8fa4ff">twitch.tv/activate</a>`
     : `Chat: <b class="off">not connected</b>` + (c.error ? ` (${esc(c.error)})` : '');
-  $('chatbtn').hidden = (c.connected && c.canWrite) || !!c.code;
+  $('chatbtn').hidden = (c.connected && c.canWrite && c.canReadSubscriptions !== false) || !!c.code;
 }
 const chatCall = (path, method) => fetch('/api/chat/' + path, { method }).then(async r => {
   const c = await r.json();
@@ -658,9 +660,12 @@ const clockCall = () => fetch('/api/music/clock').then(r => r.ok ? r.json() : nu
 clockCall();
 setInterval(clockCall, 2000);
 
+$('theme').onchange = e => post('theme', { name: e.target.value });
+$('alertrow').onclick = e => { if (e.target.dataset.alert) post('alerts/test', { kind: e.target.dataset.alert }); };
+
 function listen() {
   const es = new EventSource('/api/music/events');
-  es.onmessage = e => { state = JSON.parse(e.data); stateAt = performance.now(); renderState(); };
+  es.onmessage = e => { state = JSON.parse(e.data); stateAt = performance.now(); renderState(); $('themerow').hidden = !state.theme; if (state.theme && document.activeElement !== $('theme')) $('theme').value = state.theme; };
   es.onerror = () => { state = null; renderState(); es.close(); setTimeout(listen, 2000); };
 }
 listen();

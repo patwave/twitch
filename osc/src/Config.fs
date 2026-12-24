@@ -9,9 +9,10 @@ type TwitchConfig =
       ClientSecret: string
       WebhookSecret: string
       OAuthRedirectUri: string
-      /// Serveurs de Twitch (TWITCH_ID_URL, TWITCH_API_URL) : à ne changer que pour un essai contre un faux Twitch
+      /// Serveurs de Twitch (TWITCH_ID_URL, TWITCH_API_URL, TWITCH_EVENTSUB_URL) : à ne changer que pour un essai contre un faux Twitch
       IdUrl: string
-      ApiUrl: string }
+      ApiUrl: string
+      EventSubUrl: string }
 
 type ChatConfig =
     { Enabled: bool
@@ -59,6 +60,8 @@ type Config =
       StateDir: string
       /// Arrangements à télécharger dans la page des spectateurs (DOWNLOADS=true, Recordings.fs) ; demande BANK_VST=false
       Downloads: bool
+      /// Jeton de vérification du webhook de Ko-fi (KOFI_TOKEN), reçu par la page des spectateurs ; vide : pas d'alerte de don
+      KofiToken: string
       Port: int
       OscHost: string
       OscPort: int
@@ -108,9 +111,11 @@ let load () : Config =
           WebhookSecret = env "TWITCH_WEBHOOK_SECRET" ""
           OAuthRedirectUri = env "OAUTH_REDIRECT_URI" "http://localhost:3000/oauth/callback"
           IdUrl = env "TWITCH_ID_URL" "https://id.twitch.tv"
-          ApiUrl = env "TWITCH_API_URL" "https://api.twitch.tv" }
+          ApiUrl = env "TWITCH_API_URL" "https://api.twitch.tv"
+          EventSubUrl = env "TWITCH_EVENTSUB_URL" "wss://eventsub.wss.twitch.tv/ws" }
       StateDir = env "STATE_DIR" "state"
       Downloads = env "DOWNLOADS" "" = "true"
+      KofiToken = env "KOFI_TOKEN" ""
       Page = { Listen = env "PAGE_LISTEN" ""; Host = env "PAGE_HOST" "" }
       Port = envInt "PORT" 3000
       OscHost = env "OSC_HOST" "127.0.0.1"
