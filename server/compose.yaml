@@ -33,6 +33,8 @@ services:
         required: false
     environment:
       CHAT_TOKEN_FILE: /srv/state/chat-token.json
+      # arrangements et suivi du chat : /srv/brain, où tourne le programme, est en lecture seule
+      STATE_DIR: /srv/state
       # page des spectateurs : seulement si PAGE_HOST (son nom public) est donné, dans server/.env ; pas de port, un fichier
       # socket partagé avec le service page
       PAGE_HOST: ${PAGE_HOST:-}

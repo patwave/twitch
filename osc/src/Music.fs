@@ -132,7 +132,7 @@ type Service(config: Config, racine: string) =
             version <- version + 1L)
 
     // arrangements signés (Arrangements.fs) et leur playlist : ils passent entre deux mouvements de la suite
-    let arrangements = Arrangements.Registre(Path.Combine("state", "arrangements.json"))
+    let arrangements = Arrangements.Registre(Path.Combine(config.StateDir, "arrangements.json"))
     let mutable prepare: Arrangements.Arrangement option = None   // ce que le lecteur prépare (None : le morceau de la banque)
     let mutable entendu: Arrangements.Arrangement option = None   // ce qu'on entend
     let cle (partition: string) = Path.GetFileName partition
@@ -171,7 +171,7 @@ type Service(config: Config, racine: string) =
     let mutable fil: Asked list = []   // les autres choix de la dernière demande par mots, joués tant que rien d'autre n'est demandé
     let mutable filDepuis = DateTime.MinValue   // quand cette demande a été faite
     // ce dont parle le chat : passe après les demandes et la playlist, quand joue la musique de fond
-    let conversation = Conversation.Suivi(Path.Combine("state", "conversation.json"), fun () -> DateTime.UtcNow)
+    let conversation = Conversation.Suivi(Path.Combine(config.StateDir, "conversation.json"), fun () -> DateTime.UtcNow)
     let mutable vocabulaire: (DateTime * Listening.Vocabulaire * Listening.Vocabulaire) option = None   // relu chaque minute, la banque peut changer
     /// Les derniers morceaux joués (fichiers de partition).
     let derniersJoues () =

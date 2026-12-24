@@ -55,6 +55,8 @@ type PageConfig = { Listen: string; Host: string }
 type Config =
     { Twitch: TwitchConfig
       Page: PageConfig
+      /// Où ce serveur garde les arrangements et le suivi du chat (STATE_DIR) ; sur Oracle, le dossier du programme est en lecture seule
+      StateDir: string
       Port: int
       OscHost: string
       OscPort: int
@@ -105,6 +107,7 @@ let load () : Config =
           OAuthRedirectUri = env "OAUTH_REDIRECT_URI" "http://localhost:3000/oauth/callback"
           IdUrl = env "TWITCH_ID_URL" "https://id.twitch.tv"
           ApiUrl = env "TWITCH_API_URL" "https://api.twitch.tv" }
+      StateDir = env "STATE_DIR" "state"
       Page = { Listen = env "PAGE_LISTEN" ""; Host = env "PAGE_HOST" "" }
       Port = envInt "PORT" 3000
       OscHost = env "OSC_HOST" "127.0.0.1"
