@@ -953,13 +953,13 @@ type Service(config: Config, racine: string) =
         let file = arrangements.Queue
         arrangements.All() |> List.filter (fun a -> owner <> "" && a.Owner = owner) |> List.truncate 20
         |> List.map (fun a ->
-            {| id = a.Id; movement = a.Movement; title = titres.TryFind a.Movement |> Option.defaultValue a.Movement; plays = a.Plays
+            {| id = a.Id; movement = a.Movement; title = titres.TryFind a.Movement |> Option.defaultValue a.Movement; plays = a.Plays; keywords = a.Keywords
                ahead = (List.tryFindIndex ((=) a.Id) file |> Option.defaultValue -1)
                playing = (etat.Playing && (entendu |> Option.map (fun e -> e.Id)) = Some a.Id) |})
 
     /// Un arrangement entier, envoyé depuis la page. Tout est vérifié ici : la page peut envoyer n'importe quoi. Rend son titre, combien passent avant,
     /// et s'il en remplace un qui attendait.
-    member this.Submit(movement: string, from: int, sounds: Map<string, string>, mix: Map<string, Instrumentation.Dosage>, author: string, owner: string) =
+    member this.Submit(movement: string, from: int, sounds: Map<string, string>, mix: Map<string, Instrumentation.Dosage>, author: string, owner: string, keywords: string) =
         let m = this.Valide movement
         let fichier = joue m
         let originales = Instrumentation.voixPour racine fichier |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
@@ -977,9 +977,15 @@ type Service(config: Config, racine: string) =
                    Reverb = borner 0 127 (v.Rendu.Salle + borner -127 127 d.Reverb) - v.Rendu.Salle
                    Pan = borner -100 100 (v.Place + borner -200 200 d.Pan) - v.Place }: Instrumentation.Dosage))
             |> Map.filter (fun _ d -> d <> Instrumentation.dosageNeutre)
-        let a, remplace = arrangements.Submit(cle m.Mid, from, sons, dosages, author, owner)
+        let a, remplace = arrangements.Submit(cle m.Mid, from, sons, dosages, author, owner, Arrangements.motsSurs keywords)
         arrangementsChanges ()
         {| id = a.Id; title = m.Titre; ahead = (List.tryFindIndex ((=) a.Id) arrangements.Queue |> Option.defaultValue 0); replaced = remplace |}
+
+    /// Les mots clés de son propre arrangement, à tout moment.
+    member _.KeywordsMine(id: int, owner: string, keywords: string) =
+        match arrangements.Find id with
+        | Some a when owner <> "" && a.Owner = owner -> arrangements.SetKeywords(id, String.Join(" ", Arrangements.motsSurs keywords)); arrangementsChanges ()
+        | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
 
     member _.RemoveMine(id: int, owner: string) =
         match arrangements.Find id with

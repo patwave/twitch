@@ -6,7 +6,8 @@
 /// - connexion par code chez Twitch (device code), sans demander aucun droit ; le token est révoqué dès qu'on connaît le compte ;
 /// - séance : 256 bits au hasard dans un cookie HttpOnly, SameSite=Strict, Secure ; le serveur n'en garde que l'empreinte ;
 /// - une action exige du JSON venu de la page elle-même (Sec-Fetch-Site) : un autre site ne peut pas agir à la place de quelqu'un ;
-/// - le spectateur n'écrit aucun texte libre : il choisit des voix et des sons connus, vérifiés par Music.Submit ;
+/// - le spectateur choisit des voix et des sons connus, vérifiés par Music.Submit ; il n'écrit que des mots clés, réduits à des mots simples
+///   (Arrangements.motsSurs) et montrés seulement à lui et au dock ;
 /// - tout est compté et borné : requêtes, connexions, envois, taille des corps, séances en mémoire ;
 /// - une erreur imprévue ne dit rien de plus que « ça n'a pas marché ».
 module TwitchOsc.Page
@@ -183,7 +184,8 @@ type Musique =
       Voices: string -> int -> obj
       Now: unit -> obj
       Mine: string -> obj
-      Submit: string -> int -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> User -> obj
+      Submit: string -> int -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> User -> string -> obj
+      Keywords: int -> User -> string -> unit
       Remove: int -> User -> unit }
 
 /// Démarre le serveur de la page. `suiveur` : ce compte suit-il la chaîne (ou est-ce elle) ?
@@ -235,6 +237,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
         let connexions = Compteur(6, TimeSpan.FromMinutes 10.0, maintenant)
         let connexionsTous = Compteur(60, TimeSpan.FromMinutes 10.0, maintenant)
         let envois = Compteur(6, TimeSpan.FromMinutes 10.0, maintenant)
+        let retouches = Compteur(30, TimeSpan.FromMinutes 10.0, maintenant)
 
         let repondre (ctx: HttpContext) (statut: int) (valeur: obj) : Task =
             ctx.Response.StatusCode <- statut
@@ -296,6 +299,11 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
             | true, v when v.ValueKind = JsonValueKind.String && v.GetString().Length <= 120 -> v.GetString()
             | true, _ -> raise (JsonException())
             | _ -> ""
+        let motsCles (e: JsonElement) =
+            match e.TryGetProperty "keywords" with
+            | true, v when v.ValueKind = JsonValueKind.String && v.GetString().Length <= 300 -> v.GetString()
+            | true, _ -> raise (JsonException())
+            | _ -> ""
         let entier (e: JsonElement) (nom: string) =
             match e.TryGetProperty nom with
             | true, v when v.ValueKind = JsonValueKind.Number -> (match v.TryGetInt32() with | true, n -> n | _ -> raise (JsonException()))
@@ -332,7 +340,8 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
                         moi u
                     | Choice2Of3(code, url) -> box {| login = ""; code = code; url = url |}
                     | Choice3Of3 erreur ->
-                        cookie ctx ""
+                        // jeton inconnu sans erreur : un autre onglet vient peut-être de recevoir la séance, on n'efface pas son cookie
+                        if erreur <> "" then cookie ctx ""
                         box {| login = ""; error = erreur |})
         post "/api/login" (fun ctx ->
             task {
@@ -361,7 +370,16 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost op
                         champs e "mix" |> List.map (fun (k, v) ->
                             if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
                             k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan" }: Instrumentation.Dosage)) |> Map.ofList
-                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") sons mix u)
+                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") sons mix u (motsCles e))
+            })
+        post "/api/keywords" (fun ctx ->
+            task {
+                let u = connecte ctx
+                let! e = corps ctx
+                if not (retouches.Passe u.Id) then do! refuser ctx 429 "Trop de changements, attendez un peu."
+                else
+                    musique.Keywords (entier e "id") u (motsCles e)
+                    do! repondre ctx 200 (moi u)
             })
         post "/api/remove" (fun ctx ->
             task {

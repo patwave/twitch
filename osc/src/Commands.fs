@@ -1,6 +1,6 @@
 /// Commandes du chat sur la musique : !help, !list, !more, !next, !play <numéro>. Sans réseau ni Pd : `Traiter` reçoit
 /// un auteur et une commande, et rend les réponses à écrire dans le chat, en français : elles s'adressent aux spectateurs.
-/// - !help (ou !commands) : tout le monde, la liste des commandes
+/// - !help (ou !commands) : tout le monde, la liste des commandes et l'adresse de l'atelier des arrangements
 /// - !list, !more : tout le monde ; la banque peut être très grande, donc on y navigue, un message à la fois :
 ///   !list donne les compositeurs, !list <mots> cherche des morceaux, !more donne la suite de la dernière liste.
 ///   Morceaux validés seulement, avec les numéros de bank list (ceux du dock)
@@ -28,12 +28,17 @@ type Music =
       Ask: string -> string -> (string * string * string) option
       Refuse: string -> string -> (string * int) option   // « pas de vivaldi » : ce qui est refusé, pour combien de minutes
       Miss: string -> unit   // une demande qui n'a rien trouvé
-      Next: unit -> unit }
+      Next: unit -> unit
+      /// L'adresse publique de l'atelier (Page.fs), "" : fermé
+      Page: string }
 
-let private aide =
-    "Commandes : !list (compositeurs) · !list vivaldi (chercher un morceau) · !more (suite de la liste) · "
-    + "!play 28 (jouer un morceau par son numéro) · !play orage, !play vivaldi chasse (un passage par son sens) · !next (morceau suivant). "
-    + "!play et !next sont réservés aux followers."
+/// Un seul message (500 caractères au plus). `page` : l'adresse de l'atelier des arrangements, "" tant qu'il n'est pas ouvert au public ; elle finit
+/// le message, sans point derrière, pour rester cliquable.
+let aide (page: string) =
+    "Commandes : !play orage, !play vivaldi chasse (des mots, un titre, un compositeur, l'auteur d'un arrangement) · "
+    + $"!play pas de piano (l'éviter {int Conversation.dureeRefus.TotalMinutes} min) · !play 28 (par numéro) · !next (morceau suivant) · "
+    + "!list (compositeurs) · !list vivaldi (chercher) · !more (la suite). Pour !play et !next, il faut suivre la chaîne."
+    + (if page = "" then "" else $" Faites votre version d'un morceau, avec vos instruments : {page}")
 
 /// Longueur maximale d'un message (500 pour Twitch), en gardant la place de l'invitation à continuer.
 let private longueurMax = 440
@@ -163,7 +168,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
             try
                 match commande.ToLowerInvariant() with
                 | "help"
-                | "commands" -> espacer (fun () -> [ aide ])
+                | "commands" -> espacer (fun () -> [ aide music.Page ])
                 | "list" -> espacer (fun () -> liste args)
                 | "more" -> espacer page
                 | "next" -> [ suivant auteur ]
@@ -174,7 +179,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 [ $"@{auteur.Name} ça n'a pas marché." ])
 
 /// Branché sur le serveur de musique.
-let creer (service: Music.Service) =
+let creer (service: Music.Service) (page: string) =
     Service(
         { Bank = service.Bank
           State = (fun () -> fst (service.Snapshot()))
@@ -182,7 +187,8 @@ let creer (service: Music.Service) =
           Ask = (fun mots auteur -> service.Ask(mots, auteur))
           Refuse = (fun mots auteur -> service.Refuse(mots, auteur))
           Miss = service.Miss
-          Next = service.Next },
+          Next = service.Next
+          Page = page },
         TimeSpan.FromSeconds 30.0,
         TimeSpan.FromSeconds 2.0,
         fun () -> DateTime.UtcNow

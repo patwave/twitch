@@ -271,7 +271,6 @@ let main args =
         match Music.start config with
         | None -> ()
         | Some music ->
-            commandes <- Some(Commands.creer music)
             ecouter <- fun nom message -> music.Listen(nom, message)
             // la page où les spectateurs préparent leurs arrangements : un serveur web à part, qui n'a que ces actions
             let voixLues = Collections.Concurrent.ConcurrentDictionary<string * int, DateTime * obj>()
@@ -288,12 +287,15 @@ let main args =
                             v
                       Now = fun () -> box (music.PageNow())
                       Mine = fun id -> box (music.PageMine id)
-                      Submit = fun mouvement version sons mix qui ->
-                        let r = music.Submit(mouvement, version, sons, mix, qui.Login, qui.Id)
+                      Submit = fun mouvement version sons mix qui mots ->
+                        let r = music.Submit(mouvement, version, sons, mix, qui.Login, qui.Id, mots)
                         if not r.replaced then Chat.say $"{qui.Login} a préparé un arrangement : {r.title}. On l'entend bientôt !"
                         box r
+                      Keywords = fun id qui mots -> music.KeywordsMine(id, qui.Id, mots)
                       Remove = fun id qui -> music.RemoveMine(id, qui.Id) }
                     (fun u -> Followers.isAllowed u.Id || (config.Chat.Channel <> "" && String.Equals(u.Login, config.Chat.Channel, StringComparison.OrdinalIgnoreCase)))
+            // !help donne l'adresse de la page, si elle est ouverte au public
+            commandes <- Some(Commands.creer music (if pagePublique.IsSome && config.Page.Host <> "" then $"https://{config.Page.Host}" else ""))
             pagePublique |> Option.iter (fun p -> app.Lifetime.ApplicationStopping.Register(fun () -> p.StopAsync(TimeSpan.FromSeconds 2.0).Wait()) |> ignore)
             // charge du serveur et décrochages du son (MUSIC_MONITOR=true, sur Oracle), pour le dock
             let moniteur = Monitor.start config.Music.Monitor

@@ -71,7 +71,8 @@ Protections :
   partage avec elle qu'un fichier socket, derrière lequel il n'y a que les actions de la page.
 - **Connexion chez Twitch, sans aucun droit demandé** : le mot de passe n'est jamais vu ici, et le token est révoqué dès que le compte est connu.
   Séances de 12 h en mémoire, cookie inaccessible au JavaScript et aux autres sites.
-- **Aucun texte libre** : on choisit parmi les morceaux validés, leurs voix et les sons du catalogue ; tout est revérifié sur le serveur.
+- **Presque rien à écrire** : on choisit parmi les morceaux validés, leurs voix et les sons du catalogue ; tout est revérifié sur le serveur. Seuls les
+  mots clés sont libres : réduits à douze mots simples, ils ne se montrent qu'à leur auteur et au dock.
 - **Limites** : 240 requêtes par minute et 6 connexions en 10 min par adresse, 6 envois en 10 min par compte, corps de 16 Ko au plus.
 - Aucune bibliothèque extérieure dans la page, et le navigateur a l'ordre de n'en charger aucune (Content-Security-Policy).
 
@@ -134,7 +135,7 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 
 | Commande | Qui | Effet |
 |---|---|---|
-| `!help`, `!commands` | tous | la liste des commandes |
+| `!help`, `!commands` | tous | la liste des commandes, et l'adresse de l'atelier des arrangements quand la page est ouverte au public (`PAGE_HOST`) |
 | `!list` | tous | les compositeurs, avec leur nombre de morceaux |
 | `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
 | `!more` | tous | la suite de la dernière liste |

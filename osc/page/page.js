@@ -23,7 +23,7 @@ const nomSon = s => {
 };
 
 let morceaux = [], voix = null, moi = { login: '' }, attente = 0;
-let brouillon = { movement: '', from: 0, sounds: {}, mix: {} };
+let brouillon = { movement: '', from: 0, sounds: {}, mix: {}, keywords: '' };
 try { const lu = JSON.parse(localStorage.getItem('draft')); if (lu && typeof lu.movement === 'string') brouillon = { ...brouillon, ...lu }; } catch { /* rien de gardé */ }
 const garder = () => { try { localStorage.setItem('draft', JSON.stringify(brouillon)); } catch { /* navigation privée */ } };
 
@@ -38,7 +38,8 @@ const dire = (texte, mal) => {
   $('message').textContent = texte;
   $('message').className = mal ? 'bad' : '';
   clearTimeout(effacer);
-  effacer = setTimeout(() => { $('message').textContent = ''; }, 8000);
+  // une erreur reste jusqu'au message suivant
+  if (!mal) effacer = setTimeout(() => { $('message').textContent = ''; }, 8000);
 };
 const essayer = f => async (...a) => { try { await f(...a); } catch (e) { dire(e.message, true); } };
 const sansAccent = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -61,7 +62,7 @@ async function ouvrir(movement, from, neuf) {
   voix = v;
   if (neuf) {
     // on part des sons et du mixage de la version choisie
-    brouillon = { movement, from, sounds: {}, mix: {} };
+    brouillon = { movement, from, sounds: {}, mix: {}, keywords: brouillon.movement === movement ? brouillon.keywords : '' };
     for (const x of v.voices) {
       if (x.chosen) brouillon.sounds[x.voice] = x.chosen;
       if (x.mix.level || x.mix.reverb || x.mix.pan) brouillon.mix[x.voice] = { ...x.mix };
@@ -75,6 +76,7 @@ async function ouvrir(movement, from, neuf) {
   $('fromLine').hidden = !versions.length;
   $('from').replaceChildren(new Option('la version d’origine', 0), ...versions.map(a => new Option(`la version de ${a.authors.join(', ')} (n° ${a.id})`, a.id)));
   $('from').value = from;
+  $('keywords').value = brouillon.keywords;
   $('choose').hidden = true;
   $('edit').hidden = false;
   montrerVoix();
@@ -151,6 +153,8 @@ function montrerCompte() {
     $('loginCode').replaceChildren(el('p', {}, sur ? el('a', { href: moi.url, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Twitch et approuver') : '', ' avec ce code :'), el('p', { className: 'code' }, moi.code),
       el('p', { className: 'soft' }, 'N’approuvez que si ce code est le même sur Twitch. Cette page continue toute seule ensuite.'));
   }
+  // un champ qu'on est en train d'écrire n'est pas remplacé
+  if ($('mineList').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
   $('mineList').replaceChildren(...(moi.mine || []).map(a => {
     const ou = a.playing ? 'on l’entend en ce moment' : a.ahead === 0 ? 'le prochain' : a.ahead > 0 ? `${a.ahead} avant lui` : a.plays ? `joué ${a.plays} fois` : 'pas encore joué';
     const b = el('button', { type: 'button' }, 'Supprimer');
@@ -161,19 +165,28 @@ function montrerCompte() {
       montrerCompte();
       await lireMorceaux();
     });
-    return el('li', {}, el('span', {}, a.title, el('br'), el('span', { className: 'soft' }, ou)), b);
+    const mots = el('input', { type: 'text', maxLength: 300, value: a.keywords.join(', '), placeholder: 'mots clés', ariaLabel: 'Mots clés : ' + a.title, autocomplete: 'off' });
+    const garde = el('button', { type: 'button' }, 'Garder');
+    garde.onclick = essayer(async () => { moi = await api('keywords', { id: a.id, keywords: mots.value }); montrerCompte(); dire('Mots clés gardés.'); });
+    mots.onkeydown = e => { if (e.key === 'Enter') { mots.blur(); garde.click(); } };
+    return el('li', {}, el('span', {}, a.title, el('br'), el('span', { className: 'soft' }, ou), el('span', { className: 'words' }, mots, garde)), b);
   }));
 }
 
 async function connecter() { moi = { login: '', ...await api('login', {}) }; montrerCompte(); clearTimeout(attente); attente = setTimeout(relire, 3000); }
 
-async function relire() {
+// Une seule lecture à la fois. `revenu` : on revient sur la page, peut-être connecté entre-temps (approuvé sur Twitch, ou dans un autre onglet).
+let enCours = false;
+async function relire(revenu) {
+  if (enCours) return;
+  enCours = true;
   clearTimeout(attente);
   let encore = 15000;
   try {
-    const avant = JSON.stringify(moi);
-    if (moi.login || moi.code || !relire.lu) moi = await api('me');
+    const avant = JSON.stringify(moi), attendait = !!moi.code;
+    if (moi.login || moi.code || !relire.lu || revenu === true) moi = await api('me');
     relire.lu = true;
+    if (attendait && moi.login) dire('Connecté : bonjour ' + moi.login + ' !');
     if (moi.error) dire(moi.error, true);
     if (moi.code) encore = 3000;
     // un clic en cours sur « Vraiment ? » n'est pas effacé pour rien
@@ -181,12 +194,17 @@ async function relire() {
     const n = await api('now');
     $('now').textContent = n.playing ? `En ce moment : ${n.title} — ${n.composer}` + (n.authors.length ? `, version de ${n.authors.join(', ')}` : '') : 'La musique est arrêtée.';
   } catch (e) { $('now').textContent = e.message; }
-  attente = setTimeout(relire, document.hidden ? 60000 : encore);
+  enCours = false;
+  // pendant la connexion, l'onglet est caché par celui de Twitch : on ne ralentit pas
+  attente = setTimeout(relire, document.hidden && !moi.code ? 60000 : encore);
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) relire(true); });
+window.addEventListener('focus', () => relire(true));
 
 async function lireMorceaux() { morceaux = await api('works'); montrerMorceaux(); }
 
 $('search').oninput = montrerMorceaux;
+$('keywords').oninput = () => { brouillon.keywords = $('keywords').value; garder(); };
 $('change').onclick = () => { $('edit').hidden = true; $('choose').hidden = false; $('search').focus(); };
 $('from').onchange = essayer(() => ouvrir(brouillon.movement, +$('from').value, true));
 $('reset').onclick = essayer(() => ouvrir(brouillon.movement, brouillon.from, true));

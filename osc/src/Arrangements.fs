@@ -48,6 +48,13 @@ let nettoyer (nom: string) =
     let n = String.Join(" ", (if isNull nom then "" else nom).Split((null: char[]), StringSplitOptions.RemoveEmptyEntries)) |> String.filter (Char.IsControl >> not)
     if n.Length > 40 then n.Substring(0, 40) else n
 
+/// Mots clés écrits par un inconnu : des mots seulement (lettres, chiffres, trait d'union), courts, 12 au plus ; le reste est laissé.
+let motsSurs (texte: string) =
+    texte.Normalize().ToLowerInvariant().Split([| ','; ';'; ' '; '#'; '\n'; '\t'; '\''; '’' |], StringSplitOptions.RemoveEmptyEntries)
+    |> List.ofArray |> List.map (fun m -> m.Trim '-')
+    |> List.filter (fun m -> m.Length >= 2 && m.Length <= 24 && m |> Seq.forall (fun c -> Char.IsLetterOrDigit c || c = '-'))
+    |> List.distinct |> List.truncate 12
+
 let private meme (a: string) (b: string) = String.Equals(a, b, StringComparison.OrdinalIgnoreCase)
 let private uniques (noms: string list) = noms |> List.fold (fun acc n -> if List.exists (meme n) acc then acc else acc @ [ n ]) []
 
@@ -149,7 +156,7 @@ type Registre(chemin: string) =
     /// Un arrangement entier, envoyé depuis la page par ce compte : ses sons et son mixage, ceux de l'origine compris. Il attend devant la playlist,
     /// après ceux qu'on a envoyés avant lui. Un seul à la fois par compte : le nouveau prend la place de celui qui attendait encore. Rend aussi
     /// s'il en a remplacé un.
-    member _.Submit(movement: string, base': int, sounds: Map<string, string>, mix: Map<string, Dosage>, author: string, owner: string) =
+    member _.Submit(movement: string, base': int, sounds: Map<string, string>, mix: Map<string, Dosage>, author: string, owner: string, keywords: string list) =
         lock verrou (fun () ->
             let origine =
                 if base' = 0 then None
@@ -166,7 +173,7 @@ type Registre(chemin: string) =
                 @ (ote (snd depart) mix |> List.map (fun v -> changement v "" (Some(mix.TryFind v |> Option.defaultValue dosageNeutre))))
             let a =
                 { Id = f.Next; Movement = movement; Sounds = sounds; Mix = mix; Authors = [ author ]; From = base'; Changes = changements
-                  Keywords = []; Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = owner }
+                  Keywords = (match origine with Some o when keywords.IsEmpty -> o.Keywords | _ -> keywords); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = owner }
             let ancien = f.Queue |> List.tryFind (fun id -> match trouver id with Some x -> x.Owner = owner && x.Plays = 0 | None -> false)
             let file =
                 match ancien with
