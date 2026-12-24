@@ -365,6 +365,10 @@ type Service(config: Config, racine: string) =
                     elif suiteDAbord then
                         suiteDAbord <- false
                         None
+                    elif arrangements.FirstIsSubmitted then
+                        match arrangements.Take() with
+                        | Some a -> jouerArrangement a
+                        | None -> prendre ()
                     elif not demandes.IsEmpty then
                         let d = lock verrou (fun () -> (let d = demandes.Head in demandes <- demandes.Tail; d))
                         // une autre demande par mots remplace le fil ; un passage ou un morceau choisi à la main s'y glisse
@@ -413,14 +417,15 @@ type Service(config: Config, racine: string) =
                                         annoncer m
                                         Some(a, m.Mid)
                                 permis ()
-                        | Some a ->
-                            match trouver a.Movement with
-                            | Some m ->
-                                annoncer m
-                                Some(Some a, m.Mid)
-                            | None ->
-                                eprintfn "music: A%d skipped, %s is not in the bank" a.Id a.Movement
-                                prendre ()
+                        | Some a -> jouerArrangement a
+                and jouerArrangement (a: Arrangements.Arrangement) =
+                    match trouver a.Movement with
+                    | Some m ->
+                        annoncer m
+                        Some(Some a, m.Mid)
+                    | None ->
+                        eprintfn "music: A%d skipped, %s is not in the bank" a.Id a.Movement
+                        prendre ()
                 and jouerDemande (d: Asked) =
                     match trouver d.Movement, (if d.Arrangement > 0 then arrangements.Find d.Arrangement else None) with
                     | Some _, None when d.Arrangement > 0 -> prendre ()   // supprimé depuis
@@ -913,6 +918,73 @@ type Service(config: Config, racine: string) =
                         Signature = resultat |> Option.map arrangements.Signature |> Option.defaultValue "" })
             arrangementsChanges ()
             this.Voices(movement, (match resultat with Some a -> a.Id | None -> 0))
+
+    // ---- la page des spectateurs (Page.fs) : morceaux validés seulement, et rien de ce qui se passe dans le serveur
+
+    member private _.Valide(movement: string) =
+        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> m.Statut = "validated" && cle m.Mid = movement) with
+        | Some m -> m
+        | None -> raise (Arrangements.Spectateur "Ce morceau n'est pas disponible.")
+
+    member _.PageWorks() =
+        let tous = arrangements.All()
+        Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
+        |> List.map (fun m ->
+            {| movement = cle m.Mid; title = m.Titre; composer = m.Compositeur; seconds = m.Duree
+               versions = tous |> List.filter (fun a -> a.Movement = cle m.Mid) |> List.truncate 30 |> List.map (fun a -> {| id = a.Id; authors = arrangements.Credits a |> List.truncate 4 |}) |})
+
+    member this.PageVoices(movement: string, from: int) =
+        let m = this.Valide movement
+        if from <> 0 && not (arrangements.All() |> List.exists (fun a -> a.Id = from && a.Movement = cle m.Mid)) then raise (Arrangements.Spectateur "Cette version n'existe plus.")
+        let v = this.Voices(movement, from)
+        {| movement = movement; title = v.title; from = from
+           voices = v.voices |> List.map (fun x -> {| voice = x.Voice; name = x.Name; original = x.Sound; chosen = x.Chosen; mix = x.Mix; lowest = x.Lowest; highest = x.Highest |})
+           sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; lowest = s.Lowest; highest = s.Highest |}) |}
+
+    member _.PageNow() =
+        let titre, compositeur = mouvementJoue |> Option.map (fun m -> m.Titre, m.Compositeur) |> Option.defaultValue ("", "")
+        let joue = etat.Playing && etat.Movement <> ""
+        {| playing = joue; title = (if joue then titre else ""); composer = (if joue then compositeur else "")
+           authors = (if joue then entendu |> Option.map arrangements.Credits |> Option.defaultValue [] |> List.truncate 4 else []) |}
+
+    /// Les arrangements envoyés par ce compte, le dernier d'abord. ahead : combien passent avant lui ; -1 : il n'attend plus.
+    member _.PageMine(owner: string) =
+        let titres = Doctor.mouvementsDe racine |> List.map (fun m -> cle m.Mid, m.Titre) |> Map.ofList
+        let file = arrangements.Queue
+        arrangements.All() |> List.filter (fun a -> owner <> "" && a.Owner = owner) |> List.truncate 20
+        |> List.map (fun a ->
+            {| id = a.Id; movement = a.Movement; title = titres.TryFind a.Movement |> Option.defaultValue a.Movement; plays = a.Plays
+               ahead = (List.tryFindIndex ((=) a.Id) file |> Option.defaultValue -1)
+               playing = (etat.Playing && (entendu |> Option.map (fun e -> e.Id)) = Some a.Id) |})
+
+    /// Un arrangement entier, envoyé depuis la page. Tout est vérifié ici : la page peut envoyer n'importe quoi. Rend son titre, combien passent avant,
+    /// et s'il en remplace un qui attendait.
+    member this.Submit(movement: string, from: int, sounds: Map<string, string>, mix: Map<string, Instrumentation.Dosage>, author: string, owner: string) =
+        let m = this.Valide movement
+        let fichier = joue m
+        let originales = Instrumentation.voixPour racine fichier |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
+        let connus = Instrumentation.lireCatalogue racine
+        for v in Seq.append (Map.toSeq sounds |> Seq.map fst) (Map.toSeq mix |> Seq.map fst) do
+            if not (originales.ContainsKey v) then raise (Arrangements.Spectateur "Cette voix n'existe pas dans ce morceau.")
+        for s in sounds.Values do if not (connus.ContainsKey s) then raise (Arrangements.Spectateur "Ce son n'existe pas.")
+        let sons = sounds |> Map.filter (fun v s -> originales[v].Son <> s)
+        let voix = Instrumentation.voixAvec sons racine fichier |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
+        let borner a b x = max a (min b x)
+        let dosages =
+            mix |> Map.map (fun nom d ->
+                let v = voix[nom]
+                ({ Level = borner Instrumentation.ecartMin (Instrumentation.niveauPossible v) d.Level
+                   Reverb = borner 0 127 (v.Rendu.Salle + borner -127 127 d.Reverb) - v.Rendu.Salle
+                   Pan = borner -100 100 (v.Place + borner -200 200 d.Pan) - v.Place }: Instrumentation.Dosage))
+            |> Map.filter (fun _ d -> d <> Instrumentation.dosageNeutre)
+        let a, remplace = arrangements.Submit(cle m.Mid, from, sons, dosages, author, owner)
+        arrangementsChanges ()
+        {| id = a.Id; title = m.Titre; ahead = (List.tryFindIndex ((=) a.Id) arrangements.Queue |> Option.defaultValue 0); replaced = remplace |}
+
+    member _.RemoveMine(id: int, owner: string) =
+        match arrangements.Find id with
+        | Some a when owner <> "" && a.Owner = owner -> arrangements.Remove id; arrangementsChanges ()
+        | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
 
     member _.PlayArrangement(id: int) =
         arrangements.Enqueue(id, true)

@@ -48,8 +48,13 @@ type MusicConfig =
       /// pour le dock
       Monitor: bool }
 
+/// Page des spectateurs (Page.fs), ouverte à Internet. Listen (PAGE_LISTEN) : unix:<chemin> derrière Caddy, 127.0.0.1:<port> pour un essai,
+/// vide : pas de page. Host (PAGE_HOST) : son nom public ; vide pour un essai sans HTTPS.
+type PageConfig = { Listen: string; Host: string }
+
 type Config =
     { Twitch: TwitchConfig
+      Page: PageConfig
       Port: int
       OscHost: string
       OscPort: int
@@ -100,6 +105,7 @@ let load () : Config =
           OAuthRedirectUri = env "OAUTH_REDIRECT_URI" "http://localhost:3000/oauth/callback"
           IdUrl = env "TWITCH_ID_URL" "https://id.twitch.tv"
           ApiUrl = env "TWITCH_API_URL" "https://api.twitch.tv" }
+      Page = { Listen = env "PAGE_LISTEN" ""; Host = env "PAGE_HOST" "" }
       Port = envInt "PORT" 3000
       OscHost = env "OSC_HOST" "127.0.0.1"
       OscPort = envInt "OSC_PORT" 9000

@@ -33,6 +33,10 @@ services:
         required: false
     environment:
       CHAT_TOKEN_FILE: /srv/state/chat-token.json
+      # page des spectateurs : seulement si PAGE_HOST (son nom public) est donné, dans server/.env ; pas de port, un fichier
+      # socket partagé avec le service page
+      PAGE_HOST: ${PAGE_HOST:-}
+      PAGE_LISTEN: ${PAGE_HOST:+unix:/run/page/page.sock}
     volumes:
       - ./state:/srv/state
       - ../../stream-midi:/srv/stream-midi
@@ -44,3 +48,42 @@ services:
       # le cerveau, compilé sur le Mac (dotnet publish osc -r linux-arm64 --self-contained) et recopié dans
       # server/brain : déployé sans compiler sur Oracle ; ce dossier doit exister, sinon le conteneur démarre sans cerveau
       - ./brain:/srv/brain:ro
+      - page-socket:/run/page
+
+  # La porte de la page des spectateurs : Caddy (HTTPS), seul conteneur ouvert à Internet. `docker compose --profile page up -d`.
+  # Il ne voit que le fichier socket de la page : ni le dock, ni la banque, ni les tokens, ni le réseau du conteneur music.
+  page:
+    image: caddy:2.10-alpine
+    profiles: [page]
+    restart: unless-stopped
+    environment:
+      PAGE_HOST: ${PAGE_HOST:-}
+    ports:
+      - "80:80"
+      - "443:443"
+    networks: [page]
+    # à côté du relais, jamais sur les cœurs du son
+    cpuset: "2,3"
+    mem_limit: 192m
+    pids_limit: 100
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: { max-size: 5m, max-file: "2" }
+    volumes:
+      - ./page/Caddyfile:/etc/caddy/Caddyfile:ro
+      - page-socket:/run/page:ro
+      # certificats : à garder d'un démarrage à l'autre
+      - page-data:/data
+      - page-config:/config
+
+networks:
+  page:
+
+volumes:
+  page-socket:
+  page-data:
+  page-config:

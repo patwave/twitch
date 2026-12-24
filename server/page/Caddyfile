@@ -1,0 +1,28 @@
+# La seule porte ouverte à Internet : le HTTPS de la page des spectateurs, rien d'autre (osc/src/Page.fs).
+{
+	# pas d'interface d'administration
+	admin off
+	servers {
+		max_header_size 16KB
+		timeouts {
+			read_header 10s
+			read_body 10s
+			write 30s
+			idle 1m
+		}
+	}
+}
+
+{$PAGE_HOST} {
+	request_body {
+		max_size 16KB
+	}
+	reverse_proxy unix//run/page/page.sock {
+		# l'adresse vue par Caddy, jamais celle que le visiteur prétend avoir : elle sert aux limites de débit
+		header_up X-Forwarded-For {remote_host}
+	}
+	header {
+		-Server
+		-Via
+	}
+}

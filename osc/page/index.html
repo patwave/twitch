@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>L'atelier des arrangements</title>
+  <link rel="stylesheet" href="page.css">
+  <script src="page.js" defer></script>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>L'atelier des arrangements</h1>
+      <p id="now" role="status">…</p>
+    </div>
+    <div id="account"></div>
+  </header>
+
+  <main>
+    <section id="login" hidden>
+      <h2>Se connecter</h2>
+      <p>La connexion sert seulement à signer votre arrangement. Aucun droit n'est demandé sur votre compte.</p>
+      <div id="loginCode"></div>
+    </section>
+
+    <section id="mine" hidden>
+      <h2>Mes arrangements</h2>
+      <ul id="mineList"></ul>
+    </section>
+
+    <section id="choose">
+      <h2><span class="step">1</span> Choisir un morceau</h2>
+      <input id="search" type="search" placeholder="Titre ou compositeur" aria-label="Chercher un morceau" autocomplete="off">
+      <ul id="works"></ul>
+    </section>
+
+    <section id="edit" hidden>
+      <h2><span class="step">2</span> Choisir les instruments</h2>
+      <div class="piece">
+        <div><strong id="pieceTitle"></strong><br><span id="pieceComposer" class="soft"></span></div>
+        <button id="change" type="button">Changer de morceau</button>
+      </div>
+      <label class="from" id="fromLine">Partir de <select id="from"></select></label>
+      <div id="voices"></div>
+      <div class="send">
+        <p id="summary" class="soft"></p>
+        <button id="reset" type="button">Tout remettre</button>
+        <button id="send" type="button" class="primary">Envoyer</button>
+      </div>
+      <p class="soft">On l'entend pour la première fois sur le stream, juste après le morceau en cours. Le stream a jusqu'à 30 secondes de retard.</p>
+    </section>
+    <p id="message" role="alert"></p>
+  </main>
+</body>
+</html>

@@ -118,6 +118,8 @@ Twitch EventSub envoie les webhooks sur une URL **publique en HTTPS**. Ngrok cr�
    - **OAuth** (optionnel) : si tu veux renouveler le token via la page en passant par ngrok, mettre dans la console Twitch et dans `OAUTH_REDIRECT_URI` : `https://xxxx-xx-xx-xx.ngrok-free.app/oauth/callback`.
 5. **Note** : en gratuit, ngrok affiche parfois une page « Visit Site » avant d'atteindre ton app. Les serveurs Twitch qui envoient les webhooks peuvent recevoir cette page au lieu du JSON. Si les événements EventSub n'arrivent pas, essayer un autre tunnel (ex. [localtunnel](https://github.com/localtunnel/localtunnel) : `npx localtunnel --port 3000`) ou un plan ngrok qui supprime cette page.
 
+**Le dock n'est pas visible par ngrok** : il n'a pas de mot de passe. Ce qui arrive par un tunnel ne trouve que `/webhooks/twitch` et `/oauth/…`, tout le reste répond 404.
+
 En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui fait les deux), `ngrok http 3000` dans un autre, puis utiliser l'URL HTTPS ngrok pour les webhooks (et éventuellement OAuth).
 
 ---

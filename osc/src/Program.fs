@@ -122,6 +122,17 @@ let main args =
                 do! suite.Invoke ctx
             else do! suite.Invoke ctx
         } :> Task) |> ignore
+    // par un tunnel (ngrok), seul Twitch a quelque chose à faire ici : le dock n'a pas de mot de passe, il ne répond que sur ce poste et
+    // son réseau. Un nom étranger qui pointe vers ce poste (DNS rebinding) est refusé de même.
+    app.Use(fun (ctx: HttpContext) (suite: RequestDelegate) ->
+        task {
+            let hote = ctx.Request.Host.Host
+            let local = hote = "localhost" || hote.EndsWith ".local" || fst (Net.IPAddress.TryParse(hote.Trim('[', ']'))) || not (hote.Contains '.')
+            let chemin = ctx.Request.Path
+            if (local && not (ctx.Request.Headers.ContainsKey "X-Forwarded-For")) || chemin.StartsWithSegments(PathString "/webhooks") || chemin.StartsWithSegments(PathString "/oauth") then
+                do! suite.Invoke ctx
+            else ctx.Response.StatusCode <- 404
+        } :> Task) |> ignore
     app.UseDefaultFiles().UseStaticFiles() |> ignore
     app.MapGet("/health", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| ok = true |})) |> ignore
     if not chatDistant then
@@ -262,6 +273,28 @@ let main args =
         | Some music ->
             commandes <- Some(Commands.creer music)
             ecouter <- fun nom message -> music.Listen(nom, message)
+            // la page où les spectateurs préparent leurs arrangements : un serveur web à part, qui n'a que ces actions
+            let voixLues = Collections.Concurrent.ConcurrentDictionary<string * int, DateTime * obj>()
+            let pagePublique =
+                Page.start config
+                    { Works = fun () -> box (music.PageWorks())
+                      Voices = fun mouvement version ->
+                        match voixLues.TryGetValue((mouvement, version)) with
+                        | true, (quand, v) when DateTime.UtcNow - quand < TimeSpan.FromMinutes 1.0 -> v
+                        | _ ->
+                            let v = box (music.PageVoices(mouvement, version))
+                            if voixLues.Count > 300 then voixLues.Clear()
+                            voixLues[(mouvement, version)] <- (DateTime.UtcNow, v)
+                            v
+                      Now = fun () -> box (music.PageNow())
+                      Mine = fun id -> box (music.PageMine id)
+                      Submit = fun mouvement version sons mix qui ->
+                        let r = music.Submit(mouvement, version, sons, mix, qui.Login, qui.Id)
+                        if not r.replaced then Chat.say $"{qui.Login} a préparé un arrangement : {r.title}. On l'entend bientôt !"
+                        box r
+                      Remove = fun id qui -> music.RemoveMine(id, qui.Id) }
+                    (fun u -> Followers.isAllowed u.Id || (config.Chat.Channel <> "" && String.Equals(u.Login, config.Chat.Channel, StringComparison.OrdinalIgnoreCase)))
+            pagePublique |> Option.iter (fun p -> app.Lifetime.ApplicationStopping.Register(fun () -> p.StopAsync(TimeSpan.FromSeconds 2.0).Wait()) |> ignore)
             // charge du serveur et décrochages du son (MUSIC_MONITOR=true, sur Oracle), pour le dock
             let moniteur = Monitor.start config.Music.Monitor
             app.MapGet("/api/music/server", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Monitor.snapshot moniteur))) |> ignore

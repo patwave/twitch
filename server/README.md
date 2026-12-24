@@ -55,6 +55,37 @@ Disposition sur le serveur, comme sous `~/repo` sur le Mac : `~/twitch` (ce dép
 Tunnel depuis le Mac, puis le dock comme en local : `ssh -x -N -L 3000:127.0.0.1:3000 opc@<ip>`
 (le dock d'OBS sur `http://127.0.0.1:3000/music.html`, après avoir arrêté le serveur de musique du Mac).
 
+## La page des spectateurs
+
+« L'atelier des arrangements » : un spectateur se connecte avec Twitch, choisit un morceau, ses instruments et le mixage, puis envoie. Son
+arrangement signé passe juste après le morceau en cours ; une ligne l'annonce dans le chat. Un seul en attente par personne (un nouvel envoi
+remplace le précédent) ; il faut suivre la chaîne. Le dock le montre comme les autres et peut le supprimer.
+
+```
+Internet ──443──► conteneur page : Caddy (HTTPS) ──fichier socket──► conteneur music : page (osc/src/Page.fs)
+                                                                     le dock (port 3000) n'est pas joignable par là
+```
+
+Protections :
+- **Caddy seul est ouvert à Internet**, dans un conteneur en lecture seule, sans droits, sans secret, sur un autre réseau que la musique. Il ne
+  partage avec elle qu'un fichier socket, derrière lequel il n'y a que les actions de la page.
+- **Connexion chez Twitch, sans aucun droit demandé** : le mot de passe n'est jamais vu ici, et le token est révoqué dès que le compte est connu.
+  Séances de 12 h en mémoire, cookie inaccessible au JavaScript et aux autres sites.
+- **Aucun texte libre** : on choisit parmi les morceaux validés, leurs voix et les sons du catalogue ; tout est revérifié sur le serveur.
+- **Limites** : 240 requêtes par minute et 6 connexions en 10 min par adresse, 6 envois en 10 min par compte, corps de 16 Ko au plus.
+- Aucune bibliothèque extérieure dans la page, et le navigateur a l'ordre de n'en charger aucune (Content-Security-Policy).
+
+Mise en service (le chat doit être connecté sur ce serveur, c'est lui qui connaît les followers) :
+
+1. Un nom de domaine qui pointe vers l'adresse du serveur (Caddy obtient seul le certificat).
+2. Ports 80 et 443 en TCP, ouverts dans la *Security List* d'Oracle et dans le pare-feu du serveur ; aucun autre.
+3. Fermer aux conteneurs l'adresse des métadonnées d'Oracle, qui décrit la machine (à refaire à chaque démarrage du serveur) :
+   `sudo iptables -I DOCKER-USER -d 169.254.169.254 -j DROP`
+4. `PAGE_HOST=<nom>` dans `~/twitch/server/.env`, puis `docker compose --profile page up -d`.
+5. Vérifier : `https://<nom>/` montre la page, `https://<nom>/music.html` et `https://<nom>/api/music/state` répondent 404.
+
+Fermer la page sans toucher à la musique : `docker compose stop page`.
+
 ## Le Mac suit le cerveau
 
 Le serveur de musique d'Oracle est le **cerveau** : il décide quoi jouer. Celui du Mac le **suit** : son Pd

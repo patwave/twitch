@@ -14,6 +14,9 @@ open System.IO
 open System.Text.Json
 open Instrumentation
 
+/// Un refus à expliquer au spectateur, en français ; toute autre erreur reste dans le journal du serveur.
+exception Spectateur of string
+
 /// Sound "" : retour au son du descriptif ; Mix : le mixage de la voix, null si c'est le son qui change.
 type Change = { Author: string; Voice: string; Sound: string; Mix: Dosage option; At: DateTime }
 
@@ -29,7 +32,8 @@ type Arrangement =
       Created: DateTime
       Plays: int
       LastPlayed: DateTime
-      Removed: bool }
+      Removed: bool
+      Owner: string }               // compte Twitch qui l'a envoyé depuis la page (Page.fs) : il passe devant les autres ; "" : fait au dock
 
 /// Ce qu'on change d'une voix.
 type Quoi =
@@ -57,7 +61,7 @@ type Registre(chemin: string) =
                 let lu = JsonSerializer.Deserialize<Fichier>(File.ReadAllText chemin)
                 // écrit avant les mots clés ou le mixage : champs absents
                 let sinon (d: 'a) (x: 'a) = if isNull (box x) then d else x
-                { lu with Items = lu.Items |> List.map (fun a -> { a with Keywords = sinon [] a.Keywords; Mix = sinon Map.empty a.Mix }) }
+                { lu with Items = lu.Items |> List.map (fun a -> { a with Keywords = sinon [] a.Keywords; Mix = sinon Map.empty a.Mix; Owner = sinon "" a.Owner }) }
             with e ->
                 // illisible : mis de côté, jamais écrasé
                 let cote = chemin + ".broken-" + DateTime.Now.ToString "yyyyMMdd-HHmmss-fff"
@@ -138,9 +142,44 @@ type Registre(chemin: string) =
                 | _ ->
                     let a =
                         { Id = f.Next; Movement = movement; Sounds = fst apres; Mix = snd apres; Authors = [ auteur ]; From = base'; Changes = [ changement ]
-                          Keywords = (match origine with Some o -> o.Keywords | None -> []); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false }
+                          Keywords = (match origine with Some o -> o.Keywords | None -> []); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = "" }
                     ecrire { Next = f.Next + 1; Items = f.Items @ [ a ]; Queue = f.Queue @ [ a.Id ] }
                     Some a)
+
+    /// Un arrangement entier, envoyé depuis la page par ce compte : ses sons et son mixage, ceux de l'origine compris. Il attend devant la playlist,
+    /// après ceux qu'on a envoyés avant lui. Un seul à la fois par compte : le nouveau prend la place de celui qui attendait encore. Rend aussi
+    /// s'il en a remplacé un.
+    member _.Submit(movement: string, base': int, sounds: Map<string, string>, mix: Map<string, Dosage>, author: string, owner: string) =
+        lock verrou (fun () ->
+            let origine =
+                if base' = 0 then None
+                else
+                    match trouver base' with
+                    | Some o when not o.Removed && o.Movement = movement -> Some o
+                    | _ -> raise (Spectateur "La version de départ n'existe plus, choisissez-en une autre.")
+            let depart = origine |> Option.map (fun o -> o.Sounds, o.Mix) |> Option.defaultValue (Map.empty, Map.empty)
+            if (sounds, mix) = depart || (sounds.IsEmpty && mix.IsEmpty) then raise (Spectateur "Rien n'a changé : choisissez au moins un autre son ou un autre réglage.")
+            let ote (avant: Map<string, 'a>) (apres: Map<string, 'a>) = Set.union (avant |> Map.toList |> List.map fst |> set) (apres |> Map.toList |> List.map fst |> set) |> Set.filter (fun v -> avant.TryFind v <> apres.TryFind v) |> Set.toList
+            let changement v s m = { Author = author; Voice = v; Sound = s; Mix = m; At = DateTime.UtcNow }
+            let changements =
+                (ote (fst depart) sounds |> List.map (fun v -> changement v (sounds.TryFind v |> Option.defaultValue "") None))
+                @ (ote (snd depart) mix |> List.map (fun v -> changement v "" (Some(mix.TryFind v |> Option.defaultValue dosageNeutre))))
+            let a =
+                { Id = f.Next; Movement = movement; Sounds = sounds; Mix = mix; Authors = [ author ]; From = base'; Changes = changements
+                  Keywords = []; Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = owner }
+            let ancien = f.Queue |> List.tryFind (fun id -> match trouver id with Some x -> x.Owner = owner && x.Plays = 0 | None -> false)
+            let file =
+                match ancien with
+                | Some id -> f.Queue |> List.map (fun x -> if x = id then a.Id else x)
+                | None ->
+                    let envoyes = f.Queue |> List.takeWhile (fun id -> match trouver id with Some x -> x.Owner <> "" | None -> false)
+                    envoyes @ [ a.Id ] @ List.skip envoyes.Length f.Queue
+            let items = f.Items |> List.map (fun x -> if Some x.Id = ancien then { x with Removed = true } else x)
+            ecrire { Next = f.Next + 1; Items = items @ [ a ]; Queue = file }
+            a, ancien.IsSome)
+
+    /// Le premier de la playlist a été envoyé depuis la page : il passe avant tout le reste.
+    member _.FirstIsSubmitted = match f.Queue with id :: _ -> (match trouver id with Some a -> a.Owner <> "" && not a.Removed | None -> false) | [] -> false
 
     /// Ses mots clés, séparés par des virgules ou des espaces ; ils se changent même une fois l'arrangement validé.
     member _.SetKeywords(id: int, texte: string) =

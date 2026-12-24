@@ -1,0 +1,382 @@
+/// La page des spectateurs : chacun y prépare un arrangement dans son coin, puis l'envoie dans la playlist. C'est la seule partie du
+/// serveur ouverte à Internet, donc un serveur web à part : il n'a que les routes ci-dessous, aucune du dock. Sur Oracle il écoute sur un
+/// fichier socket que seul Caddy (HTTPS, server/page/) peut ouvrir ; il n'y a pas de port.
+///
+/// Sécurité :
+/// - connexion par code chez Twitch (device code), sans demander aucun droit ; le token est révoqué dès qu'on connaît le compte ;
+/// - séance : 256 bits au hasard dans un cookie HttpOnly, SameSite=Strict, Secure ; le serveur n'en garde que l'empreinte ;
+/// - une action exige du JSON venu de la page elle-même (Sec-Fetch-Site) : un autre site ne peut pas agir à la place de quelqu'un ;
+/// - le spectateur n'écrit aucun texte libre : il choisit des voix et des sons connus, vérifiés par Music.Submit ;
+/// - tout est compté et borné : requêtes, connexions, envois, taille des corps, séances en mémoire ;
+/// - une erreur imprévue ne dit rien de plus que « ça n'a pas marché ».
+module TwitchOsc.Page
+
+open System
+open System.Collections.Concurrent
+open System.Collections.Generic
+open System.IO
+open System.Net
+open System.Net.Http
+open System.Security.Cryptography
+open System.Text
+open System.Text.Json
+open System.Threading.Tasks
+open Microsoft.AspNetCore.Builder
+open Microsoft.AspNetCore.Hosting
+open Microsoft.AspNetCore.Http
+open Microsoft.AspNetCore.Server.Kestrel.Core
+open Microsoft.Extensions.Hosting
+open Microsoft.Extensions.Logging
+open TwitchOsc.Config
+
+/// Au plus `max` fois par `fenetre` pour une même clé. Trop de clés à la fois : on refuse, la mémoire reste bornée.
+type Compteur(max: int, fenetre: TimeSpan, maintenant: unit -> DateTime) =
+    let passages = Dictionary<string, Queue<DateTime>>()
+    member _.Passe(cle: string) =
+        lock passages (fun () ->
+            let limite = maintenant () - fenetre
+            let vider (q: Queue<DateTime>) = while q.Count > 0 && q.Peek() <= limite do q.Dequeue() |> ignore
+            if passages.Count >= 5000 && not (passages.ContainsKey cle) then
+                for e in List.ofSeq passages do
+                    vider e.Value
+                    if e.Value.Count = 0 then passages.Remove e.Key |> ignore
+            match passages.TryGetValue cle with
+            | true, q ->
+                vider q
+                if q.Count >= max then false else (q.Enqueue(maintenant ()); true)
+            | _ when passages.Count >= 5000 -> false
+            | _ ->
+                passages[cle] <- Queue [ maintenant () ]
+                true)
+
+type User = { Id: string; Login: string }
+
+type private Attente = { Code: string; Url: string; Fin: DateTime; mutable Qui: User option; mutable Erreur: string }
+
+type private Seance = { Qui: User; Expire: DateTime }
+
+let private empreinte (jeton: string) = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes jeton))
+let private nouveauJeton () = Convert.ToHexString(RandomNumberGenerator.GetBytes 32)
+
+/// Connexions et séances, en mémoire : un redémarrage du serveur demande de se reconnecter.
+type Comptes(twitch: TwitchConfig, maintenant: unit -> DateTime) =
+    let http = new HttpClient(BaseAddress = Uri twitch.IdUrl, Timeout = TimeSpan.FromSeconds 10.0, MaxResponseContentBufferSize = 65536L)
+    let attentes = ConcurrentDictionary<string, Attente>()
+    let seances = ConcurrentDictionary<string, Seance>()
+    let duree = TimeSpan.FromHours 12.0
+
+    let poster (chemin: string) (champs: (string * string) list) =
+        task {
+            use form = new FormUrlEncodedContent([ for k, v in champs -> KeyValuePair(k, v) ])
+            use! res = http.PostAsync(chemin, form)
+            let! corps = res.Content.ReadAsStringAsync()
+            let json = try JsonDocument.Parse(corps).RootElement with _ -> JsonDocument.Parse("{}").RootElement
+            return int res.StatusCode, json
+        }
+    let texte (json: JsonElement) (cle: string) =
+        match json.TryGetProperty cle with
+        | true, v when v.ValueKind = JsonValueKind.String -> v.GetString()
+        | _ -> ""
+    let entier (json: JsonElement) (cle: string) defaut =
+        match json.TryGetProperty cle with
+        | true, v when v.ValueKind = JsonValueKind.Number -> v.GetInt32()
+        | _ -> defaut
+
+    /// À qui est ce token ; il est révoqué ensuite, on n'en a plus besoin.
+    let identifier (acces: string) =
+        task {
+            use req = new HttpRequestMessage(HttpMethod.Get, "/oauth2/validate")
+            req.Headers.Add("Authorization", $"OAuth {acces}")
+            use! res = http.SendAsync req
+            res.EnsureSuccessStatusCode() |> ignore
+            let! corps = res.Content.ReadAsStringAsync()
+            let json = JsonDocument.Parse(corps).RootElement
+            try
+                let! _ = poster "/oauth2/revoke" [ "client_id", twitch.ClientId; "token", acces ]
+                ()
+            with _ -> ()
+            let u = { Id = texte json "user_id"; Login = texte json "login" }
+            let sain = u.Id <> "" && u.Id |> Seq.forall Char.IsAsciiDigit && u.Login <> "" && u.Login.Length <= 40 && u.Login |> Seq.forall (fun c -> Char.IsAsciiLetterOrDigit c || c = '_')
+            // le token doit avoir été donné à cette application
+            return if sain && texte json "client_id" = twitch.ClientId then Some u else None
+        }
+
+    let suivre (codeAppareil: string) (intervalle: int) (a: Attente) =
+        task {
+            let mutable encours = true
+            let mutable pas = max 1 intervalle
+            while encours do
+                do! Task.Delay(TimeSpan.FromSeconds(float pas))
+                if maintenant () > a.Fin then
+                    a.Erreur <- "Le code a expiré, recommencez."
+                    encours <- false
+                else
+                    try
+                        let! statut, json =
+                            poster "/oauth2/token" [ "client_id", twitch.ClientId; "scopes", ""; "device_code", codeAppareil; "grant_type", "urn:ietf:params:oauth:grant-type:device_code" ]
+                        if statut = 200 then
+                            encours <- false
+                            match! identifier (texte json "access_token") with
+                            | Some u -> a.Qui <- Some u
+                            | None -> a.Erreur <- "Twitch n'a pas confirmé le compte, recommencez."
+                        elif statut = 429 || texte json "message" = "slow_down" then pas <- min 60 (pas * 2)
+                        elif statut < 500 && texte json "message" <> "authorization_pending" then
+                            encours <- false
+                            a.Erreur <- "La connexion a été refusée, recommencez."
+                    with _ -> if not encours then a.Erreur <- "Twitch ne répond pas, recommencez."
+        }
+
+    let nettoyer () =
+        for e in attentes do if maintenant () > e.Value.Fin.AddMinutes 1.0 then attentes.TryRemove e.Key |> ignore
+        for e in seances do if maintenant () > e.Value.Expire then seances.TryRemove e.Key |> ignore
+
+    member _.Qui(jeton: string) =
+        match seances.TryGetValue(empreinte jeton) with
+        | true, s when maintenant () < s.Expire -> Some s.Qui
+        | _ -> None
+
+    /// Commence une connexion : le jeton à mettre dans le cookie, et le code à montrer.
+    member _.Commencer() =
+        task {
+            nettoyer ()
+            if twitch.ClientId = "" then return raise (Arrangements.Spectateur "La connexion n'est pas encore configurée.")
+            elif attentes.Count >= 50 || seances.Count >= 2000 then return raise (Arrangements.Spectateur "Trop de connexions en même temps, réessayez dans quelques minutes.")
+            else
+                let! statut, json = poster "/oauth2/device" [ "client_id", twitch.ClientId; "scopes", "" ]
+                let url = texte json "verification_uri"
+                if statut <> 200 || not (url.StartsWith("https://www.twitch.tv/", StringComparison.Ordinal)) then
+                    return raise (Arrangements.Spectateur "Twitch ne répond pas, réessayez dans un moment.")
+                else
+                    let a =
+                        { Code = texte json "user_code"; Url = url; Qui = None; Erreur = ""
+                          Fin = maintenant().AddSeconds(float (min 1800 (entier json "expires_in" 600))) }
+                    let jeton = nouveauJeton ()
+                    attentes[empreinte jeton] <- a
+                    suivre (texte json "device_code") (entier json "interval" 5) a |> ignore
+                    return jeton, a.Code, a.Url
+        }
+
+    /// Où en est la connexion de ce jeton. Approuvée : une séance, avec un autre jeton.
+    member _.Avancer(jeton: string) =
+        let k = empreinte jeton
+        match attentes.TryGetValue k with
+        | true, a when a.Qui.IsSome ->
+            if fst (attentes.TryRemove k) then
+                let neuf = nouveauJeton ()
+                seances[empreinte neuf] <- { Qui = a.Qui.Value; Expire = maintenant () + duree }
+                Choice1Of3(neuf, a.Qui.Value)
+            else Choice3Of3 ""
+        | true, a when a.Erreur = "" -> Choice2Of3(a.Code, a.Url)
+        | true, a ->
+            attentes.TryRemove k |> ignore
+            Choice3Of3 a.Erreur
+        | _ -> Choice3Of3 ""
+
+    member _.Quitter(jeton: string) =
+        let k = empreinte jeton
+        seances.TryRemove k |> ignore
+        attentes.TryRemove k |> ignore
+
+/// Ce que la page peut faire du serveur de musique.
+type Musique =
+    { Works: unit -> obj
+      Voices: string -> int -> obj
+      Now: unit -> obj
+      Mine: string -> obj
+      Submit: string -> int -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> User -> obj
+      Remove: int -> User -> unit }
+
+/// Démarre le serveur de la page. `suiveur` : ce compte suit-il la chaîne (ou est-ce elle) ?
+let start (config: Config) (musique: Musique) (suiveur: User -> bool) : IHost option =
+    let page = config.Page
+    if page.Listen = "" then None
+    elif page.Listen.StartsWith "unix:" && page.Host = "" then
+        eprintfn "page: not started: PAGE_HOST is missing (the public name of the page)"
+        None
+    else
+        let socket = if page.Listen.StartsWith "unix:" then page.Listen.Substring 5 else ""
+        let https = page.Host <> ""
+        let maintenant () = DateTime.UtcNow
+        let comptes = Comptes(config.Twitch, maintenant)
+        let builder = WebApplication.CreateSlimBuilder()
+        builder.Logging.AddFilter("Microsoft", LogLevel.Warning) |> ignore
+        builder.WebHost.ConfigureKestrel(fun (o: KestrelServerOptions) ->
+            o.AddServerHeader <- false
+            o.Limits.MaxRequestBodySize <- Nullable 16384L
+            o.Limits.MaxRequestHeadersTotalSize <- 16384
+            o.Limits.MaxConcurrentConnections <- Nullable 200L
+            o.Limits.RequestHeadersTimeout <- TimeSpan.FromSeconds 10.0
+            if socket <> "" then
+                if File.Exists socket then File.Delete socket   // laissé par un arrêt brutal
+                o.ListenUnixSocket socket
+            else
+                match IPEndPoint.TryParse page.Listen with
+                // sans Caddy devant, jamais visible d'une autre machine
+                | true, e when IPAddress.IsLoopback e.Address -> o.Listen e
+                | _ -> failwithf "PAGE_LISTEN must be unix:<path> or 127.0.0.1:<port>, not %s" page.Listen) |> ignore
+        let app = builder.Build()
+
+        let nomCookie = if https then "__Host-page" else "page"
+        let cookie (ctx: HttpContext) (jeton: string) =
+            ctx.Response.Cookies.Append(nomCookie, jeton, CookieOptions(HttpOnly = true, Secure = https, SameSite = SameSiteMode.Strict, Path = "/", MaxAge = (if jeton = "" then TimeSpan.Zero else TimeSpan.FromHours 12.0)))
+        let jeton (ctx: HttpContext) =
+            match ctx.Request.Cookies.TryGetValue nomCookie with
+            | true, j when j.Length = 64 && j |> Seq.forall Char.IsAsciiHexDigit -> j
+            | _ -> ""
+        /// Qui demande : l'adresse que Caddy a vue (il réécrit cet en-tête) ; une adresse IPv6 compte pour tout son réseau.
+        let adresse (ctx: HttpContext) =
+            let brute = if socket <> "" then (string ctx.Request.Headers["X-Forwarded-For"]).Split(',') |> Array.last |> _.Trim() else string ctx.Connection.RemoteIpAddress
+            match IPAddress.TryParse brute with
+            | true, a when a.AddressFamily = Sockets.AddressFamily.InterNetworkV6 && not a.IsIPv4MappedToIPv6 -> Convert.ToHexString(a.GetAddressBytes(), 0, 8)
+            | true, a -> string (a.MapToIPv4())
+            | _ -> "?"
+
+        let requetes = Compteur(240, TimeSpan.FromMinutes 1.0, maintenant)
+        let connexions = Compteur(6, TimeSpan.FromMinutes 10.0, maintenant)
+        let connexionsTous = Compteur(60, TimeSpan.FromMinutes 10.0, maintenant)
+        let envois = Compteur(6, TimeSpan.FromMinutes 10.0, maintenant)
+
+        let repondre (ctx: HttpContext) (statut: int) (valeur: obj) : Task =
+            ctx.Response.StatusCode <- statut
+            ctx.Response.WriteAsJsonAsync valeur
+        let refuser (ctx: HttpContext) (statut: int) (message: string) = repondre ctx statut {| error = message |}
+
+        // pour toute requête : en-têtes, nom de la page, débit, origine
+        app.Use(fun (ctx: HttpContext) (suite: RequestDelegate) ->
+            task {
+                let h = ctx.Response.Headers
+                h["Content-Security-Policy"] <- "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                h["X-Content-Type-Options"] <- "nosniff"
+                h["Referrer-Policy"] <- "no-referrer"
+                h["Cross-Origin-Opener-Policy"] <- "same-origin"
+                h["Cross-Origin-Resource-Policy"] <- "same-origin"
+                h["Permissions-Policy"] <- "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+                if https then h["Strict-Transport-Security"] <- "max-age=31536000"
+                h.CacheControl <- "no-store"
+                let hote = ctx.Request.Host.Host
+                let bonHote = if https then String.Equals(hote, page.Host, StringComparison.OrdinalIgnoreCase) else hote = "localhost" || hote = "127.0.0.1"
+                let site = string ctx.Request.Headers["Sec-Fetch-Site"]
+                let origine = string ctx.Request.Headers.Origin
+                let memeSite =
+                    (site = "" || site = "same-origin")
+                    && (origine = "" || (match Uri.TryCreate(origine, UriKind.Absolute) with | true, u -> String.Equals(u.Authority, ctx.Request.Host.Value, StringComparison.OrdinalIgnoreCase) | _ -> false))
+                if not bonHote then ctx.Response.StatusCode <- 421
+                elif not (requetes.Passe(adresse ctx)) then do! refuser ctx 429 "Trop de requêtes, attendez une minute."
+                elif HttpMethods.IsPost ctx.Request.Method && not (memeSite && ctx.Request.HasJsonContentType()) then do! refuser ctx 403 "Requête refusée."
+                else
+                    try do! suite.Invoke ctx
+                    with
+                    | Arrangements.Spectateur m when not ctx.Response.HasStarted -> do! refuser ctx 400 m
+                    | :? Microsoft.AspNetCore.Http.BadHttpRequestException | :? JsonException when not ctx.Response.HasStarted -> do! refuser ctx 400 "Requête illisible."
+                    | :? OperationCanceledException -> ()
+                    | e ->
+                        eprintfn "page: %s %s: %s" ctx.Request.Method ctx.Request.Path.Value (e.GetBaseException().Message)
+                        if not ctx.Response.HasStarted then do! refuser ctx 500 "Ça n'a pas marché, réessayez."
+            } :> Task) |> ignore
+
+        // les trois fichiers de la page, lus une fois : aucun chemin ne vient du visiteur
+        for chemin, nom, genre in [ "/", "index.html", "text/html"; "/page.js", "page.js", "text/javascript"; "/page.css", "page.css", "text/css" ] do
+            let contenu = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
+            app.MapGet(chemin, RequestDelegate(fun ctx ->
+                ctx.Response.ContentType <- genre + "; charset=utf-8"
+                ctx.Response.Body.WriteAsync(contenu).AsTask())) |> ignore
+
+        let connecte (ctx: HttpContext) =
+            match comptes.Qui(jeton ctx) with
+            | Some u -> u
+            | None -> raise (Arrangements.Spectateur "Connectez-vous d'abord avec Twitch.")
+        let corps (ctx: HttpContext) =
+            task {
+                let! doc = JsonDocument.ParseAsync(ctx.Request.Body, JsonDocumentOptions(MaxDepth = 6), ctx.RequestAborted)
+                if doc.RootElement.ValueKind <> JsonValueKind.Object then raise (JsonException())
+                return doc.RootElement
+            }
+        let texte (e: JsonElement) (nom: string) =
+            match e.TryGetProperty nom with
+            | true, v when v.ValueKind = JsonValueKind.String && v.GetString().Length <= 120 -> v.GetString()
+            | true, _ -> raise (JsonException())
+            | _ -> ""
+        let entier (e: JsonElement) (nom: string) =
+            match e.TryGetProperty nom with
+            | true, v when v.ValueKind = JsonValueKind.Number -> (match v.TryGetInt32() with | true, n -> n | _ -> raise (JsonException()))
+            | true, _ -> raise (JsonException())
+            | _ -> 0
+        /// Les champs d'un objet, 40 au plus.
+        let champs (e: JsonElement) (nom: string) =
+            match e.TryGetProperty nom with
+            | true, v when v.ValueKind = JsonValueKind.Object ->
+                let l = v.EnumerateObject() |> Seq.truncate 41 |> List.ofSeq
+                if l.Length > 40 || l |> List.exists (fun p -> p.Name.Length > 120) then raise (JsonException())
+                l |> List.map (fun p -> p.Name, p.Value)
+            | true, _ -> raise (JsonException())
+            | _ -> []
+
+        let get (chemin: string) (lire: HttpContext -> obj) = app.MapGet(chemin, RequestDelegate(fun ctx -> ctx.Response.WriteAsJsonAsync(lire ctx))) |> ignore
+        let post (chemin: string) (agir: HttpContext -> Task) = app.MapPost(chemin, RequestDelegate agir) |> ignore
+        get "/api/works" (fun _ -> musique.Works())
+        get "/api/now" (fun _ -> musique.Now())
+        get "/api/voices" (fun ctx ->
+            let depart = match Int32.TryParse(string ctx.Request.Query["from"]) with | true, n when n > 0 -> n | _ -> 0
+            musique.Voices (string ctx.Request.Query["movement"]) depart)
+        let moi (u: User) = box {| login = u.Login; follower = suiveur u; mine = musique.Mine u.Id |}
+        get "/api/me" (fun ctx ->
+            let j = jeton ctx
+            if j = "" then box {| login = "" |}
+            else
+                match comptes.Qui j with
+                | Some u -> moi u
+                | None ->
+                    match comptes.Avancer j with
+                    | Choice1Of3(neuf, u) ->
+                        cookie ctx neuf
+                        moi u
+                    | Choice2Of3(code, url) -> box {| login = ""; code = code; url = url |}
+                    | Choice3Of3 erreur ->
+                        cookie ctx ""
+                        box {| login = ""; error = erreur |})
+        post "/api/login" (fun ctx ->
+            task {
+                match (match jeton ctx with "" -> Choice3Of3 "" | j when (comptes.Qui j).IsSome -> Choice3Of3 "" | j -> comptes.Avancer j) with
+                | Choice2Of3(code, url) -> do! repondre ctx 200 {| code = code; url = url |}
+                | _ ->
+                    if not (connexions.Passe(adresse ctx) && connexionsTous.Passe "") then do! refuser ctx 429 "Trop d'essais de connexion, réessayez dans dix minutes."
+                    else
+                        let! (neuf, code, url) = comptes.Commencer()
+                        cookie ctx neuf
+                        do! repondre ctx 200 {| code = code; url = url |}
+            })
+        post "/api/logout" (fun ctx ->
+            comptes.Quitter(jeton ctx)
+            cookie ctx ""
+            repondre ctx 200 {| login = "" |})
+        post "/api/submit" (fun ctx ->
+            task {
+                let u = connecte ctx
+                let! e = corps ctx
+                if not (suiveur u) then do! refuser ctx 403 "Il faut suivre la chaîne pour envoyer un arrangement. Si vous venez de la suivre, attendez cinq minutes."
+                elif not (envois.Passe u.Id) then do! refuser ctx 429 "Six envois en dix minutes, c'est le maximum. Attendez un peu."
+                else
+                    let sons = champs e "sounds" |> List.map (fun (k, v) -> k, (if v.ValueKind = JsonValueKind.String then v.GetString() else raise (JsonException()))) |> Map.ofList
+                    let mix =
+                        champs e "mix" |> List.map (fun (k, v) ->
+                            if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
+                            k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan" }: Instrumentation.Dosage)) |> Map.ofList
+                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") sons mix u)
+            })
+        post "/api/remove" (fun ctx ->
+            task {
+                let u = connecte ctx
+                let! e = corps ctx
+                musique.Remove (entier e "id") u
+                do! repondre ctx 200 (moi u)
+            })
+        try
+            app.StartAsync().Wait()
+            // le dossier du socket n'est partagé qu'avec Caddy, qui tourne sous un autre compte
+            if socket <> "" then File.SetUnixFileMode(socket, enum<UnixFileMode> 0o666)
+            printfn "page: viewers' page on %s%s" page.Listen (if https then sprintf " (https://%s)" page.Host else "")
+            Some(app :> IHost)
+        with e ->
+            // la musique ne dépend pas de la page
+            eprintfn "page: not started: %s" (e.GetBaseException().Message)
+            None

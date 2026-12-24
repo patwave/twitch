@@ -144,6 +144,9 @@ let private handleMessage (osc: Sender) (prefix: string) (listen: string -> stri
 /// Canal rejoint, pour le dock.
 let mutable connected = false
 
+/// Écrit une ligne dans le chat, si on y est connecté avec le droit d'écrire ; sinon rien.
+let mutable say: string -> unit = ignore
+
 /// Twitch envoie un PING toutes les 5 minutes environ : un silence plus long est une liaison morte, que TCP
 /// peut ne jamais signaler (téléphone, tunnel).
 let private silenceMax = TimeSpan.FromMinutes 8.0
@@ -187,10 +190,10 @@ let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer:
         // Twitch rend muet un compte qui dépasse 20 messages en 30 s : on s'arrête bien avant
         let envois = Collections.Generic.Queue<DateTime>()
 
-        let repondre (demande: Request) =
+        let envoyer (textes: unit -> string list) =
             task {
                 try
-                    for texte in answer demande do
+                    for texte in textes () do
                         let libre =
                             lock envois (fun () ->
                                 while envois.Count > 0 && DateTime.UtcNow - envois.Peek() > TimeSpan.FromSeconds 30.0 do
@@ -209,6 +212,7 @@ let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer:
                 | e -> eprintfn "Réponse dans le chat : %s" e.Message
             }
 
+        let repondre (demande: Request) = envoyer (fun () -> answer demande)
         let mutable authOk = true
         let mutable running = true
 
@@ -230,6 +234,7 @@ let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer:
                 | "001" -> ()
                 | "JOIN" when line.Prefix.StartsWith(login + "!") ->
                     connected <- true
+                    say <- fun texte -> Task.Run(Func<Task>(fun () -> envoyer (fun () -> [ texte ]) :> Task)) |> ignore
                     printfn "Chat connecté au canal #%s" chat.Channel
                 | "NOTICE" ->
                     let text = List.tryLast line.Params |> Option.defaultValue ""
