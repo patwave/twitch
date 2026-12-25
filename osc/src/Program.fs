@@ -244,6 +244,7 @@ let main args =
     let mutable echanger: JsonElement -> unit = ignore   // points de chaîne : le thème de la présentation
     // musique : la banque jouée par Pd, pilotée par le dock d'OBS (wwwroot/music.html)
     if config.Music.Brain <> "" then
+        Banque.Player.prechauffer (Banque.Lieux.racine (if config.Music.Bank = "" then None else Some config.Music.Bank)) config.OscHost config.OscPort
         // suiveur : le Pd de ce poste joue ce que joue le cerveau ; le dock parle au cerveau, par ce serveur
         Session.suivre config
         let cerveau =

@@ -1473,6 +1473,7 @@ let start (config: Config) =
         let service = Service(config, racine)
         // la vue de la partition, servie dès le départ pour la source Navigateur d'OBS
         View.demarrer false config.Music.ScorePort |> ignore
+        Player.prechauffer racine config.OscHost config.OscPort
         // ENGRAVE=false : rien ne se grave (pendant un stream, LilyPond prenait le processeur à Pd)
         View.gravure <- config.Music.Engrave
         // partitions gravées d'avance, les validées d'abord : une lecture part tout de suite et trouve la sienne

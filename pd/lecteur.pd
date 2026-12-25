@@ -433,7 +433,16 @@
 #X connect 2 0 3 0;
 #X restore 610 70 pd panique;
 #X obj 711 44 route ping;
-#N canvas 0 33 520 270 ping 0;
+#N canvas 0 33 240 133 ping 0;
+#X obj 10 10 inlet;
+#X msg 10 35 pret;
+#X obj 10 60 s \$0.evenement;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X restore 711 69 pd ping;
+#X obj 778 131 outlet;
+#X obj 791 69 route plugins;
+#N canvas 0 33 520 270 plugins 0;
 #X obj 10 10 inlet;
 #X obj 10 35 t b;
 #X obj 10 60 expr ping_attend\$0 = 1;
@@ -443,7 +452,7 @@
 #X obj 10 145 select 1;
 #X obj 10 170 t b b;
 #X obj 38 195 expr ping_attend\$0 = 0;
-#X msg 10 220 pret;
+#X msg 10 220 plugins.ready;
 #X obj 10 245 s \$0.evenement;
 #X obj 300 170 value ping_attend\$0;
 #X obj 300 195 value ouverture1x\$0;
@@ -458,8 +467,7 @@
 #X connect 7 1 8 0;
 #X connect 7 0 9 0;
 #X connect 9 0 10 0;
-#X restore 711 69 pd ping;
-#X obj 778 131 outlet;
+#X restore 791 94 pd plugins;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;
 #X connect 1 1 3 0;
@@ -476,7 +484,9 @@
 #X connect 13 0 14 0;
 #X connect 13 1 15 0;
 #X connect 15 0 16 0;
-#X connect 15 1 17 0;
+#X connect 15 1 18 0;
+#X connect 18 0 19 0;
+#X connect 18 1 17 0;
 #X restore 11 68 pd control.sequence;
 #N canvas 52 589 1310 300 control.instrument 0;
 #X obj 16 46 route volume;

@@ -374,6 +374,20 @@ let lireCatalogue (racineBanque: string) =
                     | _ -> failwithf "instrumentation.toml: %s: VST sound without a free fallback (fallback = \"<sound>\"), needed when BANK_VST=false" nom)
             |> Map.ofList
 
+/// Son libre qui remplace chaque son VST (`fallback`), quand son plugin n'est pas prêt au départ d'un morceau.
+let lireReplis (racineBanque: string) : Map<string, string> =
+    match Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml"))).TryGetValue "sounds" with
+    | true, (:? TomlTable as sons) ->
+        [ for KeyValue(nom, s) in sons do
+            match s with
+            | :? TomlTable as s ->
+                match s.TryGetValue "vst" with
+                | true, (:? TomlTable as v) when v.ContainsKey "fallback" -> yield nom, string v["fallback"]
+                | _ -> ()
+            | _ -> () ]
+        |> Map.ofList
+    | _ -> Map.empty
+
 /// Instrument propre à la voix (SFZ ou VST), joué hors des soundfonts du lecteur.
 let instrumentPropre (r: RenduSfont) = r.Sfz <> "" || r.Vst <> ""
 

@@ -68,6 +68,8 @@ Entrée, UDP 9000 :
 | `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom, `i` soundfont 0 / 1, ou 2 pour le `sfz~` de la voix | instrument d'une voix (après `charger`) |
 | `/lecteur/sfz` | `i` canal, `s` fichier `.sfz` | charge un instrument SFZ dans le `sfz~` de la voix (cherché par le `declare`, comme les soundfonts) ; à envoyer avant `/lecteur/voix … 2` |
 | `/lecteur/plugin` | `i` boîte 1 / 2, `s` chemin du plugin | ouvre le plugin dans une boîte VST du lecteur (`vst.pd`), dans son propre processus et sans attendre (`open -p -t … 1`) : Pd ne se fige pas. Déjà ouvert, sans effet. Jamais `-e` avec `-p` : Pd en meurt (mesuré, vstplugin~ 0.6.2, Ravel) |
+| `/lecteur/preload` | `i` boîte 1 / 2, `s` chemin du plugin | la même chose dans les deux platines : le serveur ouvre ainsi le piano au lancement, et le redemande toutes les 10 s au cas où `stream.pd` se rouvre |
+| `/lecteur/plugins` | — | répond `/lecteur/plugins.ready` quand aucun plugin de la platine n'est en train de s'ouvrir. Sans réponse en 300 ms, le serveur joue ce morceau avec le son libre de remplacement (`fallback` du catalogue) ; `bank play` attend |
 | `/lecteur/vst` | `i` canal, `i` boîte 1 / 2 | la voix joue par cette boîte (un `/lecteur/sfz` la ramène à son `sfz~`) ; plusieurs voix peuvent prendre la même : les deux mains d'un piano. Une touche ne se lâche que quand aucune voix ne la tient ; au repos du lecteur, la boîte relâche tout (contrôleurs 64 à 0 puis 123 : le Ravel n'écoute ni 120 ni 121, mesuré) ; une voix qui relève la pédale la relève pour le piano, qui la reprend si une autre la tient encore ; salle, compression et place valent pour la boîte. À envoyer avant `/lecteur/voix … 2` |
 | `/lecteur/touche` | `i` canal, `i` pas de vélocité | force des notes d'une voix dans sa boîte : le niveau d'une main par rapport à l'autre |
 | `/lecteur/vstpreset` | `i` boîte, `s` fichier de preset | `program_read` : réglage du plugin, lu dès qu'il est ouvert |
@@ -83,7 +85,7 @@ Entrée, UDP 9000 :
 | `/lecteur/volume` | `i` canal, `i` 0-127 | volume d'une voix (contrôleur 7 de la soundfont ; 100 = niveau d'origine) |
 | `/lecteur/place` | `i` canal, `i` 0-127 | place d'une voix de gauche à droite, 64 au centre (contrôleur 10) : panoramique du SFZ ou de la soundfont ; pour un plugin, balance après lui (`else/balance~`), lissée sur 30 ms |
 | `/lecteur/panique` | — | coupe le son sur les 16 canaux : soundfonts (ctl 120), et dans chaque voix son `sfz~` et son plugin, quelle que soit la porte ouverte (touche p de `bank play`) |
-| `/lecteur/ping` | — | répond `/lecteur/pret`, une fois finies les ouvertures de plugins en cours |
+| `/lecteur/ping` | — | répond `/lecteur/pret` tout de suite, une fois les messages d'avant traités |
 | `/sortie/volume` | `i` 0 à 100 | curseur de `[else/out~]`, envoyé en `set` (échelle quartique de out~) |
 | `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |
 | `/sortie/compression` | `i` seuil en dB, `i` ratio | compresseur du mélange (`else/compress~`, les deux canaux) ; au chargement −3 dB et 20 : un limiteur, que la musique de la banque (environ −29 dBFS efficaces) n'atteint presque jamais. Pour entendre une compression : seuil vers −35 à −25 dB |
