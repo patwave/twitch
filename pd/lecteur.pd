@@ -90,7 +90,7 @@
 #X connect 5 1 6 0;
 #X connect 6 0 7 0;
 #X restore 121 223 pd vers.voix;
-#N canvas 0 33 770 338 synthese 0;
+#N canvas 0 33 770 398 synthese 0;
 #X obj 10 10 r \$0.vers.synthe;
 #X obj 10 35 route panic;
 #X msg 10 60 panic;
@@ -207,8 +207,8 @@
 #X connect 10 0 3 0;
 #X connect 11 0 4 0;
 #X restore 250 200 pd voix.sfz;
-#X obj 250 250 outlet~;
-#X obj 350 250 outlet~;
+#X obj 249 318 outlet~;
+#X obj 350 314 outlet~;
 #X obj 450 120 array define \$0.soundfont.par.canal 17;
 #N canvas 0 33 410 454 repos 0;
 #X obj 10 10 r \$0.attendre.repos;
@@ -251,7 +251,7 @@
 #X connect 16 1 17 0;
 #X connect 17 0 18 0;
 #X connect 19 0 20 0;
-#X restore 450 250 pd repos;
+#X restore 515 315 pd repos;
 #N canvas 0 33 500 200 record 0;
 #X obj 10 10 inlet~;
 #X obj 90 10 inlet~;
@@ -272,7 +272,7 @@
 #X connect 7 0 8 0;
 #X connect 8 0 9 0;
 #X connect 9 0 5 0;
-#X restore 450 280 pd record;
+#X restore 419 315 pd record;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;
 #X connect 1 1 4 0;
