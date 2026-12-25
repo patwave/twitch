@@ -77,9 +77,9 @@ const bare = new URLSearchParams(location.search).has('bare');
 addEventListener('message', e => { if (bare && e.source === parent && ['dark', 'light'].includes(e.data && e.data.theme)) document.documentElement.dataset.theme = e.data.theme; });
 if (bare) { document.documentElement.dataset.bare = ''; document.getElementById('title').textContent = 'La partition arrive…'; }
 const pagesDiv = document.getElementById('pages'), hl = document.getElementById('hl'), cur = document.getElementById('cursor');
-let id = null, boxes = new Map(), last = null, shown = null;
+let id = null, boxes = new Map(), parts = new Map(), last = null, shown = null;
 async function load(s) {
-  id = s.id; boxes.clear(); lines.clear(); systemTop = null; shown = null;
+  id = s.id; boxes.clear(); parts.clear(); lines.clear(); systemTop = null; shown = null;
   document.getElementById('title').textContent = s.title;
   // gravure ratée (bank play l'écrit dans le terminal) : le dire ici plutôt qu'une page blanche
   if (!s.pages.length) document.getElementById('title').textContent = s.title + (s.pending ? ' · engraving the score…' : ' · no score (engraving off, or failed: see the log)');
@@ -128,16 +128,58 @@ function box(n) {
   const res = (l === null || r === null) ? null : { l, r, t: lb.t - 6, b: lb.b + 6, line: L };
   boxes.set(n, res); return res;
 }
+// Mesure étalée sur plusieurs lignes (une cadence) : ses notes ligne par ligne, avec leur moment (data-when, posé par LilyPond).
+// null pour toutes les autres mesures, et pour une gravure d'avant data-when.
+function split(n) {
+  if (parts.has(n)) return parts.get(n);
+  parts.set(n, null);
+  const here = [...pagesDiv.querySelectorAll(`[data-bar="${n}"][data-kind="note"][data-when]`)];
+  if (new Set(here.map(e => e.dataset.line)).size < 2) return null;
+  const own = new Map();
+  for (const e of here) {
+    const c = rect(e); if (!(c.r > c.l || c.b > c.t)) continue;
+    if (!own.has(e.dataset.line)) own.set(e.dataset.line, []);
+    own.get(e.dataset.line).push({ at: +e.dataset.when, x: c.l, r: c.r });
+  }
+  const rows = [...own].map(([line, notes]) => {
+    notes.sort((a, b) => a.at - b.at || a.x - b.x);
+    // un silence d'une mesure est dessiné en son milieu : rien ne se place plus à droite que ce qui vient après, le curseur ne recule pas
+    for (let i = notes.length - 2; i >= 0; i--) notes[i].x = Math.min(notes[i].x, notes[i + 1].x);
+    const lb = lineBox(line);
+    return { line, notes, from: notes[0].at, l: Math.min(...notes.map(c => c.x)) - 6, r: Math.max(...notes.map(c => c.r)) + 6, t: lb.t - 6, b: lb.b + 6 };
+  });
+  // une source gravée deux fois (Debussy, Préludes) reprend la mesure depuis le début : seule la première compte
+  const again = rows.findIndex((r, i) => i > 0 && r.from <= rows[i - 1].notes[rows[i - 1].notes.length - 1].at);
+  const res = again < 0 ? rows : rows.slice(0, again);
+  if (res.length < 2) return null;
+  const next = [...pagesDiv.querySelectorAll(`[data-bar="${n + 1}"][data-when]`)].map(e => +e.dataset.when);
+  const end = next.length ? Math.min(...next) : Math.max(...here.map(e => +e.dataset.when));
+  parts.set(n, { rows: res, from: res[0].from, end });
+  return parts.get(n);
+}
+// Ligne et endroit où l'on en est dans une mesure étalée : entre deux notes, le curseur avance comme le temps.
+function within(n, fraction) {
+  const p = split(n);
+  if (!p) return null;
+  const at = p.from + fraction * (p.end - p.from);
+  let i = p.rows.length - 1;
+  while (i > 0 && p.rows[i].from > at + 1e-6) i--;
+  const row = p.rows[i], before = row.notes.filter(c => c.at <= at + 1e-6).pop() || row.notes[0], after = row.notes.find(c => c.at > at + 1e-6);
+  const until = after ? after.at : i + 1 < p.rows.length ? p.rows[i + 1].from : p.end, x = after ? after.x : row.r;
+  const k = until > before.at ? Math.max(0, Math.min(1, (at - before.at) / (until - before.at))) : 0;
+  return { ...row, x: before.x + k * (x - before.x), next: p.rows[i + 1] || null };
+}
 function show(s) {
   document.getElementById('bar').textContent = s.bar >= 0 ? 'bar ' + s.bar : '';
   document.getElementById('paused').textContent = s.paused ? 'paused' : '';
   // une mesure sans boîte (fin d'une cadence) : on garde la dernière surlignée
-  const b = s.bar >= 0 ? (box(s.bar) || shown) : null;
+  const b = s.bar >= 0 ? (within(s.bar, s.fraction) || box(s.bar) || shown) : null;
   if (!b) { hl.style.display = cur.style.display = 'none'; return; }
   shown = b;
   Object.assign(hl.style, { display: 'block', left: b.l + 'px', top: b.t + 'px', width: (b.r - b.l) + 'px', height: (b.b - b.t) + 'px' });
-  Object.assign(cur.style, { display: 'block', left: (b.l + s.fraction * (b.r - b.l)) + 'px', top: b.t + 'px', height: (b.b - b.t) + 'px' });
-  if (s.bar !== last) { last = s.bar; follow(s.bar, b); }
+  Object.assign(cur.style, { display: 'block', left: (b.x !== undefined ? b.x : b.l + s.fraction * (b.r - b.l)) + 'px', top: b.t + 'px', height: (b.b - b.t) + 'px' });
+  const place = s.bar + ' ' + b.line;
+  if (place !== last) { last = place; follow(s.bar, b); }
 }
 // Défilement en avance. Dans une ligne : la ligne jouée en haut de l'écran. À sa dernière mesure : on
 // descend déjà, pour montrer la ligne suivante en entier, sans perdre la mesure jouée de vue (sur un écran
@@ -148,7 +190,7 @@ function follow(n, b) {
   const header = document.querySelector('header').offsetHeight;
   const origine = pagesDiv.getBoundingClientRect().top + scrollY;     // haut de #pages, dans le document
   let target = origine + b.t - header - 40;                           // la ligne jouée en haut
-  const next = box(n + 1);
+  const next = b.next || box(n + 1);
   if (next && next.line !== b.line) {                                // dernière mesure de la ligne
     const montrerSuivante = origine + next.b + 20 - innerHeight;      // la ligne suivante en bas de l'écran
     const garderMesure = origine + b.t - header - 10;                 // la mesure jouée encore visible
@@ -179,16 +221,16 @@ async function poll() {
 const largeurMax = 1100;
 function ajuster() {
   if (bare) { ajusterCadre(); return; }
-  pagesDiv.style.maxWidth = largeurMax + 'px'; boxes.clear(); lines.clear();
+  pagesDiv.style.maxWidth = largeurMax + 'px'; boxes.clear(); parts.clear(); lines.clear();
   const h = []; for (let n = 2; n <= 30; n++) { const b = box(n); if (b) h.push(b.b - b.t); }
-  boxes.clear(); lines.clear(); systemTop = null;
+  boxes.clear(); parts.clear(); lines.clear(); systemTop = null;
   if (!h.length) return;
   h.sort((a, b) => a - b);
   const ligne = h[Math.floor(h.length / 2)];
   const header = document.querySelector('header').offsetHeight;
   const echelle = Math.max(0.4, Math.min(1, (innerHeight - header - 60) / (2 * ligne)));
   pagesDiv.style.maxWidth = Math.round(largeurMax * echelle) + 'px';
-  boxes.clear(); lines.clear();
+  boxes.clear(); parts.clear(); lines.clear();
 }
 // ?bare : cadre de la présentation. Une ligne de musique y compte avec tout ce qui l'entoure (liaisons, nuances, textes,
 // numéros de mesure), que LilyPond ne marque pas : chaque dessin va à la ligne la plus proche. Ce qui est loin de toute
@@ -282,7 +324,7 @@ function lookAhead(a, b, end) {
 }
 const rankOf = (l, q) => [...l].sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * q))];
 function ajusterCadre() {
-  boxes.clear(); lines.clear(); systemTop = null; systems = [];
+  boxes.clear(); parts.clear(); lines.clear(); systemTop = null; systems = [];
   const pages = [...pagesDiv.querySelectorAll('.page')];
   if (!pages.length) return;
   const largeur = 1000;

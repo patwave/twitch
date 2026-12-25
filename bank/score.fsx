@@ -185,17 +185,20 @@ let extrait = """noBreak = {}
 let armure = """  \context { \Staff \remove Key_engraver \consists #view-key \consists Key_engraver }
 """
 let enExtrait = plage |> Option.exists (fun (a, _) -> a > 1)
-// Vue de bank play : numéro de mesure (data-bar) et ligne (data-line) sur chaque note, silence et barre ; la levée,
+// Vue de bank play : numéro de mesure (data-bar), ligne (data-line) et moment en rondes depuis le début (data-when, qui avance aussi
+// dans une cadence, contrairement à la position dans la mesure) sur chaque note, silence et barre ; la levée,
 // que LilyPond range dans la mesure 1 avec une position négative, est la mesure 0 comme partout dans bank.
 let attributs = """#(define (bar-attr kind)
   (lambda (grob)
    (let* ((item (if (ly:spanner? grob) (ly:spanner-bound grob LEFT) grob))
           (col (and (ly:item? item) (ly:item-get-column item)))
           (loc (and col (ly:grob-property col 'rhythmic-location #f)))
+          (when (and col (ly:grob-property col 'when #f)))
           ;; ligne (système) : un identifiant par ligne, pour regrouper ses éléments
           (sys (ly:grob-system grob)))
      (if (pair? loc)
-         `((data-kind . ,kind) (data-line . ,(if sys (number->string (object-address sys)) "")) (data-bar . ,(number->string (if (negative? (ly:moment-main (cdr loc))) (- (car loc) 1) (car loc)))))
+         `((data-kind . ,kind) (data-line . ,(if sys (number->string (object-address sys)) "")) (data-bar . ,(number->string (if (negative? (ly:moment-main (cdr loc))) (- (car loc) 1) (car loc))))
+           ,@(if (ly:moment? when) `((data-when . ,(number->string (exact->inexact (ly:moment-main when))))) '()))
          '()))))
 """
 // Noms d'instruments : la source ne les écrit souvent qu'à la première ligne ; à l'écran, on arrive en cours de route,
@@ -224,12 +227,18 @@ let attributsScore = attributsLigne + (if nommer then "    \\override Instrument
     \override MultiMeasureRest.output-attributes = #(bar-attr "note")
     \override BarLine.output-attributes = #(bar-attr "bar")
 """
+// Un numéro par mesure, là où elle commence : une cadence (\cadenzaOn) garde le sien à chaque coupure possible (\bar "").
+let numeros = """#(define number-once
+  (let ((last #f))
+    (lambda (number position)
+      (let ((new (not (eqv? number last)))) (set! last number) new))))
+"""
 // La vue est plus large que haute : les coupures de la source, faites pour sa feuille, n'y ont pas de sens.
 let coupures = "break = {}\nnoBreak = {}\npageBreak = {}\nnoPageBreak = {}\npageTurn = {}\nnoPageTurn = {}\n"
 File.WriteAllText(reglages, """\version "2.24.0"
-""" + (if svg.IsSome then coupures + nomPartout else "") + (if plage.IsSome then extrait else "") + (if svg.IsSome then attributs else "") + """\layout {
+""" + (if svg.IsSome then coupures + nomPartout else "") + (if plage.IsSome then extrait else "") + (if svg.IsSome then attributs else "") + numeros + """\layout {
   \context { \Score
-    barNumberVisibility = #all-bar-numbers-visible
+    barNumberVisibility = #number-once
     \override BarNumber.break-visibility = ##(#f #t #t)
 """ + (if svg.IsSome then attributsScore else "") + """
   }
