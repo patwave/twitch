@@ -637,6 +637,7 @@ type Service(config: Config, racine: string) =
                             silence ()
                 hub.Fin()
                 terminer None
+                Player.endormir config.OscHost config.OscPort
                 finirFondu resonance
                 changer (fun e -> { e with Playing = false; Arrangements = e.Arrangements + 1L; Movement = ""; Title = ""; Bar = -1; Paused = false; Background = false; Arrangement = 0; Signature = ""; Passage = 0; Bars = ""; Position = 0.0; Duration = 0.0 })),
                    IsBackground = true, Name = "music")

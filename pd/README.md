@@ -61,7 +61,7 @@ Entrée, UDP 9000 :
 | Adresse | Arguments | Effet |
 |---|---|---|
 | `/lecteur/deck` | — | passe sur l'autre platine (deux `lecteur` dans `[pd platines]` de `stream.pd`) : les messages suivants la préparent pendant que la première joue encore ; à envoyer avant `charger` |
-| `/lecteur/release` | — | l'ancienne platine lève la pédale, relâche ses notes et résonne dans sa salle, puis cesse de calculer une fois sous −60 dB ; à envoyer juste avant `/lecteur/lecture 1` |
+| `/lecteur/release` | — | l'ancienne platine lève la pédale, relâche ses notes et résonne dans sa salle, puis cesse de calculer une fois sous −60 dB ; à envoyer juste avant `/lecteur/lecture 1`. Quand rien ne suit (Stop), `deck` puis `release`, deux fois, endorment les deux platines (`Player.endormir`) |
 | `/lecteur/charger` | `s` chemin absolu du `.mid` | arrête, remet le synthé à zéro, ouvre |
 | `/lecteur/soundfont` | `i` 0 / 1, `s` fichier | déclare la soundfont 0 ou 1 (cherchée dans `stream-midi/soundfonts` par le `declare`) ; chaque voix qui la prend l'ouvre dans sa propre `[sfont~]` à `/lecteur/voix` (une copie en mémoire par voix : FluidR3 pèse 141 Mo) ; `bank play` les envoie au démarrage |
 | `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom, `i` soundfont 0 / 1, ou 2 pour le `sfz~` de la voix | instrument d'une voix (après `charger`) |

@@ -1994,6 +1994,15 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         printfn "\n%s: settings saved, interpreting again…" (Path.GetFileNameWithoutExtension partition)
         Banque.Etapes.interpreter racine { Banque.Lieux.Nom = ""; Banque.Lieux.Dossier = Path.GetDirectoryName partition } partition
 
+/// Rien ne suit : chaque platine relâche ses notes, finit de résonner, puis cesse de calculer. Sans cela, la dernière à avoir joué
+/// calculait du silence jusqu'au morceau suivant (Ravel : plus d'un cœur). `release` vise la platine que `deck` vient de quitter : deux
+/// tours pour les deux, et l'on revient à celle de départ.
+let endormir (hote: string) (port: int) =
+    let pd = Sender(hote, port)
+    for _ in 1 .. 2 do
+        pd.Send("/lecteur/deck", [])
+        pd.Send("/lecteur/release", [])
+
 /// Joue les mouvements sans attente au départ (bank play, serveur de musique seul).
 let run racine partitions opts interactif lire publier =
     // --sound <voix>=<son>, séparés par des virgules : essai d'un autre son, joué comme s'il était au descriptif
@@ -2007,4 +2016,4 @@ let run racine partitions opts interactif lire publier =
     runAvec { Relais = ignore; Inserer = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Vitesse = (fun _ -> None); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Record = fun _ -> "" } racine partitions opts interactif lire publier
     // n sur le dernier morceau : personne ne prend la suite
     let texte k d = opts |> Map.tryFind k |> Option.defaultValue d
-    Sender(texte "--host" "127.0.0.1", int (texte "--port" "9000")).Send("/lecteur/lecture", [ I 0 ])
+    endormir (texte "--host" "127.0.0.1") (int (texte "--port" "9000"))
