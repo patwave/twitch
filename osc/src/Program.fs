@@ -179,6 +179,19 @@ let main args =
                 do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
         })) |> ignore
 
+    // limiteur de sortie du Pd de ce poste, jamais relayé au cerveau non plus
+    Limiter.demarrer ()
+    app.MapGet("/api/limiter", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Limiter.etat ()))) |> ignore
+    app.MapPost("/api/limiter", route (fun ctx ->
+        task {
+            try
+                Limiter.regler osc (match string ctx.Request.Query["on"] with "true" -> true | "false" -> false | _ -> failwith "on is required: true or false")
+                do! ctx.Response.WriteAsJsonAsync(Limiter.etat ())
+            with ex ->
+                ctx.Response.StatusCode <- 400
+                do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+        })) |> ignore
+
     // relais du stream sur le serveur : diffuse en continu ; le dock peut l'arrêter et le relancer (par SSH)
     let relais = Relay.Service config
     let relaisJson (ctx: HttpContext) (e: Relay.State) =
@@ -405,20 +418,43 @@ let main args =
                 voix ctx (fun () -> box (music.Voices(string ctx.Request.Query["movement"], version))))) |> ignore
             let texte (doc: JsonDocument) (nom: string) = match doc.RootElement.TryGetProperty nom with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> ""
             let entier (doc: JsonDocument) (nom: string) defaut = match doc.RootElement.TryGetProperty nom with | true, v when v.ValueKind = JsonValueKind.Number -> v.GetInt32() | _ -> defaut
+            let facultatif (doc: JsonDocument) (nom: string) = match doc.RootElement.TryGetProperty nom with | true, v when v.ValueKind = JsonValueKind.Number -> Some(v.GetInt32()) | _ -> None
             app.MapPost("/api/music/sound", route (fun ctx ->
                 task {
                     use! doc = corps ctx
                     do! voix ctx (fun () -> box (music.ChooseSound(texte doc "movement", entier doc "arrangement" -1, texte doc "voice", texte doc "sound", texte doc "author")))
+                })) |> ignore
+            app.MapPost("/api/music/voice-passage", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> box (music.AddPassage(texte doc "movement", entier doc "arrangement" 0, texte doc "voice", texte doc "bars", texte doc "author")))
+                })) |> ignore
+            app.MapPost("/api/music/solo", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> music.Solo(texte doc "movement", texte doc "voice"); box {| ok = true |})
+                })) |> ignore
+            app.MapPost("/api/music/voice-passage/remove", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> box (music.RemovePassage(texte doc "movement", entier doc "arrangement" 0, texte doc "voice", texte doc "author")))
                 })) |> ignore
             app.MapPost("/api/music/mix", route (fun ctx ->
                 task {
                     use! doc = corps ctx
                     let essai = match doc.RootElement.TryGetProperty "preview" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
                     let mouvement, version, nom = texte doc "movement", entier doc "arrangement" 0, texte doc "voice"
-                    let dosage: Instrumentation.Dosage = { Level = entier doc "level" 0; Reverb = entier doc "reverb" 0; Pan = entier doc "pan" 0 }
+                    let dosage: Instrumentation.Dosage =
+                        { Level = entier doc "level" 0; Reverb = entier doc "reverb" 0; Pan = entier doc "pan" 0
+                          SlurOnset = facultatif doc "slurOnset"; SlurGap = facultatif doc "slurGap"; RepeatGap = facultatif doc "repeatGap" }
                     do! voix ctx (fun () ->
                         if essai then music.PreviewMix(mouvement, version, nom, dosage); box {| preview = true |}
                         else box (music.SetMix(mouvement, version, nom, dosage, texte doc "author")))
+                })) |> ignore
+            app.MapPost("/api/music/arrangements/keep", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> box (music.KeepVersion(entier doc "id" 0, texte doc "author")))
                 })) |> ignore
             app.MapGet("/api/music/arrangements", route (fun ctx -> voix ctx (fun () -> box (music.Arrangements())))) |> ignore
             app.MapGet("/api/music/passages", route (fun ctx -> voix ctx (fun () -> box (music.Passages(string ctx.Request.Query["movement"]))))) |> ignore
@@ -428,6 +464,11 @@ let main args =
                     use! doc = corps ctx
                     let maintenant = match doc.RootElement.TryGetProperty "now" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
                     do! essayer ctx (fun () -> music.PlayPassage(texte doc "movement", entier doc "rank" 0, maintenant, texte doc "words"))
+                })) |> ignore
+            app.MapPost("/api/music/passage/loop", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.LoopPassage(texte doc "movement", entier doc "rank" 0, entier doc "arrangement" 0))
                 })) |> ignore
             app.MapPost("/api/music/conversation", route (fun ctx ->
                 task {

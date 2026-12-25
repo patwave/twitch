@@ -402,7 +402,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                     let mix =
                         champs e "mix" |> List.map (fun (k, v) ->
                             if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
-                            k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan" }: Instrumentation.Dosage)) |> Map.ofList
+                            k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan"; SlurOnset = None; SlurGap = None; RepeatGap = None }: Instrumentation.Dosage)) |> Map.ofList
                     do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") sons mix u (motsCles e))
             })
         post "/api/keywords" (fun ctx ->

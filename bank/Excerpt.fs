@@ -140,7 +140,8 @@ let barsSpan (chemin: string) (f: Fichier) (spec: string) =
         match spec.Split('-') with
         | [| x |] -> let n = mesure x in n, n
         | [| x; "" |] -> mesure x, derniere
-        | [| x; y |] -> mesure x, mesure y
+        // la dernière mesure de la partition n'est pas toujours dans le MIDI (l'Été I : 175 et 174) : on va alors jusqu'à la fin
+        | [| x; y |] -> mesure x, (match Int32.TryParse(y.Trim()) with | true, n when n > derniere -> derniere | _ -> mesure y)
         | _ -> failwithf "--bars %s: expected a-b, a or a-" spec
     if b < a then failwithf "empty range %s" spec
     let finish = match debuts.TryFind(b + 1) with Some t -> t | None -> Int32.MaxValue

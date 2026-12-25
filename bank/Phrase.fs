@@ -143,7 +143,8 @@ let run (args: string[]) =
                 let n, n2 = noteA t, noteA t2
                 let pas = abs (n.Hauteur - n2.Hauteur)
                 match basseA t, basseA t2 with
-                | Some b, Some b2 when surTemps t && not (surTemps t2 && metrique t2 >= metrique t)
+                // une note rapide (fast_note_ms) n'est qu'une note de passage ou une broderie : l'appuyer la fait ressortir du trait
+                | Some b, Some b2 when ms t (n.Fin - t) > r "fast_note_ms" && surTemps t && not (surTemps t2 && metrique t2 >= metrique t)
                                        && pas >= 1 && pas <= 2 && not (consonant n.Hauteur b) && consonant n2.Hauteur b2 ->
                     appui.Add t |> ignore
                     resolution.Add t2 |> ignore

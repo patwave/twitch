@@ -8,6 +8,7 @@
        Étroit et sombre comme les docks d'OBS ; aucune bibliothèque. -->
   <style>
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body { margin: 0; padding: 8px; font: 13px system-ui, sans-serif; background: #1e1f24; color: #e4e4e8; }
     .now { padding: 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; min-height: 52px; }
     .now .title { font-weight: 600; }
@@ -55,10 +56,12 @@
     .voice { margin-top: 6px; }
     .voice .state { color: #a0a0aa; }
     .voice .next { color: #e3b341; }
+    #keepresult { margin: 8px 0; color: #56d364; }
+    #keepresult.failed { color: #ff7b72; }
     .field { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
     .field select { flex: 1; min-width: 0; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
     .voice .level { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
-    .voice .level span { width: 4em; color: #a0a0aa; }
+    .voice .level span { width: 5.5em; color: #a0a0aa; }
     .voice .level input { flex: 1; min-width: 0; } .voice .level output { width: 4.5em; text-align: right; color: #a0a0aa; }
     #conversation { color: #a0a0aa; } #conversation b, #prepared > div > span { color: #e8e8ee; }
     #say { display: flex; gap: 6px; margin-top: 6px; } #say[hidden] { display: none; } #say input { flex: 1; min-width: 0; } #say button { flex: none; padding: 1px 10px; font-size: 12px; }
@@ -69,6 +72,7 @@
     .line { display: flex; gap: 4px; margin-top: 4px; }
     .line button { flex: none; padding: 5px 8px; font-size: 12px; }
     .line button.wide { flex: 1; min-width: 0; text-align: left; font-weight: normal; }
+    .line button.on { background: #4f6bed; }
     .line button.here { outline: 1px solid #9ecbff; }
     .line .tags { color: #a0a0aa; }
     #found { padding: 6px 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; font-size: 12px; max-height: 300px; overflow-y: auto; }
@@ -77,6 +81,8 @@
     #playlist div, #prepared div { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
     #playlist span, #prepared span { flex: 1; } #playlist button, #prepared button { flex: none; padding: 1px 8px; font-size: 12px; }
     li .arr { color: #e3b341; flex: none; font-size: 11px; }
+    .voice.part { margin-left: 14px; padding-left: 8px; border-left: 2px solid #3c3f4a; }
+    .voice .solo, .voice .remove { flex: none; margin-left: 6px; padding: 0 6px; font-size: 11px; }
     .voice select { width: 100%; margin-top: 2px; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
   </style>
 </head>
@@ -99,6 +105,7 @@
     <span>Vol</span>
     <input type="range" id="volume" min="0" max="100" step="1" value="85">
     <span class="vol" id="volval">85</span>
+    <label title="Output limiter of the Pd on this computer (-3 dB, ratio 20). Off: no compression, for comparing by ear; only the safety clip at full scale stays."><input type="checkbox" id="limiter" checked disabled> Limiter</label>
   </div>
   <div id="playlist" hidden></div>
   <div id="conversation">
@@ -115,10 +122,14 @@
   <details class="sounds" id="sounds" open>
     <summary>Sounds and mix: <b id="soundtitle">click a movement below</b></summary>
     <div id="arranging" hidden>
-      <label class="field">Signed by <input type="text" id="author" maxlength="40" placeholder="your name"></label>
       <label class="field">Version <select id="version"></select></label>
       <div id="voices"></div>
       <div class="credits" id="credits"></div>
+      <div class="row" id="keeprow" style="margin:8px 0" hidden>
+        <input type="text" id="author" maxlength="40" placeholder="signed by" title="Who arranged it">
+        <button class="primary" id="keepsounds" title="Saves this trial as a signed version and adds it to the playlist">✓ Keep this version</button>
+      </div>
+      <div id="keepresult" role="status" hidden></div>
       <label class="field" id="keywordsrow" title="Words people can type to find and play this version">Keywords <input type="text" id="keywords" maxlength="200" placeholder="spooky, night, circus"></label>
       <div class="row" style="margin:8px 0 0">
         <button class="primary" id="switchsounds" title="The music goes on, in this version, from a coming bar">⇄ Switch to it now</button>
@@ -183,10 +194,11 @@ function renderState() {
     html = `<div class="title">${esc(title[1])}</div>` +
            `<div class="meta">${esc([s.composer, title[0]].filter(Boolean).join(" — "))}</div>` +
            (s.signature ? `<div class="signature">A${s.arrangement} · ${esc(s.signature)}</div>` : '') +
-           (herePassage(s) ? `<div class="intent">Passage ${passages.indexOf(herePassage(s)) + 1} / ${passages.length}: ${esc(herePassage(s).intent || herePassage(s).tags.join(', '))}</div>` : '') +
-           (s.bars ? `<div class="mode">${s.bars.endsWith('-') ? `chosen by words: from bar ${parseInt(s.bars)} to the end` : `this passage only, bars ${esc(s.bars.replace('-', '–'))}`}</div>` : '') +
+           (isTrial(s.arrangement) ? '<div class="signature">Trial, not saved</div>' : '') +
+           (herePassage(s) ? `<div class="intent">Passage ${passagesFor(s.movement).passages.indexOf(herePassage(s)) + 1} / ${passagesFor(s.movement).passages.length}: ${esc(herePassage(s).intent || herePassage(s).tags.join(', '))}</div>` : '') +
+           (s.bars ? `<div class="mode">${s.loopRank ? '⟳ in a loop, ' : ''}${s.bars.endsWith('-') ? `chosen by words: from bar ${parseInt(s.bars)} to the end` : `this passage only, bars ${esc(s.bars.replace('-', '–'))}`}</div>` : '') +
            (s.background === undefined || s.arrangement || s.bars ? "" : `<div class="mode">${s.background ? "⟳ background loop: all with a score" : "▶ selection"}</div>`) +
-           `<div class="meta">${s.arrangement || s.bars ? 'playlist' : s.rank + ' / ' + s.total} · bar ${s.bar < 0 ? '–' : s.bar}${lastBar && s.movement === passagesOf ? ' / ' + lastBar : ''}${s.paused ? ' · paused' : ''}${s.mixing ? ' · mixing…' : ''}</div>` +
+           `<div class="meta">${s.arrangement || s.bars ? 'playlist' : s.rank + ' / ' + s.total} · bar ${s.bar < 0 ? '–' : s.bar}${passagesFor(s.movement).lastBar ? ' / ' + passagesFor(s.movement).lastBar : ''}${s.paused ? ' · paused' : ''}${s.mixing ? ' · mixing…' : ''}</div>` +
            (s.duration ? `<div class="meta"><b id="time"></b>${s.bars && !s.bars.endsWith('-') ? ' (the passage)' : ''}</div><div class="progress"><div id="progress"></div></div>` : '');
   } else html = '<div class="meta">Stopped</div>';
   if (s && s.error) html += `<div class="error">${esc(s.error)}</div>`;
@@ -197,6 +209,7 @@ function renderState() {
   renderBank();
   // les voix se relisent quand le mouvement change, ou qu'un choix de son est fait ou servi (ici, ailleurs)
   if (!s) return;
+  markSolo();
   renderPassages(s);
   if (s.movement && s.movement !== lastPlaying) {
     lastPlaying = s.movement;
@@ -209,32 +222,49 @@ function renderState() {
   if (shown && key !== voicesKey) { voicesKey = key; loadVoices(shown); }
 }
 
-// Passages du morceau qui joue (descriptif de la banque) : où l'on est, et y aller à la prochaine mesure.
-let passages = [], lastBar = 0, passagesOf = '', passagesDrawn = '';
-const herePassage = s => s.playing && s.movement === passagesOf ? passages.find(p => p.rank === s.passage) : undefined;
-function renderPassages(s) {
-  const playing = s.playing ? s.movement : '';
-  if (playing !== passagesOf) {
-    passagesOf = playing; passages = []; lastBar = 0;
-    if (playing) fetch(`/api/music/passages?movement=${encodeURIComponent(playing)}`).then(r => r.json()).then(j => {
-      if (passagesOf === playing && j.passages) { passages = j.passages; lastBar = j.lastBar || 0; passagesDrawn = ''; if (state) renderState(state); }
-    }).catch(() => { if (passagesOf === playing) passagesOf = ''; });
-  }
-  const off = !!s.mixing || !!s.paused, drawn = [passagesOf, passages.length, s.passage, off].join(' ');
-  if (drawn === passagesDrawn) return;   // redessiner à chaque mesure ferait perdre un clic
-  passagesDrawn = drawn;
-  $('passages').hidden = !passages.length;
-  $('passagecount').textContent = passages.length;
-  $('passagelist').innerHTML = passages.map(p =>
-    `<div class="line"><button data-rank="${p.rank}" class="wide ${p.rank === s.passage ? 'here' : ''}" ${off || !p.first ? 'disabled' : ''} title="${esc(p.translation || p.verse || 'Go there at the next bar')}">` +
-    `${p.mark ? `<b>${esc(p.mark)}</b> · ` : ''}bars ${p.first}–${p.last} · ${esc(p.intent)}<br><span class="tags">${esc(p.tags.join(' · '))}</span></button>` +
-    `<button data-only="${p.rank}" ${s.mixing || !p.first ? 'disabled' : ''} title="Play this passage only, now; then back to the playlist or the background music">only</button></div>`).join('');
-}
+// Passages (descriptif de la banque) du mouvement choisi, sinon de celui qui joue. Celui qui joue : où l'on est, et y aller à la
+// prochaine mesure. Un autre : un clic joue le passage.
 const bankFile = f => f.replace('.played.mid', '.mid');
+const NO_PASSAGES = { passages: [], lastBar: 0 };
+const passagesBy = new Map();   // par fichier de partition ; vide tant que la réponse n'est pas là
+let passagesOf = '', passagesDrawn = '';
+const passagesFor = movement => passagesBy.get(bankFile(movement || '')) || NO_PASSAGES;
+const herePassage = s => s.playing ? passagesFor(s.movement).passages.find(p => p.rank === s.passage) : undefined;
+function readPassages(file) {
+  if (!file || passagesBy.has(file)) return;
+  passagesBy.set(file, NO_PASSAGES);
+  fetch(`/api/music/passages?movement=${encodeURIComponent(file)}`).then(r => r.json()).then(j => {
+    if (j.passages) { passagesBy.set(file, { passages: j.passages, lastBar: j.lastBar || 0 }); if (state) renderState(state); }
+  }).catch(() => passagesBy.delete(file));
+}
+function renderPassages(s) {
+  const playing = s.playing ? bankFile(s.movement) : '', shown = selected || playing;
+  for (const file of passagesBy.keys()) if (file !== playing && file !== shown) passagesBy.delete(file);   // relus la prochaine fois : la banque a pu changer
+  readPassages(playing); readPassages(shown);
+  const { passages } = passagesFor(shown), here = shown === playing;
+  const off = !!s.mixing || (here && !!s.paused), looped = s.loopRank && s.loopMovement === shown ? s.loopRank : 0;
+  const drawn = [shown, passages.length, here && s.passage, here, off, looped].join(' ');
+  if (drawn === passagesDrawn) return;   // redessiner à chaque mesure ferait perdre un clic
+  passagesDrawn = drawn; passagesOf = shown;
+  $('passages').hidden = !passages.length;
+  const m = bank.find(m => m.file === shown);
+  $('passagecount').textContent = passages.length + (m ? ' · ' + shortTitle(m.title) : '');
+  $('passagelist').innerHTML = passages.map(p =>
+    `<div class="line"><button ${here ? `data-rank="${p.rank}"` : `data-only="${p.rank}"`} class="wide ${here && p.rank === s.passage ? 'here' : ''}" ${off || !p.first ? 'disabled' : ''} title="${esc(p.translation || p.verse || (here ? 'Go there at the next bar' : 'Play this passage only, now'))}">` +
+    `${p.mark ? `<b>${esc(p.mark)}</b> · ` : ''}bars ${p.first}–${p.last} · ${esc(p.intent)}<br><span class="tags">${esc(p.tags.join(' · '))}</span></button>` +
+    `<button data-only="${p.rank}" ${s.mixing || !p.first ? 'disabled' : ''} title="Play this passage only, now; then back to the playlist or the background music">only</button>` +
+    // un cerveau d'avant les boucles ne donne pas loopRank
+    (s.loopRank === undefined ? '' : `<button data-loop="${p.rank}" class="${p.rank === looped ? 'on' : ''}" ${(s.mixing && p.rank !== looped) || !p.first ? 'disabled' : ''} title="${p.rank === looped ? 'Stop looping: the passage ends, then the music goes on' : 'Play this passage over and over, in the version shown below; a changed sound is heard at the next turn'}">⟳ loop</button>`) + `</div>`).join('');
+}
 $('passagelist').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.only) go('passage/play', { movement: bankFile(passagesOf), rank: Number(b.dataset.only), now: true });
+  if (b.dataset.loop) {
+    const on = !b.classList.contains('on');
+    const body = { movement: passagesOf, rank: on ? Number(b.dataset.loop) : 0, arrangement: voices && voices.movement === passagesOf ? voices.arrangement : 0 };
+    if (on) go('passage/loop', body); else post('passage/loop', body);
+  }
+  else if (b.dataset.only) go('passage/play', { movement: passagesOf, rank: Number(b.dataset.only), now: true });
   else go('passage', { rank: Number(b.dataset.rank) });
 });
 
@@ -272,12 +302,13 @@ $('found').addEventListener('click', e => {
 });
 
 // Sons du mouvement cliqué dans la liste (selected), sinon de celui qui joue, dans une version : 0 le morceau de la banque,
-// sinon un arrangement signé (-1 : au serveur de choisir, celle qu'on entend ou celle qu'on fabrique). Changer un son ne
-// change rien à ce qu'on entend : l'arrangement qui en résulte entre dans la playlist, le jeu sera calculé pour lui.
+// sinon un arrangement signé ou l'essai en cours (-1 : au serveur de choisir, celle qu'on entend ou l'essai). Changer un son
+// commence un essai, que seul « Keep this version » enregistre ; on l'entend en y passant.
 let voicesKey = '', voices = null, selected = '', version = -1, selectTimer = null, lastPlaying = '';
-let arrangements = [], queue = [], asked = [], chain = [], conversation = { on: false, next: [], unknown: [] }, arrangementsSeen = null;
+let arrangements = [], trial = null, queue = [], asked = [], chain = [], conversation = { on: false, next: [], unknown: [] }, arrangementsSeen = null;
 function selectMovement(file, id = -1) {
   selected = file; version = id;
+  if (state) renderPassages(state);
   loadVoices(file);
 }
 const showVoices = v => { if (v.error) { showError(v.error); return; } voices = v; version = v.arrangement; renderVoices(); };
@@ -293,8 +324,9 @@ const loadVoices = movement => {
   }).catch(() => {});
 };
 const loadArrangements = () => fetch('/api/music/arrangements').then(r => r.json()).then(j => {
-  arrangements = j.items; queue = j.queue; asked = j.asked || []; chain = j.chain || []; conversation = j.conversation || conversation; renderFound(); renderPlaylist(); renderConversation(); renderBank(); renderVoices();
+  arrangements = j.items; trial = j.trial; queue = j.queue; asked = j.asked || []; chain = j.chain || []; conversation = j.conversation || conversation; renderFound(); renderPlaylist(); renderConversation(); renderBank(); renderVoices();
 }).catch(() => {});
+const isTrial = id => id >= 1000000;   // numéros des essais (Arrangements.fs)
 const arrangement = id => arrangements.find(a => a.id === id);
 const shortTitle = t => t.split(' — ').pop();
 
@@ -328,28 +360,53 @@ $('conversationOn').addEventListener('change', e => post('conversation', { on: e
 $('prepared').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.allow) post('conversation/allow', { words: b.dataset.allow }); else post('conversation/drop', { movement: b.dataset.movement }); });
 $('say').addEventListener('submit', e => { e.preventDefault(); const t = $('sayText').value.trim(); if (t) post('conversation/say', { text: t }); $('sayText').value = ''; });
 
+const isSolo = voice => !!(state && voices && state.soloVoice === voice && state.soloMovement === voices.movement);
+function markSolo() {
+  for (const b of $('voices').querySelectorAll('[data-solo]')) b.classList.toggle('on', isSolo(b.dataset.solo));
+}
+// Réponse de « Keep », sous le bouton : le message d'erreur général est tout en haut du dock, hors de vue. Elle s'efface au changement suivant.
+let keepResult = null;
+function renderKeep() {
+  if (keepResult && voices && (keepResult.movement !== voices.movement || (!keepResult.failed && keepResult.arrangement !== voices.arrangement))) keepResult = null;
+  const e = $('keepresult');
+  e.hidden = !keepResult;
+  e.className = keepResult && keepResult.failed ? 'failed' : '';
+  e.textContent = keepResult ? keepResult.text : '';
+}
 function renderVoices() {
   if (!voices) return;
+  renderKeep();
   const shown = arrangement(voices.arrangement);
   $('soundtitle').textContent = shortTitle(voices.title);
   $('arranging').hidden = false;
   $('removesounds').hidden = $('queuesounds').hidden = !shown;
   $('keywordsrow').hidden = !shown;
+  $('keepsounds').hidden = !isTrial(voices.arrangement);
+  const inPiece = !!voices.inPiece;   // pas encore validé : garder écrit dans le morceau, sans signature
+  $('author').hidden = inPiece;
+  $('keepsounds').textContent = inPiece ? '✓ Keep in the piece' : '✓ Keep this version';
+  $('keepsounds').title = inPiece ? 'Writes these sounds and settings in the piece itself; they are validated with it' : 'Saves this trial as a signed version and adds it to the playlist';
+  $('keeprow').hidden = trial !== undefined && !isTrial(voices.arrangement);   // undefined : cerveau d'avant les essais, il faut signer chaque changement
   if (shown && document.activeElement !== $('keywords')) $('keywords').value = shown.keywords.join(', ');
   // le morceau montré est celui qui joue, dans une autre version ou avec des changements pas encore entendus : on y passe sans l'arrêter
   const here = !!(state && state.playing && state.movement.replace('.played.mid', '.mid') === voices.movement);
-  const unheard = voices.voices.some(v => v.playing && (v.playing !== (v.chosen || v.sound) || KNOBS.some(k => v.heard[k.key] !== v.mix[k.key])));
+  const unheard = voices.voices.some(v => v.playing && (v.playing !== (v.chosen || v.sound) || [...KNOBS, ...PLAYING].some(k => v.heard[k.key] !== v.mix[k.key])));
   $('switchsounds').hidden = !(here && (unheard || state.arrangement !== voices.arrangement));
-  $('switchsounds').textContent = here && shown && state.arrangement === voices.arrangement ? '⇄ Hear the changes now' : '⇄ Switch to it now';
-  $('credits').innerHTML = !shown ? '' :
+  $('switchsounds').textContent = here && voices.arrangement && state.arrangement === voices.arrangement ? '⇄ Hear the changes now' : '⇄ Switch to it now';
+  $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: the next one takes its place.' : !shown ? '' :
     `Credits: ${esc(shown.credits.join(' · '))}` + (shown.from ? ` · made from A${shown.from}` : '') +
-    `<br>${shown.plays ? 'Final: a change makes a new arrangement from it.' : 'Still open: changes go in this one, until the end of the movement that plays it.'}`;
+    '<br>A change starts a trial from this version.';
   if ($('arranging').contains(document.activeElement) && document.activeElement.tagName === 'SELECT' || dragging) return;   // une liste ouverte, un curseur tenu : rien ne bouge sous la souris
   const held = document.activeElement.dataset.knob, heldVoice = document.activeElement.dataset.of;
-  $('version').innerHTML = `<option value="0">Original</option>` + arrangements.filter(a => a.movement === voices.movement).map(a =>
+  $('version').innerHTML = `<option value="0">Original</option>` +
+    (trial && trial.movement === voices.movement ? `<option value="${trial.id}" ${trial.id === voices.arrangement ? 'selected' : ''}>Trial, not saved</option>` : '') + arrangements.filter(a => a.movement === voices.movement).map(a =>
     `<option value="${a.id}" ${a.id === voices.arrangement ? 'selected' : ''}>A${a.id} · ${esc(a.signature)}</option>`).join('');
   const missing = (v, s) => s.lowest >= 0 && v.lowest >= 0 && (v.lowest < s.lowest || v.highest > s.highest);
-  $('voices').innerHTML = voices.voices.map(v => {
+  // un passage réglé à part juste sous sa voix
+  const ordered = voices.voices.filter(v => !v.of).flatMap(v => [v, ...voices.voices.filter(p => p.of === v.voice)]);
+  const passageName = p => (p.mark ? p.mark + ' · ' : '') + 'bars ' + p.bars;
+  const canSolo = !!state && state.soloVoice !== undefined;   // un serveur d'avant ce bouton ne la donne pas
+  $('voices').innerHTML = ordered.map(v => {
     // la famille de la voix d'abord
     const wanted = v.chosen || v.sound;
     const families = [v.family, ...voices.families.filter(f => f !== v.family)];
@@ -360,42 +417,63 @@ function renderVoices() {
         `${s.sound === v.sound ? ' (original)' : ''}${missing(v, s) ? ' ⚠ some notes out of range' : ''}</option>`).join('') + '</optgroup>' : '';
     }).join('');
     const state = v.playing && v.playing !== wanted ? `now playing: ${esc(v.playing)}` : v.chosen ? '<span class="next">changed</span>' : '';
-    return `<div class="voice">${esc(v.name)} <span class="state">${state}</span><select data-voice="${esc(v.voice)}">${options}</select>` +
-      KNOBS.map(k => {
-        const base = k.base(v), at = base + v.mix[k.key];
-        return `<div class="level"><span>${k.name}</span><input type="range" data-knob="${k.key}" data-of="${esc(v.voice)}" data-base="${base}" min="${k.min}" max="${k.max(v)}" step="1" value="${at}" title="${k.title}; double-click: back to the piece's own"><output>${k.text(at)}</output></div>`;
-      }).join('') + `</div>`;
+    const knobs = [...KNOBS, ...(v.play ? PLAYING : [])];
+    const free = v.of ? [] : (voices.passages || []).filter(p => (!v.passages || v.passages.includes(p.bars)) && !voices.voices.some(x => x.of === v.voice && x.bars === p.bars));
+    const addPassage = free.length ? `<select data-addpassage="${esc(v.voice)}" title="Set one passage of this voice apart: its own sound and settings"><option value="">+ passage…</option>` +
+      free.map(p => `<option value="${esc(p.bars)}">${esc(passageName(p))}</option>`).join('') + '</select>' : '';
+    const remove = v.removable ? `<button class="remove" data-removepassage="${esc(v.voice)}" title="Remove this passage: its notes go back to the voice">✕</button>` : '';
+    const solo = canSolo ? `<button class="solo" data-solo="${esc(v.voice)}" title="Hear this voice alone, until the next piece; nothing is saved">Solo</button>` : '';
+    return `<div class="voice${v.of ? ' part' : ''}">${esc(v.name)}${solo}${remove} <span class="state">${state}</span><select data-voice="${esc(v.voice)}">${options}</select>` +
+      knobs.map(k => {
+        const base = k.base(v), at = valueOf(k, v);
+        return `<div class="level"><span>${k.name}</span><input type="range" data-knob="${k.key}" data-of="${esc(v.voice)}" data-base="${base}" min="${typeof k.min === 'function' ? k.min(v) : k.min}" max="${k.max(v)}" step="1" value="${at}" title="${k.title}${k.playing ? `, and never more than ${k.limit(v)} ms with this sound` : ''}; double-click: back to the ${k.playing ? 'sound' : 'piece'}'s own"><output>${k.text(at)}</output></div>`;
+      }).join('') + addPassage + `</div>`;
   }).join('');
-  if (held) $('voices').querySelector(`[data-knob="${held}"][data-of="${CSS.escape(heldVoice)}"]`)?.focus();   // le clavier continue sur le même curseur
+  markSolo();
+  if (held) $('voices').querySelector(`[data-knob="${held}"][data-of="${CSS.escape(heldVoice)}"]`)?.focus({ preventScroll: true });   // le clavier continue sur le même curseur
 }
 // Mixage d'une voix : niveau (dB, autour de l'équilibre du morceau), envoi vers la salle, place. On l'entend pendant qu'on tire le
 // curseur (si c'est la version qui joue), et il s'enregistre quand on le lâche. Le serveur reçoit des écarts avec l'origine.
 const KNOBS = [
-  { key: 'level', name: 'Volume', min: -12, max: v => Math.max(v.top, v.mix.level), base: () => 0, title: 'Volume, around the balance of the piece',
+  { key: 'level', name: 'Volume', min: -24, max: () => 6, base: v => v.kept || 0,   // plage fixe : un même volume est toujours au même endroit
+    stop: v => (v.kept || 0) + Math.max(v.top, v.mix.level),   // un son déjà fort s'arrête avant le bout
+    title: 'Volume, around the balance of the piece (a piece not validated yet: 0 dB is the sound as the catalog has it, so what you kept stays shown)',
     text: d => (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d) + ' dB' },
   { key: 'reverb', name: 'Reverb', min: 0, max: () => 127, base: v => v.reverb, title: 'How much of the hall: close to far', text: n => Math.round(n / 1.27) + ' %' },
   { key: 'pan', name: 'Balance', min: -100, max: () => 100, base: v => v.pan, title: 'Left to right', text: n => n === 0 ? 'center' : (n < 0 ? 'L ' : 'R ') + Math.abs(n) },
 ];
+// Intentions de jeu, pour les voix qui ont `play` dans leur descriptif : en % de la durée de chaque note (null : la valeur du son choisi).
+// Elles se calculent avec les notes : on les entend au tour de boucle suivant, ou avec « Hear the changes now ».
+const PLAYING = [
+  { key: 'slurOnset', name: 'Slur onset', base: v => v.play.slurOnset, limit: v => v.play.riseMs, title: 'Slurred notes: how long each one takes to fade in under the previous one. 0 %: it starts at once' },
+  { key: 'slurGap', name: 'Slur gap', base: v => v.play.slurGap, limit: v => v.play.fallMs, title: 'Last note of a slur: how much of its end is cut before the next bow stroke. 0 %: it touches the next note' },
+  { key: 'repeatGap', name: 'Repeat gap', base: v => v.play.repeatGap, limit: v => v.play.fallMs, title: 'A note followed by the same note: how much of its end is cut. 0 %: it touches the next note' },
+].map(k => ({ ...k, playing: true, min: 0, max: v => v.play.max, text: n => n + ' %' }));
+const knobOf = key => [...KNOBS, ...PLAYING].find(k => k.key === key);
+const valueOf = (k, v) => k.playing ? v.mix[k.key] ?? k.base(v) : k.base(v) + v.mix[k.key];
 let dragging = false, previewTimer = null, previewLast = null;
 const mixOf = (input, offset) => ({ ...voices.voices.find(v => v.voice === input.dataset.of).mix, ...(offset === null ? {} : { [input.dataset.knob]: offset }) });
 const sendMix = (voice, mix, preview) =>
   post('mix', { movement: voices.movement, arrangement: voices.arrangement, voice, ...mix, author: $('author').value, preview });
-const offsetOf = input => Number(input.value) - Number(input.dataset.base);
+const offsetOf = input => knobOf(input.dataset.knob).playing ? Number(input.value) : Number(input.value) - Number(input.dataset.base);
 $('voices').addEventListener('input', e => {
   const i = e.target;
   if (!i.dataset.knob) return;
   dragging = true;
-  i.nextElementSibling.textContent = KNOBS.find(k => k.key === i.dataset.knob).text(Number(i.value));
+  const stop = knobOf(i.dataset.knob).stop?.(voices.voices.find(v => v.voice === i.dataset.of));
+  if (stop !== undefined && Number(i.value) > stop) i.value = stop;
+  i.nextElementSibling.textContent = knobOf(i.dataset.knob).text(Number(i.value));
+  if (knobOf(i.dataset.knob).playing) return;   // rien à entendre avant de le lâcher
   previewLast = [i.dataset.of, mixOf(i, offsetOf(i))];   // dix essais par seconde au plus, le dernier toujours envoyé
   previewTimer ??= setTimeout(() => { previewTimer = null; sendMix(...previewLast, true); }, 100);
 });
+// l'essai est unique : partir d'une autre version le remplace, donc on demande d'abord
+const mayReplaceTrial = () => !trial || trial.id === voices.arrangement ||
+  confirm(`This replaces the unsaved trial${trial.movement === voices.movement ? '' : ' of ' + shortTitle((bank.find(m => m.file === trial.movement) || { title: trial.movement }).title)}: its sounds and settings will be lost. Go on?`);
 function commitMix(input, offset) {
   const voice = input.dataset.of, movement = voices.movement;
   clearTimeout(previewTimer); previewTimer = null; dragging = false;
-  if (!$('author').value.trim()) {
-    sendMix(voice, mixOf(input, null), true);   // on entend de nouveau ce qu'il y avait avant
-    showError('Sign first: who is arranging?'); renderVoices(); $('author').focus(); return;
-  }
+  if (!mayReplaceTrial()) { renderVoices(); return; }
   sendMix(voice, mixOf(input, offset), false).then(v => {
     if (!v || !v.voices) { renderVoices(); return; }
     voicesAsked++;
@@ -403,18 +481,45 @@ function commitMix(input, offset) {
     loadArrangements();
   });
 }
-$('voices').addEventListener('dblclick', e => { if (e.target.dataset.knob) commitMix(e.target, 0); });
+$('voices').addEventListener('dblclick', e => { const k = e.target.dataset.knob; if (k) commitMix(e.target, knobOf(k).playing ? Number(e.target.dataset.base) : 0); });
 // lâché là où il était : aucun « change », mais la liste peut se redessiner
 $('voices').addEventListener('pointerup', () => setTimeout(() => { if (dragging) { dragging = false; renderVoices(); } }, 0));
 $('author').value = localStorage.getItem('author') || '';
 $('author').addEventListener('input', e => localStorage.setItem('author', e.target.value));
 $('keywords').addEventListener('change', e => { if (voices && voices.arrangement) post('keywords', { id: voices.arrangement, keywords: e.target.value }); });
-$('version').addEventListener('change', e => { const id = Number(e.target.value); e.target.blur(); selectMovement(voices.movement, id); });
+$('version').addEventListener('change', e => {
+  const id = Number(e.target.value); e.target.blur(); selectMovement(voices.movement, id);
+  // la boucle joue la version montrée
+  if (state && state.loopRank && state.loopMovement === voices.movement) post('passage/loop', { movement: state.loopMovement, rank: state.loopRank, arrangement: id });
+});
+// réponse d'un changement qui fabrique une version : on reste sur elle
+function showMade(movement, v) {
+  if (!v || !v.voices) { renderVoices(); return; }
+  voicesAsked++;   // une relecture partie avant cette réponse montrerait encore l'ancienne version
+  selected = movement; showVoices(v);
+  loadArrangements();
+}
+$('voices').addEventListener('click', e => {
+  const s = e.target.closest('[data-solo]');
+  if (s) { post('solo', { movement: voices.movement, voice: isSolo(s.dataset.solo) ? '' : s.dataset.solo }); return; }
+  const b = e.target.closest('[data-removepassage]');
+  if (!b || !mayReplaceTrial()) return;
+  const movement = voices.movement;
+  post('voice-passage/remove', { movement, arrangement: voices.arrangement, voice: b.dataset.removepassage, author: $('author').value }).then(v => showMade(movement, v));
+});
 $('voices').addEventListener('change', e => {
   if (e.target.dataset.knob) { commitMix(e.target, offsetOf(e.target)); return; }
+  if (e.target.dataset.addpassage !== undefined) {
+    const voice = e.target.dataset.addpassage, bars = e.target.value;
+    e.target.blur();
+    if (!bars || !mayReplaceTrial()) { renderVoices(); return; }
+    const movement = voices.movement;
+    post('voice-passage', { movement, arrangement: voices.arrangement, voice, bars, author: $('author').value }).then(v => showMade(movement, v));
+    return;
+  }
   const voice = e.target.dataset.voice, sound = e.target.value;
   e.target.blur();
-  if (!$('author').value.trim()) { showError('Sign first: who is arranging?'); renderVoices(); $('author').focus(); return; }
+  if (!mayReplaceTrial()) { renderVoices(); return; }
   const movement = voices.movement;
   post('sound', { movement, arrangement: voices.arrangement, voice, sound, author: $('author').value }).then(v => {
     if (!v || !v.voices) { renderVoices(); return; }
@@ -427,9 +532,26 @@ $('playsounds').onclick = () => {
   if (!voices) return;
   if (voices.arrangement) { go('arrangements/play', { id: voices.arrangement }); return; }
   const m = bank.find(m => m.file === voices.movement);
-  if (m) go('play', { what: String(m.number) });
+  if (m) go('play', { what: String(m.number) });   // l'original, choisi exprès dans la liste des versions
 };
 $('switchsounds').onclick = () => { if (voices) go('arrangements/switch', { id: voices.arrangement }); };
+$('keepsounds').onclick = () => {
+  if (!voices) return;
+  if (!voices.inPiece && !$('author').value.trim()) { showError('Sign first: who is arranging?'); $('author').focus(); return; }
+  const movement = voices.movement, inPiece = voices.inPiece;
+  keepResult = null; renderKeep();
+  post('arrangements/keep', { id: voices.arrangement, author: $('author').value }).then(v => {
+    if (!v || !v.voices) {
+      keepResult = { movement, failed: true, text: '✕ Not saved: ' + (v && v.error || 'no answer from the server') };
+      renderKeep();
+      return;
+    }
+    voicesAsked++;
+    keepResult = { movement, arrangement: v.arrangement, text: inPiece ? '✓ Saved in the piece' : '✓ Saved' };
+    selected = movement; showVoices(v);
+    loadArrangements();
+  });
+};
 $('queuesounds').onclick = () => post('arrangements/queue', { id: voices.arrangement });
 $('removesounds').onclick = () => {
   const a = arrangement(voices.arrangement);
@@ -488,7 +610,7 @@ $('bank').addEventListener('click', e => {
   // après le délai d'un double-clic : le panneau change de hauteur, la liste bougerait sous la souris
   const file = bank.find(m => m.number === Number(li.dataset.n)).file;
   clearTimeout(selectTimer);
-  selectTimer = setTimeout(() => selectMovement(file), 350);
+  selectTimer = setTimeout(() => { $('passages').open = true; selectMovement(file); }, 350);
 });
 // Protection contre le double GO (comme le réglage de QLab) : après un lancement, tout autre lancement
 // est ignoré pendant DOUBLE_GO_MS, quel que soit le morceau visé ; un second clic par mégarde ne relance
@@ -512,12 +634,14 @@ function setLoopAll(on) {
   $('loop').disabled = on;
 }
 setLoopAll(loopAll);
-function play() { if (loopAll) go('play-engraved'); else go('play', { what: $('what').value, loop: $('loop').checked }); }
+// un morceau qui a un essai pas encore gardé : c'est l'essai qu'on relance, pour ne pas perdre ses réglages
+const trialOf = what => { const m = /^\s*\d+\s*$/.test(what) && bank.find(m => m.number === Number(what)); return m && trial && trial.movement === m.file ? trial.id : 0; };
+function play() { if (loopAll) go('play-engraved'); else if (trialOf($('what').value)) go('arrangements/play', { id: trialOf($('what').value) }); else go('play', { what: $('what').value, loop: $('loop').checked }); }
 $('bank').addEventListener('dblclick', e => {
   if (e.target.closest('button')) return;
   const li = e.target.closest('li[data-n]');
   clearTimeout(selectTimer);
-  if (li) { setLoopAll(false); $('what').value = li.dataset.n; search(); go('play', { what: li.dataset.n }); }
+  if (li) { setLoopAll(false); $('what').value = li.dataset.n; search(); if (trialOf(li.dataset.n)) go('arrangements/play', { id: trialOf(li.dataset.n) }); else go('play', { what: li.dataset.n }); }
 });
 $('play').onclick = play;
 // écrire dans le champ, c'est revenir à la sélection
@@ -612,6 +736,14 @@ for (const [id, step] of [['audiodown', -50], ['audioup', 50]]) $(id).onclick = 
 };
 audioCall();
 setInterval(audioCall, 5000);
+
+// limiteur de sortie du Pd de ce poste : coupé, il le reste d'un morceau à l'autre
+const limiterCall = (query, method) => fetch('/api/limiter' + (query || ''), { method: method || 'GET' })
+  .then(r => r.json()).then(l => { if (l.error) return showError(l.error); $('limiter').checked = l.on; $('limiter').disabled = false; })
+  .catch(e => { if (method) showError(String(e)); });
+$('limiter').onchange = e => limiterCall('?on=' + e.target.checked, 'POST');
+limiterCall();
+setInterval(limiterCall, 5000);
 
 // charge d'Oracle : machine, cœurs, Pd (un seul fil : 100 % = décrochages), décrochages datés ; toutes les 2 s
 const level = (v, warn, bad) => v >= bad ? 'bad' : v >= warn ? 'warn' : '';

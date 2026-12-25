@@ -242,12 +242,17 @@ sfzeven.fsx $V/<chaque violon solo recentré> "Sustain Vibrato"
 sfzsteady.fsx $V/<chaque violon solo obtenu> "Sustain Vibrato" --spiccato Spiccato   (pupitres : Sustain, sans --spiccato)
 sfzlevel.fsx $V/SViolin-KS-xfade.sfz "Sustain Vibrato"   (toutes les notes au même niveau, trilles comprises : SViolin-KS-xfade-level.sfz)
 sfznatural.fsx $V/SViolin-KS-bow-stroke-center.sfz "Sustain Vibrato" --from $V/SViolin-KS-xfade-level.sfz --out SViolin-KS-bow-natural-center.sfz
+sfzflat.fsx $V/SViolin-KS-bow-natural-center.sfz $V/SViolin-KS-bow-natural-flat.sfz --trill-db 5   (toutes les notes au même niveau, façon de jouer par façon de jouer)
+    (deuxième et troisième solistes : SViolin-KS-bow-stroke-2-center.sfz → SViolin-KS-bow-stroke-2-flat.sfz, -3-center → -3-flat)
+sfzslurs.fsx $V/SViolin-KS-bow-natural-flat.sfz $V/SViolin-KS-bow-natural-varied.sfz   (plusieurs départs pour les notes liées)
+    (deuxième et troisième solistes : SViolin-KS-bow-stroke-2-flat.sfz → -2-varied, -3-flat → -3-varied)
 sfzsingle.fsx $V/SViolin-KS-bow-natural-center.sfz $V/SViolin-KS-bow-natural-single-center.sfz --skip G2_v1 --skip G2_v2 --skip A2_v1 --skip A2_v2 --skip E3_v2 --skip G3_v1 --skip A3_v1 --skip E4_v1 --skip E4_v2   (une seule prise par note rapide : un soliste, pas deux ; les prises écartées pincent quand on les répète vite)
     (violon solo de l'Été I : son d'origine sur les notes longues détachées, traits rapides et liaisons de l'autre)
 ```
 
 À la lecture, `bank play` tire le reste de la partition, d'après ces clés du son dans `instrumentation.toml` :
 
+- `fast_below_ms` : sous cet écart entre deux notes, la version rapide du son (contrôleur 25), l'archet déjà lancé ; `steady_below_ms` d'une voix passe avant ;
 - `slurs` : liaisons (contrôleur 20) ; `tremolo_below_ms` : notes répétées jouées avec le trémolo enregistré (contrôleur 21), seuil qu'une voix du descriptif peut remplacer ;
 - `bow = { gap_ms, slur_ms }` : silence après une liaison et entrée fondue des notes liées (contrôleur 23), à partir de 0,3 s : sur des
   doubles croches, ils hachent le trait. Sans eux, on entend les coups d'archet à l'envers dans un mouvement lent. Une voix du descriptif peut le remplacer et ajouter, pour un mouvement
@@ -265,6 +270,7 @@ sfzsingle.fsx $V/SViolin-KS-bow-natural-center.sfz $V/SViolin-KS-bow-natural-sin
 - `fast_slur_overlap`, dans une voix du descriptif : part de la note suivante pendant laquelle une note liée rapide tient encore (0,45 sans lui) ; chaque note y entre aussi plus doucement et l’appui sur le temps est lissé ;
 - point d’orgue (cordes à liaisons, sans réglage) : le dernier cinquième de la tenue (0,3 à 0,9 s) se tait à tous les pupitres avant la reprise ; la durée totale ne change pas ;
 - `fast_repeat_gap`, dans une voix du descriptif : silence avant une note rapide rejouée sur la même hauteur, en part de l'écart entre les deux (0,08 sans lui) ;
+- `play`, dans une voix du descriptif : le son nu et ses intentions, sans aucune des retouches de cette liste (`bow`, `steady_below_ms`, trémolos, décalages…). La respiration à la fin des points d’orgue reste. `play = {}` prend les valeurs du son ; `{ slur_onset, slur_gap, repeat_gap }` les change, en % de la note (0 à 50) : entrée en fondu d'une note liée, silence à la fin d'une liaison, silence avant une note répétée. Réglé au dock. Seulement avec un son dont le catalogue a `play = { …, rise_ms, fall_ms, file? }` : ses propres valeurs, les temps mesurés sur lui (plein niveau, extinction de 30 dB) qui bornent ces parts, et la version du SFZ qui sait entrer en fondu (`sfzplay.fsx`) si le sien ne sait pas. Les SFZ `-play` sont dans `soundfonts/`, hors de git : les recréer sur chaque poste ;
 - `steady_below_ms`, dans une voix du descriptif : notes plus rapprochées que ce seuil jouées sur l'échantillon de la note, avec de petites variantes (contrôleur 25), et à peine détachées ; les prises transposées y feraient des accidents, une prise unique une mitraillette ;
 - `even = { from_bar, amount }`, dans une voix du descriptif aussi : prises alternées ramenées au même niveau à partir d'une mesure
   (contrôleur 24) ;

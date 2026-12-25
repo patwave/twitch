@@ -66,13 +66,15 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `POST /api/music/play-engraved` | en boucle, la musique de fond (mouvements à partition gravée, sinon validés) |
 | `POST /api/music/volume` | `{ "value": 85 }` : volume général (0-100) |
 | `GET /api/music/voices` | voix d'un mouvement (`?movement=<fichier>`, sinon celui qui joue) dans une version (`&arrangement=<n>`, 0 : le morceau de la banque) : son d'origine, entendu, choisi, notes extrêmes ; sons du catalogue et leur étendue |
-| `POST /api/music/sound` | `{ "movement": "spring-2-largo.mid", "arrangement": 0, "voice": "solo:", "sound": "flute", "author": "Léo" }` : change une voix (`""` : son d'origine) ; l'arrangement signé qui en résulte entre dans la playlist |
-| `POST /api/music/mix` | `{ "movement", "arrangement", "voice", "level", "reverb", "pan", "author", "preview" }` : mixage d'une voix, en écarts avec l'origine : dB (-12 à +6), envoi vers la salle (sur 127), place (-100 à gauche, 100 à droite). `preview` : l'entendre sans l'enregistrer. Entendu tout de suite si c'est la version qui joue, sinon elle entre dans la playlist |
-| `GET /api/music/arrangements` | arrangements signés (auteurs, origine, crédits, nombre de lectures) et playlist |
+| `POST /api/music/sound` | `{ "movement": "spring-2-largo.mid", "arrangement": 0, "voice": "solo:", "sound": "flute", "author": "Léo" }` : change une voix (`""` : son d'origine) ; c'est un essai, en mémoire seulement, que `arrangements/keep` enregistre |
+| `POST /api/music/mix` | `{ "movement", "arrangement", "voice", "level", "reverb", "pan", "author", "preview" }` : mixage d'une voix, en écarts avec l'origine : dB (-12 à +6), envoi vers la salle (sur 127), place (-100 à gauche, 100 à droite). `slurOnset`, `slurGap`, `repeatGap` (facultatifs, 0 à 50) : intentions de jeu, en % de la note, pour une voix qui a `play` dans son descriptif ; absents : celles du morceau. Elles s'entendent au départ suivant ou en passant à la version. `preview` : l'entendre sans l'enregistrer. Entendu tout de suite si c'est la version qui joue ; un essai, comme un son |
+| `POST /api/music/arrangements/keep` | `{ "id", "author" }` : garde l'essai. Morceau pas encore validé, sur le poste où est le dépôt de la banque : écrit dans son descriptif, sans signature. Sinon il devient un arrangement signé et entre dans la playlist (sauf s'il joue déjà) |
+| `GET /api/music/arrangements` | arrangements signés (auteurs, origine, crédits, nombre de lectures), playlist, et l'essai en cours (`trial`, `null` s'il n'y en a pas) |
 | `GET /api/music/passages` | passages du descriptif d'un mouvement (`?movement=`, sinon celui qui joue) : rang, mesures, mots, intention, vers ; `state.passage` donne celui qu'on entend |
 | `GET /api/music/search?q=` | ce que des mots trouvent (`bank/lib/Meaning.fs`) : morceaux entiers, passages (mesures, durée), arrangements par leurs mots clés |
 | `POST /api/music/passage/play` | `{ "movement", "rank", "now", "words" }` : ce passage, tout de suite ou après le morceau en cours. Seul si `words` est vide ; trouvé par ces mots, il continue jusqu'à la fin du morceau et les autres choix suivent, jusqu'à une autre demande |
 | `POST /api/music/unask` | `{ "id" }` : retire une demande de la file ; 0 : les autres choix de la dernière demande |
+| `POST /api/music/passage/loop` | `{ "movement", "rank", "arrangement" }` : rejoue ce passage sans fin, dans cette version (0 : le morceau de la banque ; un essai convient) ; les changements s'entendent au tour suivant. `rank` 0 : arrête la boucle |
 | `POST /api/music/conversation` | `{ "on": true }` : suivre ou non la conversation du chat. Ce qu'elle prépare est dans `GET /api/music/arrangements` (`conversation`) |
 | `POST /api/music/conversation/drop` | `{ "movement" }` : pas ce morceau, pendant 30 minutes |
 | `POST /api/music/conversation/allow` | `{ "words" }` : lever un refus (« pas de piano »), par ses mots, tels que les donne `conversation.refused` |
@@ -85,6 +87,7 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `POST /api/relay/stop`, `/start` | arrête le relais (chaîne hors ligne) / le relance |
 | `POST /api/relay/music-delay?ms=2250` | règle le retard du son de Pd du serveur à la coupure (relais : `MUSIC_DELAY_FILE`), sans redémarrer le relais |
 | `GET /api/audio-delay`, `POST /api/audio-delay?ms=300` | tampon audio du Pd de ce poste : gardé dans `state/audio-delay-ms`, donné à Pd par le script OBS à son ouverture (`-audiobuf`), et la partition est retardée d'autant |
+| `GET /api/limiter`, `POST /api/limiter?on=false` | limiteur de sortie du Pd de ce poste (case « Limiter » du dock) : coupé, le ratio passe à 1 tout de suite et le reste aux morceaux suivants, choix gardé dans `state/limiter` ; l'écrêtage à −0,2 dB de `pd/sortie.pd` ne se coupe pas |
 
 ---
 

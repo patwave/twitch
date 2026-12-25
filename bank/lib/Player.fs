@@ -210,8 +210,11 @@ let private marquerLiaisons (voix: Voix[]) (midi: string) (f: Midi.Fichier) : Mi
     let canaux = voix |> Array.filter (fun v -> v.Rendu.Liaisons) |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1) |> Array.ofList) |> Set.ofArray
     let evenements = Interpretation.cheminEvenements midi
     if canaux.IsEmpty || not (File.Exists evenements) then f else
-    let evs = Interpretation.lireEvenements evenements |> List.filter (fun e -> not e.Grace && e.Type = "slur")
+    let tous = Interpretation.lireEvenements evenements |> List.filter (fun e -> not e.Grace)
+    let evs = tous |> List.filter (fun e -> e.Type = "slur")
     let tolerance = f.Division / 32   // décalage des attaques de l'interprétation (quelques millisecondes)
+    // un point sous une liaison (portato) : les notes restent séparées, chacune garde son attaque
+    let pointees = tous |> List.filter (fun e -> e.Type = "script" && e.Valeurs = [ "staccato" ]) |> List.map (fun e -> e.Portee, Interpretation.tick f.Division e.Rondes) |> List.groupBy fst |> List.map (fun (p, l) -> p, l |> List.map snd |> Array.ofList) |> Map.ofList
     let mutable liees = 0
     let pistes =
         f.Pistes |> List.map (fun p ->
@@ -251,7 +254,8 @@ let private marquerLiaisons (voix: Voix[]) (midi: string) (f: Midi.Fichier) : Mi
                 let repetee = match precedente with Some m -> m.Hauteur = n.Hauteur | None -> false
                 // une respiration au milieu d'une liaison : l'archet a quitté la corde, il repart
                 let reprise = match precedente with Some m -> secondes n.Debut - secondes m.Fin > 0.25 | None -> false
-                if debute || repetee || reprise then 0
+                let pointee = match pointees.TryFind portee with Some l -> l |> Array.exists (fun t -> abs (n.Debut - t) <= tolerance) | None -> false
+                if debute || repetee || reprise || pointee then 0
                 else
                     match liaisons |> List.tryFind (fun (a, b, _) -> n.Debut > a && n.Debut <= b + tolerance) with
                     | Some(_, _, couche) -> couche
@@ -396,6 +400,68 @@ let private respirerArchet (voix: Voix[]) (f: Midi.Fichier) : Midi.Fichier =
                 autres2 <- autres2 @ List.ofSeq ajouts
             Midi.piste p.Nom ns2 (autres2 |> List.sortBy (fun h -> h.Tick)))
     printfn "   %d breath(s) before a new bow stroke, %d slurred note(s) faded in, %d trill(s) on a held note" respirees fondues tenues
+    { f with Pistes = pistes }
+
+/// Intentions de jeu d'une voix (`play`), à la place de toutes les retouches : la note liée entre en fondu (contrôleur 23, 1/127 s) sous la précédente, qui
+/// tient jusqu'au milieu du fondu ; la dernière note d'une liaison, et une note suivie de la même hauteur, s'arrêtent un peu avant la suivante. Chaque
+/// durée est une part de la note, bornée par ce que le son enregistré permet (Jeu.Montee, Jeu.Extinction). Le relâchement est celui du son. Les battements
+/// d’une trille (contrôleur 102) ne changent pas. La respiration des points d’orgue (respirerPointsOrgue) reste. À appeler après respirerPointsOrgue, et après marquerLiaisons, dont il lit le contrôleur 20.
+let private jouerIntentions (voix: Voix[]) (f: Midi.Fichier) : Midi.Fichier =
+    let reglages = voix |> Array.collect (fun v -> match v.Rendu.Intentions with Some j -> canauxDe v |> List.map (fun c -> c - 1, j) |> Array.ofList | None -> [||]) |> Map.ofArray
+    if reglages.IsEmpty then f else
+    let carte = Midi.carteTempo f
+    let secondes = Midi.secondes f.Division carte
+    let tickA s = int (round (Midi.tickA f.Division carte s))
+    let mutable entrees, fins, repetees = 0, 0, 0
+    let pistes =
+        f.Pistes |> List.map (fun p ->
+            let ns, autres = Midi.notes p
+            let canaux = ns |> List.map (fun n -> n.Canal) |> List.distinct |> List.filter reglages.ContainsKey
+            if canaux.IsEmpty then p else
+            let mutable ns2, autres2 = ns, autres
+            for c in canaux do
+                let j = reglages[c]
+                let valeurs cc = autres |> List.choose (fun h -> match h.Ev with Midi.Canal(s, d) when s = (0xB0 ||| c) && d[0] = cc -> Some(h.Tick, int d[1]) | _ -> None) |> List.sortBy fst
+                let coups, trilles = valeurs 20uy, valeurs 102uy
+                let a valeurs t = valeurs |> List.tryFindBack (fun (u, _) -> u <= t) |> Option.map snd |> Option.defaultValue 0
+                let liee (n: Midi.Note) = a coups n.Debut > 0 && a trilles n.Debut < 64
+                let siennes = ns |> List.filter (fun n -> n.Canal = c) |> List.sortBy (fun n -> n.Debut) |> Array.ofList
+                let duree (n: Midi.Note) = secondes n.Fin - secondes n.Debut
+                let part pct limite n = min (pct / 100.0 * duree n) (limite / 1000.0)
+                let entree n = if liee n then part j.Entree j.Montee n else 0.0
+                let ajouts = ResizeArray<Midi.Horodate>()
+                let mutable courant = 0
+                let refaites =
+                    siennes |> Array.mapi (fun i n ->
+                        let e = entree n
+                        let v = if e <= 0.0 then 0 else max 1 (min 127 (int (round (e * 127.0))))
+                        if v > 0 then entrees <- entrees + 1
+                        if v <> courant then
+                            courant <- v
+                            ajouts.Add { Midi.Tick = max 0 (n.Debut - 1); Midi.Ev = Midi.Canal(0xB0 ||| c, [| 23uy; byte v |]) }
+                        // l'attaque suivante ; dans une double corde, sa note de même hauteur s'il y en a une
+                        match siennes |> Seq.skip (i + 1) |> Seq.tryFind (fun m -> m.Debut > n.Debut) with
+                        | Some m when secondes m.Debut - secondes n.Fin < 0.05 && a trilles m.Debut < 64 ->
+                            let repetee = siennes |> Seq.skip (i + 1) |> Seq.skipWhile (fun x -> x.Debut < m.Debut) |> Seq.takeWhile (fun x -> x.Debut = m.Debut) |> Seq.exists (fun x -> x.Hauteur = n.Hauteur)
+                            // la même hauteur ne se touche jamais au même instant : son arrêt éteindrait la nouvelle
+                            let couper silence = { n with Fin = max (n.Debut + 1) (min n.Fin (min (tickA (secondes m.Debut - silence)) (if repetee then m.Debut - 1 else m.Debut))) }
+                            if repetee then
+                                if j.Repetition > 0.0 then repetees <- repetees + 1
+                                couper (part j.Repetition j.Extinction n)
+                            elif liee m then
+                                let e = entree m
+                                if e <= 0.0 then n else { n with Fin = max n.Fin (tickA (secondes m.Debut + e / 2.0)) }
+                            elif liee n && j.FinLiaison > 0.0 then
+                                fins <- fins + 1
+                                couper (part j.FinLiaison j.Extinction n)
+                            else n
+                        | _ -> n)
+                ns2 <- (ns2 |> List.filter (fun n -> n.Canal <> c)) @ List.ofArray refaites
+                autres2 <- autres2 @ List.ofSeq ajouts
+            Midi.piste p.Nom ns2 (autres2 |> List.sortBy (fun h -> h.Tick)))
+    for v in voix do
+        v.Rendu.Intentions |> Option.iter (fun j -> printfn "   %s plays as recorded: slur onset %g %% (%g ms at most), slur gap %g %%, repeat gap %g %% (%g ms at most)" v.Nom j.Entree j.Montee j.FinLiaison j.Repetition j.Extinction)
+    printfn "   %d slurred note(s) faded in, %d gap(s) at the end of a slur, %d before a repeated note" entrees fins repetees
     { f with Pistes = pistes }
 
 /// Respiration à la fin d'un point d'orgue, prise sur sa durée : le dernier cinquième de la tenue (0,3 à 0,9 s) se tait à tous les pupitres,
@@ -624,6 +690,58 @@ let private separerSolos (voix: Voix[]) (midi: string) (f: Midi.Fichier) : Midi.
     printfn "   %d note(s) in solo passages played by a single instrument" deplacees
     { f with Pistes = pistes }
 
+/// Premier tick d'un passage, et celui où il s'arrête : une attaque juste avant la barre appartient au passage qui commence.
+let private bornesPassage (midi: string) (f: Midi.Fichier) (mesures: string) =
+    let tol = f.Division / 16
+    let start, finish, _, _ = Excerpt.barsSpan midi f mesures
+    start - tol, (if finish = Int32.MaxValue then finish else finish - tol)
+
+/// Passages du morceau (leurs mesures) où chaque voix du descriptif a des notes, par nomVoix : la voix solo d'un pupitre ne joue que
+/// dans quelques-uns.
+let passagesJoues (racine: string) (midi: string) : Map<string, string list> =
+    let voix = voixPour racine midi |> List.filter (fun v -> v.Partie.IsNone) |> Array.ofList
+    let f = Midi.lire midi |> separerSolos voix midi
+    let attaques = f.Pistes |> List.collect (fun p -> fst (Midi.notes p)) |> List.groupBy (fun n -> n.Canal + 1) |> List.map (fun (c, ns) -> c, ns |> List.map (fun n -> n.Debut)) |> Map.ofList
+    let passages = passagesDe midi |> List.map (fun (mesures, _) -> mesures, bornesPassage midi f mesures)
+    voix |> Array.map (fun v ->
+        let siennes = canauxDe v |> List.collect (fun c -> attaques.TryFind c |> Option.defaultValue [])
+        nomVoix v, passages |> List.filter (fun (_, (a, b)) -> siennes |> List.exists (fun t -> t >= a && t < b)) |> List.map fst) |> Map.ofArray
+
+/// Passages réglés à part (Instrumentation.Partie) : les notes qui commencent dans leurs mesures passent au canal de leur voix, qui
+/// a son son, son volume et ses intentions ; les contrôleurs et le pitch bend de la voix d'origine y sont recopiés tout le long, pour
+/// que les deux canaux soient dans le même état. Une attaque juste avant la barre appartient au passage qui commence (comme
+/// Excerpt.cut). À appeler juste après separerSolos, sur le fichier entier.
+let private separerParties (voix: Voix[]) (midi: string) (f: Midi.Fichier) : Midi.Fichier =
+    let parties = voix |> Array.choose (fun v -> v.Partie |> Option.map (fun p -> v, p)) |> List.ofArray
+    if parties.IsEmpty then f else
+    // canal d'origine (0-15) -> début, fin, canal du passage
+    let plages =
+        parties |> List.collect (fun (v, p) ->
+            let debut, fin = bornesPassage midi f p.Mesures
+            let origine = voix |> Array.find (fun w -> w.Canal = p.Voix && w.Partie.IsNone)
+            canauxDe origine |> List.map (fun c -> c - 1, (debut, fin, v.Canal - 1)))
+    let copies = plages |> List.map (fun (c, (_, _, d)) -> c, d) |> List.distinct
+    let mutable deplacees = 0
+    let pistes =
+        f.Pistes |> List.map (fun p ->
+            let ns, autres = Midi.notes p
+            let ns2 =
+                ns |> List.map (fun n ->
+                    match plages |> List.tryFind (fun (c, (a, b, _)) -> c = n.Canal && n.Debut >= a && n.Debut < b) with
+                    | Some(_, (_, _, d)) ->
+                        deplacees <- deplacees + 1
+                        { n with Canal = d }
+                    | None -> n)
+            let doubles =
+                autres |> List.collect (fun h ->
+                    match h.Ev with
+                    | Midi.Canal(s, d) -> copies |> List.filter (fun (c, _) -> c = (s &&& 0x0F)) |> List.map (fun (_, k) -> { h with Ev = Midi.Canal((s &&& 0xF0) ||| k, d) })
+                    | _ -> [])
+            if ns2 = ns && doubles.IsEmpty then p else Midi.piste p.Nom ns2 (autres @ doubles |> List.sortBy (fun h -> h.Tick)))
+    for (v, p) in parties do printfn "   bars %s of %s: %s, on channel %d" p.Mesures (voix |> Array.find (fun w -> w.Canal = p.Voix && w.Partie.IsNone)).Nom v.Son v.Canal
+    printfn "   %d note(s) in passages of their own" deplacees
+    { f with Pistes = pistes }
+
 /// Place des voix de gauche à droite : contrôleur 10 au début du fichier, lu par sfizz (panoramique à puissance constante) et par les
 /// soundfonts ; pour un plugin, Pd en fait une balance.
 /// Toujours écrit, même au centre : le lecteur garde les contrôleurs du morceau précédent.
@@ -642,7 +760,9 @@ let private placer (voix: Voix[]) (f: Midi.Fichier) : Midi.Fichier =
 /// précédent. Le tiré et le poussé suivent la mesure : appui sur le temps, un peu sur sa moitié, les autres doubles plus légères ; compté
 /// depuis le début d'une série, l'appui tombait à côté du temps. À appeler après jouerEnsemble, qui déplace les attaques.
 let private fixerPrises (voix: Voix[]) (f: Midi.Fichier) : Midi.Fichier =
-    let seuils = voix |> Array.filter (fun v -> v.Rendu.Sfz <> "") |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1, v.Rendu.PriseFixe / 1000.0) |> Array.ofList) |> Map.ofArray
+    let seuils = voix |> Array.filter (fun v -> v.Rendu.Sfz <> "") |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1, (if v.Rendu.PriseFixe > 0.0 then v.Rendu.PriseFixe else v.Rendu.Rapide) / 1000.0) |> Array.ofList) |> Map.ofArray
+    // seuil du son (fast_below_ms) : la prise change, pas les appuis
+    let sansAppui = voix |> Array.filter (fun v -> v.Rendu.PriseFixe <= 0.0) |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1) |> Array.ofList) |> Set.ofArray
     if seuils.IsEmpty then f else
     let secondes = Midi.secondes f.Division (Midi.carteTempo f)
     let sigs = Midi.signatures f
@@ -672,7 +792,7 @@ let private fixerPrises (voix: Voix[]) (f: Midi.Fichier) : Midi.Fichier =
                           let rapide = ecart i (i + 1) < seuils[c] || (ecart (i - 1) i < seuils[c] && durees[debuts[i]] < seuils[c])
                           if rapide then
                               fixes <- fixes + 1
-                              if not (liee debuts[i]) then vives.Add((c, debuts[i])) |> ignore   // sous une liaison, pas de coup d'archet à appuyer
+                              if not (liee debuts[i]) && not (sansAppui.Contains c) then vives.Add((c, debuts[i])) |> ignore   // sous une liaison, pas de coup d'archet à appuyer
                           let valeur = if ecart i (i + 1) >= seuils[c] && sec c debuts[i] durees[debuts[i]] then 127uy elif not rapide then 0uy elif allure i < 0.129 then 127uy else 90uy
                           if valeur <> courant then
                               courant <- valeur
@@ -1023,6 +1143,8 @@ type Commande =
     | Changer of Map<string, string> * Map<string, Dosage>
     /// Mixage des voix (nomVoix → écarts) dans ce fichier joué, tout de suite ; un autre morceau les ignore
     | Doser of string * Map<string, Dosage>
+    /// N'entendre que cette voix (nomVoix) de ce fichier joué, avec ses passages réglés à part ; "" : toutes. Pour l'écoute seulement.
+    | Isoler of string * string
 
 /// Où en est le morceau que l'on suit, à un instant donné (séance, osc/src/Session.fs).
 type Place =
@@ -1046,6 +1168,8 @@ type Seance =
       Sons: string -> Map<string, string>
       /// Mixage des voix (nomVoix → écarts), demandé avec les sons
       Dosages: string -> Map<string, Dosage>
+      /// La seule voix à entendre (nomVoix) ; "" : toutes
+      Seule: string -> string
       /// Les mesures à jouer (« 76-81 ») de cette partition ; "" : tout
       Bornes: string -> string
       Annoncer: string -> unit
@@ -1074,6 +1198,10 @@ type Etat =
 
 /// Erreur qui arrête la lecture, avec le code de sortie de bank play.
 exception ErreurLecture of message: string * code: int
+
+/// Limiteur de sortie, coupé depuis le dock (osc/src/Limiter.fs) : le ratio devient 1, sans toucher aux réglages de bank play.
+let mutable limiteur = true
+let compressionSortie (seuil: int) (ratio: int) = [ I seuil; I (if limiteur then ratio else 1) ]
 
 /// La vue suit le son qu'on entend : ses changements passent par une file, exécutés `retardVue` ms plus tard (le
 /// tampon audio de Pd, « Delay » dans ses réglages audio : le son sort d'autant après avoir été calculé).
@@ -1179,7 +1307,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     let ratios = [ 1; 2; 3; 4; 6; 8; 12; 20 ]
     let mutable seuil = int (opt "--threshold" "-3")
     let mutable ratio = int (opt "--ratio" "20")
-    let envoyerCompression () = pd.Send("/sortie/compression", [ I seuil; I ratio ])
+    let envoyerCompression () = pd.Send("/sortie/compression", compressionSortie seuil ratio)
     envoyerCompression ()
 
     if interactif then Console.CancelKeyPress.Add(fun _ -> pd.Send("/lecteur/lecture", [ I 0 ]))
@@ -1258,8 +1386,8 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let mutable sonsEntendus = sonsChoisis   // un changement en route les remplace
         let mutable dosages = seance.Dosages partition
         let dosageDe (v: Voix) = dosages.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre
-        let voix = voixAvec sonsChoisis racine midi |> Array.ofList
-        for v in voix do
+        let voix = ref (voixAvecParties sonsChoisis (partiesReglees dosages) racine midi |> List.map (fun v -> intentionsAvec (dosageDe v) v) |> Array.ofList)
+        for v in voix.Value do
             if sonsChoisis.ContainsKey(nomVoix v) then printfn "   voice %s plays %s, for this playback" (nomVoix v) v.Son
         let mutable choisie = 0
         let mutable modifie = false
@@ -1270,8 +1398,17 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             | Some s -> s
             | None -> failwithf "%s: hall \"%s\" missing from halls.toml" (Path.GetFileName midi) cle
         let coupes = Collections.Generic.HashSet<int>()
+        let mutable seule = seance.Seule partition
+        /// Voix coupées quand une seule est à entendre ; une voix que ce morceau n'a pas (ou plus) ne coupe rien.
+        let isoler () =
+            coupes.Clear()
+            let gardee (v: Voix) = let nom = nomVoix v in nom = seule || (estPartie nom && pisteDePartie nom = seule)
+            if seule <> "" && voix.Value |> Array.exists gardee then
+                for v in voix.Value do if not (gardee v) then for c in canauxDe v do coupes.Add c |> ignore
+        isoler ()
+        let envoyerCoupes (v: Voix) = for c in canauxDe v do pd.Send("/lecteur/coupe", [ I c; I (if coupes.Contains c then 1 else 0) ])
         let ligne i =
-            let v = voix[i]
+            let v = voix.Value[i]
             let rendu = if v.Rendu.Vst <> "" then sprintf "vst %-27s" (nomGM v.Rendu) elif v.Rendu.Sfz <> "" then sprintf "sfz %-27s" (nomGM v.Rendu) else sprintf "%d GM %3d %-22s" (indiceSoundfont v.Rendu) v.Rendu.Programme (nomGM v.Rendu)
             printfn " %s channel %2d  %-30s %-10s %-26s %s volume %3d hall %3d%s%s" (if i = choisie then "›" else " ")
                 v.Canal v.Nom v.Rendu.Famille v.Son rendu v.Volume v.Rendu.Salle (if estBrut v.Son then "  raw" else "") (if coupes.Contains v.Canal then "  muted" else "")
@@ -1291,7 +1428,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 pd.Send("/lecteur/salle", [ I c; I v.Rendu.Salle ])
                 comprimer v c (v.Rendu.Seuil, v.Rendu.Ratio, v.Rendu.Gain)
         envois.Clear()
-        let voixPlacees () = voix |> Array.map (fun v -> { v with Place = placeAvec (dosageDe v) v })
+        let voixPlacees () = voix.Value |> Array.map (fun v -> { v with Place = placeAvec (dosageDe v) v })
         let envoyerVolume (v: Voix) =
             let d = dosageDe v
             for c in canauxDe v do
@@ -1304,7 +1441,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker / --bars : Pd joue un extrait temporaire (du repère au suivant, ou les mesures demandées)
         // coups d'archet d'après les liaisons de la partition, avant toute coupe
-        let f = Midi.lire midi |> separerSolos voix midi |> marquerLiaisons voix midi |> respirerArchet voix |> respirerPointsOrgue voix midi |> tremblerAccords voix |> signalerAlternances voix |> rebondir voix |> egaliserPrises voix |> regrouperTremolos voix |> animerBattements voix |> jouerEnsemble voix |> fixerPrises voix |> resonnerCordes voix |> placer voix
+        let f = Midi.lire midi |> separerSolos voix.Value midi |> separerParties voix.Value midi |> marquerLiaisons voix.Value midi |> respirerArchet voix.Value |> respirerPointsOrgue voix.Value midi |> jouerIntentions voix.Value |> tremblerAccords voix.Value |> signalerAlternances voix.Value |> rebondir voix.Value |> egaliserPrises voix.Value |> regrouperTremolos voix.Value |> animerBattements voix.Value |> jouerEnsemble voix.Value |> fixerPrises voix.Value |> resonnerCordes voix.Value |> placer voix.Value
         let fichier, departTick, finDemandee =
             let bornes = seance.Bornes partition
             let extrait =
@@ -1315,7 +1452,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             match extrait with
             | None ->
                 printfn "\n▶ %s%s" (Path.GetFileName midi) echelleAffichee
-                if voix |> Array.exists (fun v -> v.Rendu.Liaisons || v.Rendu.Ensemble.IsSome || v.Solo.IsSome) then
+                if voix.Value |> Array.exists (fun v -> v.Rendu.Liaisons || v.Rendu.Ensemble.IsSome || v.Solo.IsSome || v.Partie.IsSome) then
                     let marque = Path.Combine(Path.GetTempPath(), sprintf "bank-render-%s.mid" (Guid.NewGuid().ToString "N"))
                     Midi.ecrire marque f
                     marque, 0, Int32.MaxValue
@@ -1327,17 +1464,17 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 extrait, start, finish
         let finTick = ref finDemandee   // aller ailleurs dans le morceau (Aller) lève la limite d'un extrait
         // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
-        let fichier = rendreTrilles voix fichier |> rendreResonance voix |> rendreVelocites voix |> rendreArticulations voix
+        let fichier = rendreTrilles voix.Value fichier |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value
         seance.Annoncer partition
         // l'autre platine (stream.pd) : le morceau précédent joue encore pendant qu'on prépare celui-ci
         let chargement = Diagnostics.Stopwatch.StartNew()
         pd.Send("/lecteur/deck", [])
         pd.Send("/lecteur/charger", [ S fichier ])
-        for i in 0 .. voix.Length - 1 do
+        for i in 0 .. voix.Value.Length - 1 do
             ligne i
-            envoyerSon voix[i]
-            envoyerVolume voix[i]
-            for c in canauxDe voix[i] do pd.Send("/lecteur/coupe", [ I c; I 0 ])
+            envoyerSon voix.Value[i]
+            envoyerVolume voix.Value[i]
+            envoyerCoupes voix.Value[i]
             respirer ()
         envoyerSalle salle
         pd.Send("/lecteur/vitesse", [ I (int (opt "--speed" "100")) ])
@@ -1386,14 +1523,16 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         let cible = Midi.secondes fichierJoue.Division carteJouee sortie
                         let tick, mesure = vise |> Option.defaultValue (sortie, suivante)
                         let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-rejoin-%s.mid" (Guid.NewGuid().ToString "N"))
-                        Midi.ecrire extrait (Excerpt.cut (separerSolos voix midi fichierJoue |> marquerLiaisons voix midi |> respirerArchet voix |> respirerPointsOrgue voix midi |> tremblerAccords voix |> signalerAlternances voix |> rebondir voix |> egaliserPrises voix |> regrouperTremolos voix |> animerBattements voix |> jouerEnsemble voix |> fixerPrises voix |> resonnerCordes voix |> placer (voixPlacees ())) tick finTick.Value)
-                        let rendu = rendreTrilles voix extrait |> rendreResonance voix |> rendreVelocites voix |> rendreArticulations voix
-                        // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts
+                        Midi.ecrire extrait (Excerpt.cut (separerSolos voix.Value midi fichierJoue |> separerParties voix.Value midi |> marquerLiaisons voix.Value midi |> respirerArchet voix.Value |> respirerPointsOrgue voix.Value midi |> jouerIntentions voix.Value |> tremblerAccords voix.Value |> signalerAlternances voix.Value |> rebondir voix.Value |> egaliserPrises voix.Value |> regrouperTremolos voix.Value |> animerBattements voix.Value |> jouerEnsemble voix.Value |> fixerPrises voix.Value |> resonnerCordes voix.Value |> placer (voixPlacees ())) tick finTick.Value)
+                        let rendu = rendreTrilles voix.Value extrait |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value
+                        // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts. Il efface aussi le
+                        // volume et la place dans sfont~ (panic) : on les renvoie après
                         pd.Send("/lecteur/charger", [ S rendu ])
-                        for v in voix do
+                        for v in voix.Value do
                             for c in canauxDe v do
                                 pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])
                                 pd.Send("/lecteur/coupe", [ I c; I (if coupes.Contains c then 1 else 0) ])
+                            envoyerVolume v
                         envoyerVitesse ()
                         pretRecu.Reset() |> ignore
                         pd.Send("/lecteur/ping", [])
@@ -1483,9 +1622,9 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let mutable resultat = None
         let couper canal =
             let coupe = coupes.Add canal || (coupes.Remove canal |> ignore; false)
-            let jumeaux = voix |> Array.tryFind (fun v -> v.Canal = canal) |> Option.bind (fun v -> v.Jumeau) |> Option.toList
+            let jumeaux = voix.Value |> Array.tryFind (fun v -> v.Canal = canal) |> Option.bind (fun v -> v.Jumeau) |> Option.toList
             for c in canal :: jumeaux do pd.Send("/lecteur/coupe", [ I c; I (if coupe then 1 else 0) ])
-            match voix |> Array.tryFindIndex (fun v -> v.Canal = canal) with
+            match voix.Value |> Array.tryFindIndex (fun v -> v.Canal = canal) with
             | Some i -> ligne i
             | None -> printfn "   channel %d %s" canal (if coupe then "muted" else "unmuted")
         // vue : mesure jouée et position dans la mesure (entre son début et celui de la suivante), comptée
@@ -1515,7 +1654,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 suivreVue (departSecondes + joue) false
                 En(departSecondes + joue)
             pd.Send("/lecteur/deck", [])
-            for v in voix do
+            for v in voix.Value do
                 envoyerSon v
                 envoyerVolume v
                 respirer ()
@@ -1551,7 +1690,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 pd.Send("/sortie/volume", [ I volume ])
                 envoyerCompression ()
                 soundfonts |> List.iteri (fun i f -> pd.Send("/lecteur/soundfont", [ I i; S f ]))
-                for v in voix do
+                for v in voix.Value do
                     envoyerSon v
                     envoyerVolume v
                 envoyerSalle salle
@@ -1585,7 +1724,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             // un tour de boucle (100 ms) d'avance : la salle change sur la fin de la note d'avant, pas après l'attaque
             match mesures |> Array.tryFindBack (fun (d, _) -> d <= departSecondes + joue + 0.1) with
             | Some(_, m) ->
-                for v in voix do
+                for v in voix.Value do
                     if v.Rendu.Rebonds |> List.exists (fun r -> r.Envoi.IsSome || r.Serrage.IsSome) then
                         let ici = v.Rendu.Rebonds |> List.tryFind (fun r -> r.Plages |> List.exists (fun (a, b) -> m >= a && m <= b))
                         let salleVoulue = ici |> Option.bind (fun r -> r.Envoi) |> Option.defaultValue v.Rendu.Salle
@@ -1651,70 +1790,77 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                     if fichier = courant then
                         let avant = dosages
                         dosages <- voulus
-                        for v in voix do
+                        for v in voix.Value do
                             if avant.TryFind(nomVoix v) <> voulus.TryFind(nomVoix v) then envoyerVolume v
+                | Some(Isoler(fichier, voulue)) ->
+                    if fichier = courant && voulue <> seule then
+                        seule <- voulue
+                        isoler ()
+                        for v in voix.Value do envoyerCoupes v
                 | Some(Changer(sons, voulus)) ->
-                    let avant, dosagesAvant = Array.copy voix, dosages
+                    let avant, dosagesAvant = Array.copy voix.Value, dosages
                     dosages <- voulus
-                    let nouvelles = voixAvec sons racine midi |> Array.ofList
-                    Array.blit nouvelles 0 voix 0 voix.Length
+                    let nouvelles = voixAvecParties sons (partiesReglees voulus) racine midi |> List.map (fun v -> intentionsAvec (dosageDe v) v) |> Array.ofList
+                    voix.Value <- nouvelles
+                    if seule <> "" then isoler ()   // un passage de plus ou de moins change les canaux
                     if relayer None then
                         sonsEntendus <- sons
                         seance.Relais sons
                         publierEtat ()
                     else
-                        Array.blit avant 0 voix 0 voix.Length
+                        voix.Value <- avant
                         dosages <- dosagesAvant
+                        if seule <> "" then isoler ()
                 | Some(Touche touche) ->
                 match touche.Key with
-                | ConsoleKey.LeftArrow | ConsoleKey.RightArrow when voix.Length > 0 ->
-                    choisie <- (choisie + (if touche.Key = ConsoleKey.RightArrow then 1 else voix.Length - 1)) % voix.Length
+                | ConsoleKey.LeftArrow | ConsoleKey.RightArrow when voix.Value.Length > 0 ->
+                    choisie <- (choisie + (if touche.Key = ConsoleKey.RightArrow then 1 else voix.Value.Length - 1)) % voix.Value.Length
                     ligne choisie
-                | ConsoleKey.UpArrow | ConsoleKey.DownArrow when voix.Length > 0 ->
-                    let v = voix[choisie]
-                    voix[choisie] <- { v with Volume = max 0 (min 127 (v.Volume + (if touche.Key = ConsoleKey.UpArrow then 5 else -5))) }
-                    envoyerVolume voix[choisie]
+                | ConsoleKey.UpArrow | ConsoleKey.DownArrow when voix.Value.Length > 0 ->
+                    let v = voix.Value[choisie]
+                    voix.Value[choisie] <- { v with Volume = max 0 (min 127 (v.Volume + (if touche.Key = ConsoleKey.UpArrow then 5 else -5))) }
+                    envoyerVolume voix.Value[choisie]
                     modifie <- true
                     ligne choisie
                 | _ ->
                 match touche.KeyChar with
-                | '<' | '>' as t when voix.Length > 0 ->
+                | '<' | '>' as t when voix.Value.Length > 0 ->
                     // son suivant dans la famille de la voix
-                    let v = voix[choisie]
+                    let v = voix.Value[choisie]
                     let dans = sons |> List.filter (fun (_, r) -> r.Famille = v.Rendu.Famille) |> List.map fst
                     let i = dans |> List.tryFindIndex ((=) v.Son) |> Option.defaultValue 0
                     let son = dans[(i + (if t = '>' then 1 else dans.Length - 1)) % dans.Length]
-                    voix[choisie] <- { v with Son = son; Rendu = renduDe[son] }
-                    envoyerSon voix[choisie]
+                    voix.Value[choisie] <- { v with Son = son; Rendu = renduDe[son] }
+                    envoyerSon voix.Value[choisie]
                     modifie <- true
                     ligne choisie
-                | '(' | ')' as t when voix.Length > 0 ->
+                | '(' | ')' as t when voix.Value.Length > 0 ->
                     // famille suivante (parmi celles qui ont des sons) ; on y prend son premier son
-                    let v = voix[choisie]
+                    let v = voix.Value[choisie]
                     let presentes = familles |> List.filter (fun f -> sons |> List.exists (fun (_, r) -> r.Famille = f))
                     let i = presentes |> List.tryFindIndex ((=) v.Rendu.Famille) |> Option.defaultValue 0
                     let famille = presentes[(i + (if t = ')' then 1 else presentes.Length - 1)) % presentes.Length]
                     let son = sons |> List.find (fun (_, r) -> r.Famille = famille) |> fst
-                    voix[choisie] <- { v with Son = son; Rendu = renduDe[son] }
-                    envoyerSon voix[choisie]
+                    voix.Value[choisie] <- { v with Son = son; Rendu = renduDe[son] }
+                    envoyerSon voix.Value[choisie]
                     modifie <- true
                     ligne choisie
-                | 'w' | 'W' as t when voix.Length > 0 ->
+                | 'w' | 'W' as t when voix.Value.Length > 0 ->
                     // envoi de la voix vers la salle (reverb), par pas de 8
-                    let v = voix[choisie]
+                    let v = voix.Value[choisie]
                     let s = max 0 (min 127 (v.Rendu.Salle + (if t = 'W' then 8 else -8)))
-                    voix[choisie] <- { v with Rendu = { v.Rendu with Salle = s } }
+                    voix.Value[choisie] <- { v with Rendu = { v.Rendu with Salle = s } }
                     for c in canauxDe v do pd.Send("/lecteur/salle", [ I c; I s ])
                     ligne choisie
-                | 'm' when voix.Length > 0 -> couper voix[choisie].Canal
+                | 'm' when voix.Value.Length > 0 -> couper voix.Value[choisie].Canal
                 | 'l' | 'L' as t ->
                     let i = salles |> List.findIndex (fun s -> s.Cle = salle.Cle)
                     salle <- salles[(i + (if t = 'l' then 1 else salles.Length - 1)) % salles.Length]
                     envoyerSalle salle
                     modifie <- true
                 | 'h' -> aideTouches ()
-                | 'e' | 'P' as t when voix.Length > 0 ->
-                    let v = voix[choisie]
+                | 'e' | 'P' as t when voix.Value.Length > 0 ->
+                    let v = voix.Value[choisie]
                     if v.Rendu.Vst = "" then printfn "   %s: not a plugin sound" v.Son
                     elif t = 'e' then pd.Send("/lecteur/vstplugin", [ I v.Canal; S "vis"; I 1 ])
                     else
@@ -1726,12 +1872,12 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         printfn "   %s: plugin settings saved in %s" v.Son (Path.GetRelativePath(racine, preset))
                 | 's' ->
                     // un son brut gardé entre au catalogue, avec des réglages neutres à affiner
-                    for v in voix |> Array.distinctBy (fun v -> v.Son) do
+                    for v in voix.Value |> Array.distinctBy (fun v -> v.Son) do
                         if estBrut v.Son then
                             declarerSon racine v.Son v.Rendu
                             declaresIci.Add v.Son |> ignore
                             printfn "   %s: new sound in instrumentation.toml (neutral settings, to refine)" v.Son
-                    let d = enregistrerReglages midi (List.ofArray voix)
+                    let d = enregistrerReglages midi (List.ofArray voix.Value)
                     printfn "   sounds and volumes saved in %s" (Path.GetFileName d)
                     if lireSalle midi <> Some salle.Cle then
                         enregistrerSalle midi salle.Cle |> ignore
@@ -1855,7 +2001,7 @@ let run racine partitions opts interactif lire publier =
             s.Split([| ',' |], StringSplitOptions.RemoveEmptyEntries)
             |> Array.map (fun c -> match c.Split '=' with [| v; son |] -> v.Trim(), son.Trim() | _ -> echouer 2 "--sound %s: expected <voice>=<sound>" c)
             |> Map.ofArray
-    runAvec { Relais = ignore; Inserer = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Record = fun _ -> "" } racine partitions opts interactif lire publier
+    runAvec { Relais = ignore; Inserer = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Record = fun _ -> "" } racine partitions opts interactif lire publier
     // n sur le dernier morceau : personne ne prend la suite
     let texte k d = opts |> Map.tryFind k |> Option.defaultValue d
     Sender(texte "--host" "127.0.0.1", int (texte "--port" "9000")).Send("/lecteur/lecture", [ I 0 ])

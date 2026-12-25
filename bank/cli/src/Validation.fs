@@ -43,20 +43,23 @@ let problemes racine (choisis: Doctor.Mouvement list) =
         choisis |> List.collect (fun m -> [ Path.GetFileNameWithoutExtension m.Mid; m.Oeuvre.Nom ]) |> Set.ofList
     Doctor.diagnostiquer racine choisis |> List.filter (fun c -> c.Grave && ou.Contains c.Ou)
 
+/// Change le descriptif d'un mouvement sans toucher à ses notes (statut, sons, mixage) : une version jouée à jour le reste, empreintes réécrites.
+let sansRejouer racine (m: Doctor.Mouvement) (changer: unit -> unit) =
+    let avant = Etapes.etatInterpreter racine m.Mid (Empreintes.lire m.Oeuvre.Dossier)
+    changer ()
+    if avant = Empreintes.AJour then
+        let traces = Empreintes.lire m.Oeuvre.Dossier
+        let cle = Etapes.cleInterpreter m.Mid
+        Empreintes.tracer traces cle (Etapes.entreesInterpreter racine m.Mid) [ joue m.Mid ]
+        // le tempo_scale de la version jouée reste celui noté à l'interprétation
+        |> fun t -> t.Add(cle, { t[cle] with Echelle = traces.TryFind cle |> Option.bind (fun x -> x.Echelle) })
+        |> Empreintes.ecrire m.Oeuvre.Dossier
+
 /// Passe ces mouvements au statut voulu ("validated" ou "to-validate"), puis range chaque œuvre concernée.
 let appliquer racine (statut: string) (choisis: Doctor.Mouvement list) =
     let changes = choisis |> List.filter (fun m -> m.Statut <> statut)
     for m in changes do
-        // le statut ne change aucune note : une version jouée à jour le reste, empreintes réécrites
-        let avant = Etapes.etatInterpreter racine m.Mid (Empreintes.lire m.Oeuvre.Dossier)
-        ecrireStatut (descriptif m.Mid) statut
-        if avant = Empreintes.AJour then
-            let traces = Empreintes.lire m.Oeuvre.Dossier
-            let cle = Etapes.cleInterpreter m.Mid
-            Empreintes.tracer traces cle (Etapes.entreesInterpreter racine m.Mid) [ joue m.Mid ]
-            // le tempo_scale de la version jouée reste celui noté à l'interprétation
-            |> fun t -> t.Add(cle, { t[cle] with Echelle = traces.TryFind cle |> Option.bind (fun x -> x.Echelle) })
-            |> Empreintes.ecrire m.Oeuvre.Dossier
+        sansRejouer racine m (fun () -> ecrireStatut (descriptif m.Mid) statut)
     let tous = Doctor.mouvementsDe racine
     let deplacees =
         [ for o in choisis |> List.map (fun m -> m.Oeuvre) |> List.distinct do

@@ -36,6 +36,7 @@
     <Compile Include="src/Relay.fs" />
     <Compile Include="src/Bank.fs" />
     <Compile Include="src/AudioDelay.fs" />
+    <Compile Include="src/Limiter.fs" />
     <Compile Include="src/Page.fs" />
     <Compile Include="src/Program.fs" />
     <Content Include="page/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

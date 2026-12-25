@@ -128,7 +128,7 @@ function renderNow() {
       if (!s || !s.playing) { $('title').textContent = s ? 'La musique arrive…' : ''; return; }
       $('title').textContent = s.title;
       $('by').append(s.composer || '');
-      if (s.arrangement) $('by').append(s.composer ? ', ' : '', el('b', signature(s.signature)));
+      if (s.signature) $('by').append(s.composer ? ', ' : '', el('b', signature(s.signature)));
       if (s.paused) $('by').append(' (en pause)');
     });
   }
