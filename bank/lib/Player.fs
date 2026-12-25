@@ -1348,6 +1348,27 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         pd.Send("/lecteur/reponse", [ S s.Reponse ])
         printfn "   hall: %s (impulse response %s)" s.Nom s.Reponse
 
+    // boîtes VST du lecteur (pd/vst.pd) : deux par platine, chacune commune aux voix qui jouent le même plugin (les deux mains du
+    // piano). Un plugin garde sa boîte d'un morceau à l'autre : il y reste ouvert.
+    let boites : (string * string) option [] = Array.create 2 None
+    /// Donne une boîte à chaque plugin de ces voix. Au-delà de deux plugins à la fois, le reste joue dans la dernière boîte.
+    let attribuerBoites (voix: Voix[]) =
+        let voulus = voix |> Array.filter (fun v -> v.Rendu.Vst <> "") |> Array.map (fun v -> v.Rendu.Vst, v.Rendu.Preset) |> Array.distinct
+        for p in voulus do
+            if not (Array.contains (Some p) boites) then
+                match boites |> Array.tryFindIndex (function None -> true | Some occupant -> not (Array.contains occupant voulus)) with
+                | Some i ->
+                    // une boîte vide plutôt que d'en vider une
+                    let i = boites |> Array.tryFindIndex Option.isNone |> Option.defaultValue i
+                    boites[i] <- Some p
+                | None -> eprintfn "   %s: the player has %d plugin boxes, all taken in this piece; it plays with another plugin" (fst p) boites.Length
+    let boiteDe (v: Voix) = (boites |> Array.tryFindIndex ((=) (Some(v.Rendu.Vst, v.Rendu.Preset))) |> Option.defaultValue (boites.Length - 1)) + 1
+    /// Ouvre le plugin dans sa boîte (sans effet s'il y est déjà), avec son préréglage.
+    let ouvrirPlugin (v: Voix) =
+        pd.Send("/lecteur/plugin", [ I(boiteDe v); S(cheminPlugin v.Rendu.Vst) ])
+        let preset = Path.Combine(racine, v.Rendu.Preset)
+        if File.Exists preset then pd.Send("/lecteur/vstpreset", [ I(boiteDe v); S preset ])
+
     /// Attend que Pd ait fini d'ouvrir ce qu'on vient de lui envoyer, puis le laisse rattraper le temps perdu :
     /// ouvrir un instrument le fige (mesuré : 100 à 150 ms), et le morceau en cours joue encore sur l'autre platine.
     let respirer () =
@@ -1414,18 +1435,29 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             let rendu = if v.Rendu.Vst <> "" then sprintf "vst %-27s" (nomGM v.Rendu) elif v.Rendu.Sfz <> "" then sprintf "sfz %-27s" (nomGM v.Rendu) else sprintf "%d GM %3d %-22s" (indiceSoundfont v.Rendu) v.Rendu.Programme (nomGM v.Rendu)
             printfn " %s channel %2d  %-30s %-10s %-26s %s volume %3d hall %3d%s%s" (if i = choisie then "›" else " ")
                 v.Canal v.Nom v.Rendu.Famille v.Son rendu v.Volume v.Rendu.Salle (if estBrut v.Son then "  raw" else "") (if coupes.Contains v.Canal then "  muted" else "")
-        /// Un plugin ne suit pas le contrôleur 7 (mesuré sur Ravel) : son écart de niveau passe par le gain du compresseur de la voix.
+        /// Un plugin ne suit pas le contrôleur 7 (mesuré sur Ravel) et ses voix partagent sa sortie : le plus haut de leurs niveaux passe
+        /// par le gain du compresseur de la boîte, l'écart entre elles par la force des notes (envoyerTouches).
+        let niveauPlugin (v: Voix) =
+            voix.Value |> Array.filter (fun w -> w.Rendu.Vst <> "" && boiteDe w = boiteDe v) |> Array.map (fun w -> (dosageDe w).Level) |> Array.max
         let comprimer (v: Voix) canal (seuil: float, ratio: float, gain: float) =
-            let ecart = if v.Rendu.Vst <> "" then (dosageDe v).Level else 0
+            let ecart = if v.Rendu.Vst <> "" then niveauPlugin v else 0
             pd.Send("/lecteur/compression", [ I canal; F (float32 seuil); F (float32 ratio); F (float32 (gain + float ecart)) ])
+        /// Force des notes de chaque voix d'un plugin : 1 dB vaut `pasParDb` pas de vélocité (Ravel, do 60 : 25,5 dB de 32 à 127).
+        let envoyerTouches (v: Voix) =
+            let pasParDb = 3.7
+            for w in voix.Value do
+                if w.Rendu.Vst <> "" && boiteDe w = boiteDe v then
+                    let pas = int (Math.Round(float ((dosageDe w).Level - niveauPlugin w) * pasParDb))
+                    for c in canauxDe w do pd.Send("/lecteur/touche", [ I c; I pas ])
         // une voix et son jumeau (notes répétées alternées, phrase.fsx) reçoivent les mêmes réglages
         let envoyerSon (v: Voix) =
+            if v.Rendu.Vst <> "" then
+                attribuerBoites voix.Value
+                ouvrirPlugin v
             for c in canauxDe v do
                 if v.Rendu.Sfz <> "" then pd.Send("/lecteur/sfz", [ I c; S v.Rendu.Sfz ])
                 if v.Rendu.Vst <> "" then
-                    pd.Send("/lecteur/vst", [ I c; S (cheminPlugin v.Rendu.Vst) ])
-                    let preset = Path.Combine(racine, v.Rendu.Preset)
-                    if File.Exists preset then pd.Send("/lecteur/vstpreset", [ I c; S preset ])
+                    pd.Send("/lecteur/vst", [ I c; I (boiteDe v) ])
                 pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])  // Pd : programme compté à partir de 0
                 pd.Send("/lecteur/salle", [ I c; I v.Rendu.Salle ])
                 comprimer v c (v.Rendu.Seuil, v.Rendu.Ratio, v.Rendu.Gain)
@@ -1440,6 +1472,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 let salle, serrage = match envois.TryGetValue c with | true, e -> e | _ -> v.Rendu.Salle, (v.Rendu.Seuil, v.Rendu.Ratio, v.Rendu.Gain)
                 pd.Send("/lecteur/salle", [ I c; I (salleAvec d salle) ])
                 if v.Rendu.Vst <> "" then comprimer v c serrage
+            if v.Rendu.Vst <> "" then envoyerTouches v
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker / --bars : Pd joue un extrait temporaire (du repère au suivant, ou les mesures demandées)
         // coups d'archet d'après les liaisons de la partition, avant toute coupe
@@ -1865,13 +1898,13 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 | 'e' | 'P' as t when voix.Value.Length > 0 ->
                     let v = voix.Value[choisie]
                     if v.Rendu.Vst = "" then printfn "   %s: not a plugin sound" v.Son
-                    elif t = 'e' then pd.Send("/lecteur/vstplugin", [ I v.Canal; S "vis"; I 1 ])
+                    elif t = 'e' then pd.Send("/lecteur/vstplugin", [ I (boiteDe v); S "vis"; I 1 ])
                     else
                         // réglage du plugin de cette voix, écrit dans la banque ; les autres voix du même son le
                         // reprendront au prochain chargement
                         let preset = Path.Combine(racine, v.Rendu.Preset)
                         Directory.CreateDirectory(Path.GetDirectoryName preset) |> ignore
-                        pd.Send("/lecteur/vstplugin", [ I v.Canal; S "program_write"; S preset ])
+                        pd.Send("/lecteur/vstplugin", [ I (boiteDe v); S "program_write"; S preset ])
                         printfn "   %s: plugin settings saved in %s" v.Son (Path.GetRelativePath(racine, preset))
                 | 's' ->
                     // un son brut gardé entre au catalogue, avec des réglages neutres à affiner
@@ -1962,17 +1995,13 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
 
     if interactif then aideTouches ()
     printfn "main volume %d · compression: threshold %d dB, ratio %d · speed %s %%" volume seuil ratio (opt "--speed" "100")
-    // les plugins du programme s'ouvrent d'avance, sur les deux platines : en ouvrir un fige Pd (Ravel : 5 s le premier, 0,2 s les
-    // suivants), et entre deux morceaux cela s'entendait. Déjà ouvert, il ne se rouvre pas ; le son des voix ne change pas.
-    let plugins =
-        midis |> List.collect (voixPour racine) |> List.filter (fun v -> v.Rendu.Vst <> "")
-        |> List.collect (fun v -> canauxDe v |> List.map (fun c -> c, cheminPlugin v.Rendu.Vst))
-        |> List.distinctBy fst
+    // les plugins du programme s'ouvrent d'avance, sur les deux platines à la fois : chacun dans son processus, sans figer Pd (Ravel :
+    // 5 s, puis 3 s pour ses sons). Déjà ouvert, il ne se rouvre pas. Le premier morceau attend les siens (ping).
+    let plugins = midis |> List.collect (voixPour racine) |> List.filter (fun v -> v.Rendu.Vst <> "") |> List.distinctBy (fun v -> v.Rendu.Vst, v.Rendu.Preset) |> List.truncate boites.Length
     if not plugins.IsEmpty then
+        attribuerBoites (Array.ofList plugins)
         for _ in 1 .. 2 do
-            for c, chemin in plugins do
-                pd.Send("/lecteur/vstplugin", [ I c; S "preopen"; S chemin ])
-                respirer ()
+            for v in plugins do ouvrirPlugin v
             pd.Send("/lecteur/deck", [])
     let rec suite l =
         match seance.Inserer() with

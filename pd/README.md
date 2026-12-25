@@ -37,7 +37,8 @@ stream.pd                    racine
  │   ├ [pd sequence]         else/midi → [pd decodage] (octets → type canal d1 d2) → voix :
  │   │                       notes, contrôleurs (sauf 91) et pitch bend ; le reste est ignoré
  │   ├ [pd vers.voix]        envoie chaque message à la voix de son canal
- │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; [pd instrument] : un else/sfz~ (son SFZ), un vstplugin~ (son VST, choisi par [pd aiguillage])
+ │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; [pd instrument] : un else/sfz~ (son SFZ), ou une boîte VST commune ([pd vers.boite])
+ │   ├ [vst $0 1…2]          boîtes VST communes aux voix : un vstplugin~ dans son processus, éteinte quand aucune voix ne la prend
  │   │                       ou une else/sfont~ propre à la voix ([pd sfont], ouvre la soundfont 0 / 1 de /lecteur/voix si elle change),
  │   │                       sortie sèche (throw~ $0.sec.*) et envoi vers la salle (throw~ $0.salle.*).
 │   │                       À chaque chargement : étiquette = numéro de canal, voix rétablie
@@ -66,9 +67,11 @@ Entrée, UDP 9000 :
 | `/lecteur/soundfont` | `i` 0 / 1, `s` fichier | déclare la soundfont 0 ou 1 (cherchée dans `stream-midi/soundfonts` par le `declare`) ; chaque voix qui la prend l'ouvre dans sa propre `[sfont~]` à `/lecteur/voix` (une copie en mémoire par voix : FluidR3 pèse 141 Mo) ; `bank play` les envoie au démarrage |
 | `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom, `i` soundfont 0 / 1, ou 2 pour le `sfz~` de la voix | instrument d'une voix (après `charger`) |
 | `/lecteur/sfz` | `i` canal, `s` fichier `.sfz` | charge un instrument SFZ dans le `sfz~` de la voix (cherché par le `declare`, comme les soundfonts) ; à envoyer avant `/lecteur/voix … 2` |
-| `/lecteur/vst` | `i` canal, `s` chemin du plugin | ouvre le plugin (`open -e`, dans le processus de Pd) dans le `vstplugin~` de la voix ; notes, contrôleurs et pitch bend de la voix y passent dès lors, au lieu du `sfz~` (un `/lecteur/sfz` les y ramène) ; à envoyer avant `/lecteur/voix … 2` |
-| `/lecteur/vstpreset` | `i` canal, `s` fichier de preset | `program_read` : réglage du plugin de la voix |
-| `/lecteur/vstplugin` | `i` canal, `s` méthode, un argument | message passé tel quel au `vstplugin~` de la voix : `vis 1` (fenêtre du plugin), `program_write <fichier>` (sauver son réglage), `preopen <plugin>` (l'ouvrir d'avance, sans changer le son de la voix). Un plugin ouvert le reste quand la voix prend un autre son : le rouvrir figerait Pd entre deux morceaux (mesuré : 331 ms, 38 ms ainsi) ; inutilisé, il ne calcule rien |
+| `/lecteur/plugin` | `i` boîte 1 / 2, `s` chemin du plugin | ouvre le plugin dans une boîte VST du lecteur (`vst.pd`), dans son propre processus et sans attendre (`open -p -t … 1`) : Pd ne se fige pas. Déjà ouvert, sans effet. Jamais `-e` avec `-p` : Pd en meurt (mesuré, vstplugin~ 0.6.2, Ravel) |
+| `/lecteur/vst` | `i` canal, `i` boîte 1 / 2 | la voix joue par cette boîte (un `/lecteur/sfz` la ramène à son `sfz~`) ; plusieurs voix peuvent prendre la même : les deux mains d'un piano. Une touche ne se lâche que quand aucune voix ne la tient ; une voix qui relève la pédale la relève pour le piano, qui la reprend si une autre la tient encore ; salle, compression et place valent pour la boîte. À envoyer avant `/lecteur/voix … 2` |
+| `/lecteur/touche` | `i` canal, `i` pas de vélocité | force des notes d'une voix dans sa boîte : le niveau d'une main par rapport à l'autre |
+| `/lecteur/vstpreset` | `i` boîte, `s` fichier de preset | `program_read` : réglage du plugin, lu dès qu'il est ouvert |
+| `/lecteur/vstplugin` | `i` boîte, `s` méthode, un argument | message passé tel quel au `vstplugin~` de la boîte : `program_write <fichier>` (sauver son réglage) ; `vis 1` rouvre le plugin dans le processus de Pd, qui se fige quelques secondes, pour montrer sa fenêtre |
 | `/lecteur/salle` | `i` canal, `i` 0-127 | envoi de la voix vers la salle commune (toutes les voix : soundfont, SFZ, VST) |
 | `/lecteur/reponse` | `s` réponse impulsionnelle (chemin sous soundfonts, sans « -<fréquence>.wav ») | salle commune : charge `<chemin>-<fréquence de Pd>.wav` (stéréo) dans deux tables et la passe aux deux `[else/conv~]` ; `bank play` la tire de `halls.toml` |
 | `/lecteur/compression` | `i` canal, `f` seuil dB, `f` ratio, `f` gain dB | compresseur de la voix (`[else/compress~]` dans `[pd instrument]`, toutes les voix) ; ratio 1 = aucune compression |
@@ -80,7 +83,7 @@ Entrée, UDP 9000 :
 | `/lecteur/volume` | `i` canal, `i` 0-127 | volume d'une voix (contrôleur 7 de la soundfont ; 100 = niveau d'origine) |
 | `/lecteur/place` | `i` canal, `i` 0-127 | place d'une voix de gauche à droite, 64 au centre (contrôleur 10) : panoramique du SFZ ou de la soundfont ; pour un plugin, balance après lui (`else/balance~`), lissée sur 30 ms |
 | `/lecteur/panique` | — | coupe le son sur les 16 canaux : soundfonts (ctl 120), et dans chaque voix son `sfz~` et son plugin, quelle que soit la porte ouverte (touche p de `bank play`) |
-| `/lecteur/ping` | — | répond `/lecteur/pret` |
+| `/lecteur/ping` | — | répond `/lecteur/pret`, une fois finies les ouvertures de plugins en cours |
 | `/sortie/volume` | `i` 0 à 100 | curseur de `[else/out~]`, envoyé en `set` (échelle quartique de out~) |
 | `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |
 | `/sortie/compression` | `i` seuil en dB, `i` ratio | compresseur du mélange (`else/compress~`, les deux canaux) ; au chargement −3 dB et 20 : un limiteur, que la musique de la banque (environ −29 dBFS efficaces) n'atteint presque jamais. Pour entendre une compression : seuil vers −35 à −25 dB |

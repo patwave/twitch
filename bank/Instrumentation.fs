@@ -23,8 +23,8 @@ open Tomlyn.Model
 /// voix du descriptif l'emporte.
 /// Sfz : instrument SFZ qui rend ce son (`sfz = { file = ... }` au lieu de `sfont`), joué par un [else/sfz~] propre à
 /// la voix, à sec ; "" pour un son de soundfont (Soundfont, Banque et Programme ne servent alors qu'à lui).
-/// Vst : plugin VST qui rend ce son (`vst = { plugin = "uaudio_ravel.vst3", preset? }`), joué par le
-/// [vstplugin~] de la voix ; son fichier se cherche dans les dossiers de plugins de macOS (cheminPlugin).
+/// Vst : plugin VST qui rend ce son (`vst = { plugin = "uaudio_ravel.vst3", preset? }`), joué par une
+/// boîte VST du lecteur (pd/vst.pd) ; son fichier se cherche dans les dossiers de plugins de macOS (cheminPlugin).
 /// Preset : réglage du plugin, chemin relatif à la banque ; par défaut presets/<nom du son>.vstpreset
 /// (la touche p de bank play l'écrit). Fallback : son libre qui le remplace quand BANK_VST=false (serveur Linux,
 /// sans les plugins : `vst = { plugin = …, fallback = "grand-piano" }`).
