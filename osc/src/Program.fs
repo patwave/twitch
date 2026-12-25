@@ -402,6 +402,12 @@ let main args =
                     let v = match doc.RootElement.TryGetProperty "value" with | true, v -> v.GetInt32() | _ -> 85
                     do! essayer ctx (fun () -> music.SetVolume v)
                 })) |> ignore
+            app.MapPost("/api/music/speed", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    let v = match doc.RootElement.TryGetProperty "value" with | true, v -> v.GetInt32() | _ -> 100
+                    do! essayer ctx (fun () -> music.SetSpeed v)
+                })) |> ignore
             app.MapPost("/api/music/theme", route (fun ctx ->
                 task {
                     use! doc = corps ctx
@@ -433,6 +439,17 @@ let main args =
                 task {
                     use! doc = corps ctx
                     do! voix ctx (fun () -> music.Solo(texte doc "movement", texte doc "voice"); box {| ok = true |})
+                })) |> ignore
+            app.MapGet("/api/music/tempos", route (fun ctx -> voix ctx (fun () -> box (music.Tempos(string ctx.Request.Query["movement"]))))) |> ignore
+            app.MapPost("/api/music/tempos", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () ->
+                        let changements =
+                            [ for c in doc.RootElement.GetProperty("marks").EnumerateArray() ->
+                                c.GetProperty("bar").GetInt32(), (match c.TryGetProperty "beat" with | true, b -> b.GetDouble() | _ -> 1.0),
+                                (match c.TryGetProperty "bpm" with | true, b when b.ValueKind = JsonValueKind.Number -> Some(b.GetDouble()) | _ -> None) ]
+                        box (music.KeepTempos(texte doc "movement", changements)))
                 })) |> ignore
             app.MapPost("/api/music/voice-passage/remove", route (fun ctx ->
                 task {

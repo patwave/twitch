@@ -58,6 +58,12 @@
     .voice .next { color: #e3b341; }
     #keepresult { margin: 8px 0; color: #56d364; }
     #keepresult.failed { color: #ff7b72; }
+    #temporesult { flex: 1; color: #56d364; } #temporesult.failed { color: #ff7b72; } #temporesult.busy { color: #e3b341; }
+    .mark { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+    .mark .where { width: 9.5em; white-space: nowrap; flex: none; color: #a0a0aa; } .mark .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mark .unit { flex: none; color: #a0a0aa; }
+    .mark input { flex: none; width: 5.5em; box-sizing: border-box; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; }
+    #tempoadd .where { width: auto; }
+    .mark button { flex: none; box-sizing: border-box; width: 3.6em; padding: 2px 0; font-size: 11px; } .mark button.none { visibility: hidden; } .mark .next { color: #e3b341; }
     .field { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
     .field select { flex: 1; min-width: 0; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
     .voice .level { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
@@ -107,6 +113,11 @@
     <span class="vol" id="volval">85</span>
     <label title="Output limiter of the Pd on this computer (-3 dB, ratio 20). Off: no compression, for comparing by ear; only the safety clip at full scale stays."><input type="checkbox" id="limiter" checked disabled> Limiter</label>
   </div>
+  <div class="row" id="temporow" title="Tempo of the piece being played, for listening or practising: nothing is saved, and the next piece is back at 100 %. Double-click: 100 %" hidden>
+    <span>Tempo</span>
+    <input type="range" id="tempo" min="50" max="150" step="1" value="100" disabled>
+    <span class="vol" id="tempoval" style="width:6.5em">100 %</span>
+  </div>
   <div id="playlist" hidden></div>
   <div id="conversation">
     <label class="switch"><input type="checkbox" id="conversationOn"> <b>Follow the chat</b></label>
@@ -118,6 +129,12 @@
   <details class="sounds" id="passages" hidden>
     <summary>Passages: <b id="passagecount"></b></summary>
     <div id="passagelist"></div>
+  </details>
+  <details class="sounds" id="tempos" hidden>
+    <summary>Tempo markings: <b id="temposummary"></b></summary>
+    <div id="tempolist"></div>
+    <form class="mark" id="tempoadd"><span class="where">+ from bar</span><input type="number" id="tempobar" min="1" step="1" title="The new tempo starts at this bar and holds until the next marking"><input type="text" inputmode="decimal" id="tempobeat" placeholder="beat 1" title="Beat of the bar, 1 if left empty; decimals are fine: 2.5 is halfway between beats 2 and 3 (in 6/8, 9/8 and 12/8 a beat is a dotted quarter)"><span class="what"></span><input type="text" inputmode="decimal" id="tempobpm" placeholder="tempo"><button>Add</button></form>
+    <div class="mark" id="temporow2" hidden><span id="temporesult" role="status"></span><button id="undotempo" title="Puts back what this bar had before">Undo</button></div>
   </details>
   <details class="sounds" id="sounds" open>
     <summary>Sounds and mix: <b id="soundtitle">click a movement below</b></summary>
@@ -155,7 +172,7 @@
 
 <script>
 const $ = id => document.getElementById(id);
-let bank = [], state = null, volumeDragging = false;
+let bank = [], state = null, volumeDragging = false, tempoDragging = false;
 
 const post = (path, body) =>
   fetch('/api/music/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
@@ -178,7 +195,7 @@ const clockTime = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 6
 function renderTime() {
   const s = state, el = $('time');
   if (!el || !s || !s.duration) return;
-  const at = Math.min(s.duration, s.position + (s.paused ? 0 : (performance.now() - stateAt) / 1000));
+  const at = Math.min(s.duration, s.position + (s.paused ? 0 : (performance.now() - stateAt) / 1000 * (s.speed || 100) / 100));
   el.textContent = `${clockTime(at)} / ${clockTime(s.duration)}`;
   $('progress').style.width = (100 * at / s.duration) + '%';
 }
@@ -206,6 +223,10 @@ function renderState() {
   renderTime();
   $('play').disabled = $('next').disabled = !!(s && s.mixing);
   if (s && !volumeDragging) { $('volume').value = s.volume; $('volval').textContent = s.volume; }
+  // un serveur plus ancien n'a pas de tempo
+  $('temporow').hidden = !s || s.speed === undefined;
+  $('tempo').disabled = !(s && s.playing && s.movement);
+  if (s && !tempoDragging) showTempo(s.playing && s.movement ? s.speed : 100);
   renderBank();
   // les voix se relisent quand le mouvement change, ou qu'un choix de son est fait ou servi (ici, ailleurs)
   if (!s) return;
@@ -311,7 +332,59 @@ function selectMovement(file, id = -1) {
   if (state) renderPassages(state);
   loadVoices(file);
 }
-const showVoices = v => { if (v.error) { showError(v.error); return; } voices = v; version = v.arrangement; renderVoices(); };
+const showVoices = v => { if (v.error) { showError(v.error); return; } voices = v; version = v.arrangement; renderVoices(); if (!tempos || tempos.movement !== v.movement) loadTempos(v.movement); };
+
+// Indications de tempo du morceau montré. Un changement est écrit tout de suite dans le morceau ; la boucle le joue au tour suivant.
+let tempos = null, tempoResult = null, tempoUndo = null, tempoSaves = Promise.resolve();
+const UNITS = { quarter: '♩', 'dotted-quarter': '♩.', eighth: '♪', half: 'half', bar: 'bar' };
+const decimal = s => Number(String(s).trim().replace(',', '.'));   // 2.5 ou 2,5
+const markKey = m => m.bar + '/' + m.beat;
+const markWhere = m => m.bar === 0 ? 'start' : 'bar ' + m.bar + (m.beat === 1 ? '' : ', beat ' + Number(m.beat.toFixed(3)));
+function showTempos(j) { tempos = j; renderTempos(); if (state) showTempo(Number($('tempo').value)); }
+const loadTempos = movement => {
+  tempoResult = tempoUndo = null;
+  // un serveur plus ancien ne connaît pas les tempos : la liste reste cachée
+  return fetch('/api/music/tempos?movement=' + encodeURIComponent(movement)).then(r => r.ok ? r.json() : null).catch(() => null).then(j => { if (voices && voices.movement === movement) showTempos(j && j.marks ? j : null); });
+};
+function renderTempos() {
+  $('tempos').hidden = !tempos;
+  if (!tempos) return;
+  $('temposummary').textContent = tempos.marks.length > 3 ? tempos.marks.length + ' changes' : tempos.marks.map(m => `${m.name || markWhere(m)} ${m.bpm}`).join(' · ');
+  // la case où l'on tape pendant qu'un autre tempo s'enregistre garde ce qu'on y a mis
+  const typing = document.activeElement.dataset.mark, typed = document.activeElement.value;
+  $('tempolist').innerHTML = tempos.marks.map(m => {
+    const key = markKey(m), what = (m.name ? esc(m.name) : m.own ? '' : 'back to an earlier tempo') + (m.own ? ' <span class="unit">set by hand</span>' : '');
+    return `<div class="mark"><span class="where">${markWhere(m)}</span><span class="what" title="${esc(m.name)}">${what}${m.gradual ? ' (gradual)' : ''}</span>` +
+      `<span class="unit">${UNITS[m.unit] || esc(m.unit)} =</span>` + (!tempos.canKeep ? `<b>${m.bpm}</b>` : `<input type="text" inputmode="decimal" data-mark="${key}" value="${m.bpm}">` +
+      `<button data-dropmark="${key}" ${m.own ? '' : 'class="none" disabled'} title="This tempo was set by hand. Remove it: the tempo the score gives comes back">✕</button>`) + `</div>`;
+  }).join('') + (tempos.canKeep ? '' : '<div class="credits">This piece is validated, so its tempos are locked. To change them, click “undo” next to it in the list of pieces below, then validate it again.</div>');
+  const again = typing && document.querySelector(`[data-mark="${typing}"]`);
+  if (again) { again.value = typed; again.focus(); }
+  $('tempoadd').hidden = !tempos.canKeep;
+  $('tempoadd').style.display = tempos.canKeep ? '' : 'none';
+  $('tempobar').max = tempos.lastBar;
+  $('temporow2').hidden = !tempoResult;
+  $('temporow2').style.display = tempoResult ? '' : 'none';
+  $('temporesult').className = tempoResult ? tempoResult.kind : '';
+  $('temporesult').textContent = tempoResult ? tempoResult.text : '';
+  $('undotempo').className = tempoUndo && tempoResult && tempoResult.kind === '' ? '' : 'none';
+}
+const tellTempo = (kind, text) => { tempoResult = { kind, text }; renderTempos(); };
+// l'un après l'autre : le serveur refait le jeu du morceau à chaque fois. bpm null : la mesure est rendue à la partition
+function saveTempo(bar, beat, bpm) {
+  const movement = tempos.movement, mark = tempos.marks.find(m => m.bar === bar && m.beat === beat);
+  if (mark && mark.bpm === bpm) return;
+  const before = { bar, beat, bpm: mark && mark.own ? mark.bpm : null };
+  tellTempo('busy', 'Saving…');
+  tempoSaves = tempoSaves.then(() => post('tempos', { movement, marks: [{ bar, beat, bpm }] })).then(j => {
+    if (!tempos || tempos.movement !== movement) return;
+    if (!j || !j.marks) { tempoUndo = null; tellTempo('failed', '✕ Not saved: ' + (j && j.error || 'no answer from the server')); return; }
+    const playing = state && state.playing && bankFile(state.movement) === movement;
+    tempoUndo = before;
+    tempoResult = { kind: '', text: `✓ ${markWhere({ bar, beat })}: ${bpm === null ? 'back to the score' : bpm}, saved` + (playing ? (state.loopRank ? '. Heard at the next turn of the loop' : '. Heard the next time it starts') : '') };
+    showTempos(j);
+  });
+}
 // une réponse en retard (autre morceau cliqué depuis) est jetée
 let voicesAsked = 0;
 const loadVoices = movement => {
@@ -593,7 +666,9 @@ function setStatus(m, validated) {
   if (saving || (!validated && !confirm(`Put "${m.title}" back to validate?`))) return;
   saving = m.number; renderBank();
   fetch('/api/bank/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ work: m.work, title: m.title, validated }) })
-    .then(r => r.json()).then(j => { if (j.error) showError(j.error); return loadBank(); })
+    .then(r => r.json()).then(j => { if (j.error) showError(j.error);
+      if (voices && voices.movement === m.file) { loadVoices(m.file); loadTempos(m.file); }   // verrouillé ou non, le morceau montré le dit tout de suite
+      return loadBank(); })
     .catch(e => showError(String(e))).finally(() => { saving = 0; renderBank(); });
 }
 
@@ -651,6 +726,40 @@ $('engraved').onclick = () => setLoopAll(!loopAll);
 $('pause').onclick = () => post('pause');
 $('next').onclick = () => go('next');
 $('stop').onclick = () => post('stop');
+// à côté du pourcentage, ce que ça donne pour l'indication en cours, si c'est le morceau montré
+function showTempo(v) {
+  const s = state, here = tempos && s && s.playing && bankFile(s.movement) === tempos.movement && tempos.marks.filter((m, i) => i === 0 || m.bar <= s.bar).pop();
+  $('tempo').value = v;
+  $('tempoval').textContent = v + ' %' + (here ? ' · ' + Math.round(here.bpm * v / 100) : '');
+}
+const markOf = key => { const [bar, beat] = key.split('/').map(Number); return { bar, beat }; };
+$('tempolist').addEventListener('change', e => {
+  if (!e.target.dataset.mark) return;
+  const { bar, beat } = markOf(e.target.dataset.mark), v = decimal(e.target.value);
+  if (!(v >= 10 && v <= 400)) { e.target.value = tempos.marks.find(m => markKey(m) === e.target.dataset.mark).bpm; tellTempo('failed', 'A tempo from 10 to 400, please'); return; }
+  saveTempo(bar, beat, v);
+});
+$('tempolist').addEventListener('click', e => {
+  if (!e.target.dataset.dropmark) return;
+  const { bar, beat } = markOf(e.target.dataset.dropmark);
+  saveTempo(bar, beat, null);
+});
+$('undotempo').onclick = () => { if (tempoUndo) saveTempo(tempoUndo.bar, tempoUndo.beat, tempoUndo.bpm); };
+$('tempoadd').addEventListener('submit', e => {
+  e.preventDefault();
+  const bar = Number($('tempobar').value), beat = decimal($('tempobeat').value || 1), bpm = decimal($('tempobpm').value);
+  if (!Number.isInteger(bar) || bar < 1 || bar > tempos.lastBar || !(beat >= 1) || !(bpm >= 10 && bpm <= 400)) {
+    tellTempo('failed', `A bar from 1 to ${tempos.lastBar}, a beat from 1 and a tempo from 10 to 400, please`); return;
+  }
+  $('tempobar').value = $('tempobeat').value = $('tempobpm').value = '';
+  // un repère déjà affiché là, à l'arrondi près (2.333), est celui qu'on change
+  const near = tempos.marks.find(m => m.bar === bar && Math.abs(m.beat - beat) < 0.01);
+  saveTempo(bar, near ? near.beat : beat, bpm);
+});
+const sendTempo = v => { tempoDragging = true; showTempo(v); post('speed', { value: v }).then(() => setTimeout(() => { tempoDragging = false; }, 500)); };   // le lecteur répond un peu après le serveur
+$('tempo').addEventListener('input', e => { tempoDragging = true; showTempo(Number(e.target.value)); });
+$('tempo').addEventListener('change', e => sendTempo(Number(e.target.value)));
+$('tempo').addEventListener('dblclick', () => sendTempo(100));
 $('volume').addEventListener('input', e => { volumeDragging = true; $('volval').textContent = e.target.value; });
 $('volume').addEventListener('change', e => { volumeDragging = false; post('volume', { value: Number(e.target.value) }); });
 $('filter').addEventListener('input', renderBank);

@@ -1170,6 +1170,8 @@ type Seance =
       Dosages: string -> Map<string, Dosage>
       /// La seule voix à entendre (nomVoix) ; "" : toutes
       Seule: string -> string
+      /// Vitesse au départ de cette partition, en % ; None : celle de l'option --speed
+      Vitesse: string -> int option
       /// Les mesures à jouer (« 76-81 ») de cette partition ; "" : tout
       Bornes: string -> string
       Annoncer: string -> unit
@@ -1477,7 +1479,8 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             envoyerCoupes voix.Value[i]
             respirer ()
         envoyerSalle salle
-        pd.Send("/lecteur/vitesse", [ I (int (opt "--speed" "100")) ])
+        let vitesseDepart = seance.Vitesse partition |> Option.defaultValue (int (opt "--speed" "100"))
+        pd.Send("/lecteur/vitesse", [ I vitesseDepart ])
         // Pd traite ses messages dans l'ordre : son « pret » arrive une fois les instruments chargés (les SFZ
         // prennent du temps). Sans cette attente, l'horloge de la vue partait avant la musique.
         pretRecu.Reset() |> ignore
@@ -1501,7 +1504,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
 
         // facteur de rattrapage (séance) ; allure : vitesse réelle de la lecture, rattrapage compris
         let departSecondes = let f = Midi.lire midi in Midi.secondes f.Division (Midi.carteTempo f) departTick
-        let mutable vitesse = int (opt "--speed" "100")
+        let mutable vitesse = vitesseDepart
         let mutable rattrapage = 1.0
         let allure () = float vitesse / 100.0 * rattrapage
         let envoyerVitesse () =
@@ -1589,7 +1592,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         mesurePubliee <- -1
         pausePubliee <- false
         enchainePubliee <- false
-        vitessePubliee <- int (opt "--speed" "100")
+        vitessePubliee <- vitesseDepart
         publierEtat ()
         // signature de chaque mesure, pour afficher la mesure en cours et le prochain changement
         let signatures =
@@ -2001,7 +2004,7 @@ let run racine partitions opts interactif lire publier =
             s.Split([| ',' |], StringSplitOptions.RemoveEmptyEntries)
             |> Array.map (fun c -> match c.Split '=' with [| v; son |] -> v.Trim(), son.Trim() | _ -> echouer 2 "--sound %s: expected <voice>=<sound>" c)
             |> Map.ofArray
-    runAvec { Relais = ignore; Inserer = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Record = fun _ -> "" } racine partitions opts interactif lire publier
+    runAvec { Relais = ignore; Inserer = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Vitesse = (fun _ -> None); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Record = fun _ -> "" } racine partitions opts interactif lire publier
     // n sur le dernier morceau : personne ne prend la suite
     let texte k d = opts |> Map.tryFind k |> Option.defaultValue d
     Sender(texte "--host" "127.0.0.1", int (texte "--port" "9000")).Send("/lecteur/lecture", [ I 0 ])

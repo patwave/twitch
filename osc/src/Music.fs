@@ -32,6 +32,8 @@ type State =
       Bar: int
       Paused: bool
       Volume: int
+      /// Tempo de la lecture, en % de celui du morceau : pour écouter ou s'entraîner, jamais enregistré
+      Speed: int
       /// Thème de la présentation (wwwroot/stage.html) : dark ou light
       Theme: string
       Error: string
@@ -146,8 +148,12 @@ type Service(config: Config, racine: string) =
     let mutable enBoucle = false
     let mutable suite: string list = []   // partitions de la passe en cours, pour l'état partagé
     let mutable etat =
-        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; LoopMovement = ""; LoopRank = 0; SoloMovement = ""; SoloVoice = ""; Bar = -1; Paused = false; Volume = volume; Theme = themeGarde; Error = ""; Background = false; Mixing = false; Arrangement = 0; Signature = ""; Passage = 0; Bars = ""; Position = 0.0; Duration = 0.0; Arrangements = 0L }
+        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; LoopMovement = ""; LoopRank = 0; SoloMovement = ""; SoloVoice = ""; Bar = -1; Paused = false; Volume = volume; Speed = 100; Theme = themeGarde; Error = ""; Background = false; Mixing = false; Arrangement = 0; Signature = ""; Passage = 0; Bars = ""; Position = 0.0; Duration = 0.0; Arrangements = 0L }
     let mutable version = 0L
+    /// Tempo demandé (partition, %) : gardé tant que ce mouvement se rejoue (boucle), oublié au départ d'un autre.
+    let mutable tempo = "", 100
+    let verrouTempos = obj ()
+    let tempoDe partition = match tempo with | m, v when m = partition -> v | _ -> 100
     let changer f =
         lock verrou (fun () ->
             etat <- f etat
@@ -366,6 +372,10 @@ type Service(config: Config, racine: string) =
                 // une voix seule ne passe pas au morceau suivant ; demandée pendant qu'il se préparait, elle prend effet ici
                 if etat.SoloVoice <> "" && etat.SoloMovement <> partitionDe p.Mouvement then changer (fun e -> { e with SoloMovement = ""; SoloVoice = "" })
                 commandes.Enqueue(Player.Isoler(p.Mouvement, etat.SoloVoice))
+                // le tempo aussi ; demandé pendant qu'il se préparait, il prend effet ici
+                let voulue = tempoDe (partitionDe p.Mouvement)
+                if voulue = 100 then tempo <- "", 100
+                if voulue <> p.Vitesse then commandes.Enqueue(Player.Vitesse voulue)
                 bornesEntendues <- bornes
                 origine <- fst aVenir
                 longueur <- snd aVenir
@@ -405,10 +415,11 @@ type Service(config: Config, racine: string) =
                     Bar = p.Mesure
                     Passage = (if p.Mouvement = "" then 0 else passageA p.Position)
                     Bars = (if p.Mouvement = "" then "" else bornesEntendues)
-                    Position = (if p.Mouvement = "" then 0.0 else max 0.0 (p.Position + (if p.Pause then 0.0 else (DateTime.UtcNow - p.Instant).TotalSeconds) - origine))
+                    Position = (if p.Mouvement = "" then 0.0 else max 0.0 (p.Position + (if p.Pause then 0.0 else (DateTime.UtcNow - p.Instant).TotalSeconds * float p.Vitesse / 100.0) - origine))
                     Duration = (if p.Mouvement = "" then 0.0 else longueur)
                     Paused = p.Pause
                     Volume = p.Volume
+                    Speed = p.Vitesse
                     Error = if p.Mouvement <> "" then "" else e.Error })
         let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> None
         let seance: Player.Seance =
@@ -543,6 +554,7 @@ type Service(config: Config, racine: string) =
               Sons = fun _ -> sonsPrepares ()
               Dosages = fun _ -> dosagesPrepares ()
               Seule = fun partition -> if etat.SoloMovement = partitionDe partition then etat.SoloVoice else ""
+              Vitesse = fun partition -> Some(tempoDe (partitionDe partition))
               Bornes = fun _ -> bornes
               Annoncer = fun partition ->
                 // ce qu'on entend encore garde sa durée jusqu'au départ (publier)
@@ -565,7 +577,7 @@ type Service(config: Config, racine: string) =
               Place = (fun _ _ -> hub.Place(fun () -> arretDemande))
               Record = fun partition ->
                 match enregistrements, prepare with
-                | Some l, Some a when bornes = "" && not (Arrangements.estEssai a.Id) && etat.SoloMovement <> partitionDe partition ->
+                | Some l, Some a when bornes = "" && not (Arrangements.estEssai a.Id) && etat.SoloMovement <> partitionDe partition && tempoDe (partitionDe partition) = 100 ->
                     try
                         match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = cle partition) |> Option.map (fun m -> Recordings.tagsFor racine m a.Sounds (arrangements.Credits a)) with
                         | Some(Ok tags) -> l.Begin(a.Id, tags)
@@ -1204,6 +1216,36 @@ type Service(config: Config, racine: string) =
         if etat.Movement <> "" && partitionDe etat.Movement = movement then
             jeter "a voice alone"
             commandes.Enqueue(Player.Isoler(etat.Movement, voice))
+
+    /// Tempo du mouvement joué, en % (50 à 150), jusqu'au morceau suivant. Rien n'en est gardé.
+    member _.SetSpeed(v: int) =
+        if etat.Movement = "" then failwith "nothing is playing: the tempo follows the movement being played"
+        let v = max 50 (min 150 v)
+        tempo <- partitionDe etat.Movement, v
+        commandes.Enqueue(Player.Vitesse v)
+
+    /// Indications de tempo d'un mouvement (fichier de partition ou joué), telles qu'on les entend.
+    member this.Tempos(movement: string) =
+        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = partitionDe movement) with
+        | None -> failwithf "no movement %s in the bank" movement
+        | Some m ->
+            {| movement = cle m.Mid; canKeep = this.DansLeMorceau m; lastBar = TempoMarks.derniereMesure m.Mid
+               marks = TempoMarks.lire racine m.Mid |> List.map (fun r -> {| bar = r.Bar; beat = r.Beat; name = r.Name; bpm = r.Bpm; unit = r.Unit; gradual = r.Gradual; own = r.Own |}) |}
+
+    /// Écrit des tempos dans un morceau pas encore validé et refait sa version jouée ; on l'entend à sa prochaine lecture, ou au tour de boucle suivant.
+    member this.KeepTempos(movement: string, changements: (int * float * float option) list) =
+        lock verrouTempos (fun () ->
+            match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = partitionDe movement) with
+            | Some m when this.DansLeMorceau m ->
+                // refaire une version périmée changerait aussi autre chose que le tempo
+                if Etapes.etatInterpreter racine m.Mid (Empreintes.lire m.Oeuvre.Dossier) <> Empreintes.AJour then
+                    failwith "this piece is not up to date: rebuild it first (bank run), listen, then set its tempos"
+                TempoMarks.enregistrer racine m.Mid changements (fun () -> Etapes.interpreter racine m.Oeuvre m.Mid)
+                // le tempo est maintenant dans le morceau : le curseur d'essai ne s'y ajoute pas
+                if fst tempo = cle m.Mid then tempo <- "", 100
+                this.Tempos movement
+            | Some _ -> failwith "this piece is validated, or the bank is not on this machine: its tempos cannot be changed here"
+            | None -> failwithf "no movement %s in the bank" movement)
 
     // ---- la page des spectateurs (Page.fs) : morceaux validés seulement, et rien de ce qui se passe dans le serveur
 

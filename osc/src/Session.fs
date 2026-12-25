@@ -439,6 +439,7 @@ let suivre (config: Config) =
               Inserer = fun () -> None   // le cerveau dit tout ce qui se joue
               Sons = fun _ -> sons
               Dosages = fun _ -> l.Dosages
+              Vitesse = fun _ -> None   // suivi() reprend celle de la lecture
               Seule = fun _ -> ""   // une écoute seule reste sur le poste où on la demande
               Bornes = fun _ -> bornes
               Annoncer = ignore

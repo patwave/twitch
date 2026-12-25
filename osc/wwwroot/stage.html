@@ -142,7 +142,7 @@ const signature = s => s.replace(/^arranged by /, 'arrangement de ');
 function progress() {
   const s = state;
   if (s && s.playing && s.duration > 0) {
-    const at = s.position + (s.paused ? 0 : (performance.now() - stateAt) / 1000);
+    const at = s.position + (s.paused ? 0 : (performance.now() - stateAt) / 1000 * (s.speed || 100) / 100);
     $('progress').style.transform = `scaleX(${Math.min(1, Math.max(0, at / s.duration)).toFixed(4)})`;
   } else $('progress').style.transform = 'scaleX(0)';
 }
