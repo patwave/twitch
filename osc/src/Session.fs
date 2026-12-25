@@ -515,6 +515,7 @@ let suivre (config: Config) =
             | None when mvt = "" -> ()
             | Some _ when mvt = "" ->
                 finir false
+                Player.endormir config.OscHost config.OscPort
                 lecture <- None
             | Some l when l.Play = play ->
                 match l.Reessayer with

@@ -1,5 +1,5 @@
 #N canvas 0 50 850 440 12;
-#X text 10 5 vst <lecteur> <boite> : un plugin commun aux voix qui le prennent — Pd 0.55-1 — v1;
+#X text 10 5 vst <lecteur> <boite> : un plugin commun aux voix qui le prennent — Pd 0.55-1 — v2;
 #X obj 10 30 r \$1.vst.\$2;
 #X obj 10 55 route note;
 #N canvas 0 33 900 310 note 0;
@@ -234,7 +234,7 @@
 #X connect 1 1 6 0;
 #X connect 7 0 3 1;
 #X restore 670 305 pd vstplugin;
-#N canvas 0 33 580 310 panique 0;
+#N canvas 0 33 620 330 panique 0;
 #X obj 10 10 r \$1.panique;
 #X obj 130 10 r \$1.raz;
 #X obj 10 45 t b b;
@@ -247,6 +247,11 @@
 #X obj 38 225 s pedales\$0;
 #X msg 10 250 midi_cc 1 64 0 \, midi_cc 1 121 0 \, midi_cc 1 120 0 \, midi_cc 1 123 0;
 #X obj 10 275 s \$0.vers.plugin;
+#X obj 330 10 r \$1.attendre.repos;
+#X obj 330 45 t b b;
+#X msg 330 225 midi_cc 1 64 0 \, midi_cc 1 123 0;
+#X obj 330 250 s \$0.vers.plugin;
+#X text 330 275 le Ravel n'ecoute ni 120 ni 121 (mesure) : 123 coupe meme pedale enfoncee, f 34;
 #X connect 0 0 2 0;
 #X connect 1 0 2 0;
 #X connect 2 1 3 0;
@@ -258,6 +263,10 @@
 #X connect 3 0 8 0;
 #X connect 8 0 9 0;
 #X connect 10 0 11 0;
+#X connect 12 0 13 0;
+#X connect 13 1 3 0;
+#X connect 13 0 14 0;
+#X connect 14 0 15 0;
 #X restore 10 215 pd panique;
 #N canvas 0 33 330 170 etat 0;
 #X obj 10 10 value tenue_avant\$0;
