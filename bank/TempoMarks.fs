@@ -1,5 +1,6 @@
 /// Indications de tempo d'un mouvement, telles qu'on les entend, et leur correction dans le descriptif ([[tempo]] bar, beat, bpm).
-/// Lues dans la version jouée, où tempo.fsx pose un repère à chaque changement : la liste dit donc ce qui sonne. Partagé avec le dock.
+/// Lues dans la version jouée, où tempo.fsx pose un repère à chaque changement : la liste dit donc ce qui sonne. S'y ajoutent les
+/// tempos du descriptif qui ne changent rien là où ils sont : cachés, on ne pourrait plus les retirer. Partagé avec le dock.
 module Banque.TempoMarks
 
 open System
@@ -30,19 +31,26 @@ let private corrections (toml: TomlTable) =
 
 let private proche (a: float) (b: float) = abs (a - b) < 0.01
 
-let lire (racine: string) (mid: string) : Repere list =
+/// Chiffrage écrit et battue à un tick : la battue d'une mesure de cadence reste celle de la partition (tempo.fsx).
+let private battueEn (racine: string) (mid: string) (f: Midi.Fichier) (toml: TomlTable) =
+    let table = Interpretation.lireTable racine
+    let ecrits = Midi.avecLevee f.Division (Midi.levee f) (Midi.signatures (Midi.lire mid))
+    fun t ->
+        let _, num, den = ecrits |> List.filter (fun (t0, _, _) -> t0 <= t) |> List.last
+        let cle = sprintf "%d/%d" num den
+        let dans (t: TomlTable) = match t.TryGetValue cle with | true, (:? string as s) -> Some s | _ -> None
+        num, den,
+        (match toml.TryGetValue "beat" with | true, (:? TomlTable as t) -> dans t | _ -> None)
+        |> Option.orElseWith (fun () -> dans (Interpretation.section table "beat"))
+        |> Option.defaultValue (if den = 8 && num % 3 = 0 then "dotted-quarter" else "quarter")
+
+/// Les changements de tempo qui sonnent.
+let private entendus (racine: string) (mid: string) : Repere list =
     let f = Midi.lire (jouee mid)
     let toml = Tomlyn.Toml.ToModel(File.ReadAllText(descriptif mid))
     let table = Interpretation.lireTable racine
     let sigs = Midi.signatures f
-    // chiffrages écrits : la battue d'une mesure de cadence reste celle de la partition (tempo.fsx)
-    let ecrits = Midi.avecLevee f.Division (Midi.levee f) (Midi.signatures (Midi.lire mid))
-    let battueDe num den =
-        let cle = sprintf "%d/%d" num den
-        let dans (t: TomlTable) = match t.TryGetValue cle with | true, (:? string as s) -> Some s | _ -> None
-        (match toml.TryGetValue "beat" with | true, (:? TomlTable as t) -> dans t | _ -> None)
-        |> Option.orElseWith (fun () -> dans (Interpretation.section table "beat"))
-        |> Option.defaultValue (if den = 8 && num % 3 = 0 then "dotted-quarter" else "quarter")
+    let battueEn = battueEn racine mid f toml
     let rubato = match toml.TryGetValue "rubato" with | true, x -> Convert.ToDouble x <> 0.0 | _ -> false
     let siens = corrections toml
     let textes =
@@ -69,8 +77,7 @@ let lire (racine: string) (mid: string) : Repere list =
             let mesure, temps, _, _ = Midi.position f.Division sigs t
             // une levée se désigne en entier (bar = 0) : tempo.fsx y pose le tempo dès la première note
             let temps = if mesure = 0 && t = 0 then 0.0 else temps
-            let _, num, den = ecrits |> List.filter (fun (t0, _, _) -> t0 <= t) |> List.last
-            let battue = battueDe num den
+            let num, den, battue = battueEn t
             let enBattue noire =
                 match battue with
                 | "eighth" -> noire * 2.0 | "dotted-quarter" -> noire / 1.5 | "half" -> noire / 2.0
@@ -99,6 +106,29 @@ let lire (racine: string) (mid: string) : Repere list =
                 yield { Bar = mesure; Beat = temps + 1.0; Name = nom; Bpm = Math.Round(bpm, 1); Unit = battue; Gradual = pas
                         Own = siens |> List.exists (fun (m, b) -> m = mesure && proche b (temps + 1.0)) }
         progressif <- pas ]
+
+let lire (racine: string) (mid: string) : Repere list =
+    let vus = entendus racine mid
+    let toml = Tomlyn.Toml.ToModel(File.ReadAllText(descriptif mid))
+    match corrections toml |> List.filter (fun (m, b) -> not (vus |> List.exists (fun r -> r.Bar = m && proche r.Beat b))) with
+    | [] -> vus
+    | muets ->
+        let f = Midi.lire (jouee mid)
+        let debuts, battueEn = Excerpt.barStarts (jouee mid) f, battueEn racine mid f toml
+        let ajoutes =
+            [ for m, b in muets do
+                // sans repère à lui, il répète le tempo qui règne à cet endroit
+                match Map.tryFind m debuts, vus |> List.filter (fun r -> r.Bar < m || (r.Bar = m && r.Beat <= b)) |> List.tryLast with
+                | Some t, Some r ->
+                    // la battue a pu changer depuis : même vitesse, dite dans celle d'ici
+                    let noires (num, den, battue) =
+                        match battue with
+                        | "eighth" -> 0.5 | "dotted-quarter" -> 1.5 | "half" -> 2.0 | "bar" -> 4.0 * float num / float den | _ -> 1.0
+                    let ici, la = battueEn t, battueEn (Map.tryFind r.Bar debuts |> Option.defaultValue 0)
+                    let _, _, battue = ici
+                    yield { Bar = m; Beat = b; Name = ""; Bpm = Math.Round(r.Bpm * noires la / noires ici, 1); Unit = battue; Gradual = false; Own = true }
+                | _ -> () ]
+        vus @ ajoutes |> List.sortBy (fun r -> r.Bar, r.Beat)
 
 /// Dernière mesure du mouvement.
 let derniereMesure (mid: string) =
@@ -173,7 +203,7 @@ let enregistrer (racine: string) (mid: string) (changements: (int * float * floa
         File.WriteAllText(toml, ecrire (File.ReadAllText toml) changements)
         let siens = corrections (Tomlyn.Toml.ToModel(File.ReadAllText toml))
         rejouer ()
-        let lus = lire racine mid
+        let lus = entendus racine mid
         for mesure, temps, bpm in changements do
             let ecrit = siens |> List.exists (fun (m, b) -> m = mesure && proche b temps)
             if ecrit <> bpm.IsSome then failwithf "bar %d: not written" mesure
