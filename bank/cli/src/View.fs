@@ -1,5 +1,5 @@
 /// Vue de la partition pendant bank play : une page locale (http://127.0.0.1:9180) montre la partition
-/// gravée du mouvement en cours, surligne la mesure jouée et y fait avancer un curseur.
+/// gravée du mouvement en cours, surligne la mesure jouée et y fait avancer un curseur par portée, de note en note.
 ///
 /// La partition vient de score.fsx --svg : la source telle qu'elle produit le MIDI de la banque, chaque
 /// note, silence et barre marqué de son numéro de mesure (data-bar), le même que Midi.position. La
@@ -61,13 +61,13 @@ let private page = """<!DOCTYPE html>
   :is(.page svg, svg.ahead) :is(line, text, [data-kind="bar"]) { color: var(--ink); }
   /* LilyPond écrit en blanc des caches qui effacent ce qui passe dessous : ils prennent la couleur du papier */
   :is(.page svg, svg.ahead) [color^="rgb(100.0000%, 100.0000%, 100.0000%"] { color: var(--paper); }
-  #hl { position: absolute; background: var(--highlight); border-radius: 3px; pointer-events: none;
-        transition: all .12s ease-out; display: none; }
-  #cursor { position: absolute; width: 2px; background: var(--cursor); pointer-events: none; display: none; }
+  #hl { position: absolute; background: var(--highlight); border-radius: 3px; pointer-events: none; display: none; }
+  /* déplacé par transform, sur son propre calque : avancer à chaque image ne redessine pas la partition */
+  .cursor { position: absolute; left: 0; top: 0; width: 2px; background: var(--cursor); pointer-events: none; display: none; will-change: transform; }
 </style></head>
 <body><header><span id="title">waiting for bank play…</span><span class="bar" id="bar"></span><span class="paused" id="paused"></span></header>
 <div class="mask" id="above"></div><div class="mask" id="below"></div>
-<div id="pages"><div id="hl"></div><div id="cursor"></div></div>
+<div id="pages"><div id="hl"></div></div>
 <script>
 const VERSION = '@VERSION@';
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || 'dark';
@@ -76,10 +76,11 @@ const bare = new URLSearchParams(location.search).has('bare');
 // la présentation change de thème en route : elle le dit à la partition, qu'elle contient
 addEventListener('message', e => { if (bare && e.source === parent && ['dark', 'light'].includes(e.data && e.data.theme)) document.documentElement.dataset.theme = e.data.theme; });
 if (bare) { document.documentElement.dataset.bare = ''; document.getElementById('title').textContent = 'La partition arrive…'; }
-const pagesDiv = document.getElementById('pages'), hl = document.getElementById('hl'), cur = document.getElementById('cursor');
+const pagesDiv = document.getElementById('pages'), hl = document.getElementById('hl');
 let id = null, boxes = new Map(), parts = new Map(), last = null, shown = null;
 async function load(s) {
-  id = s.id; boxes.clear(); parts.clear(); lines.clear(); systemTop = null; shown = null;
+  id = s.id; boxes.clear(); parts.clear(); lines.clear(); music.clear(); systemTop = null; shown = null;
+  head = null; speed = 0; settle(); draw();
   document.getElementById('title').textContent = s.title;
   // gravure ratée (bank play l'écrit dans le terminal) : le dire ici plutôt qu'une page blanche
   if (!s.pages.length) document.getElementById('title').textContent = s.title + (s.pending ? ' · engraving the score…' : ' · no score (engraving off, or failed: see the log)');
@@ -169,17 +170,177 @@ function within(n, fraction) {
   const k = until > before.at ? Math.max(0, Math.min(1, (at - before.at) / (until - before.at))) : 0;
   return { ...row, x: before.x + k * (x - before.x), next: p.rows[i + 1] || null };
 }
+// Portées d'une ligne, de haut en bas, d'après ses barres : une par portée ; celles d'une même portée se recouvrent.
+function stavesOf(bars) {
+  const staves = [];
+  for (const c of bars.sort((a, b) => a.t - b.t)) {
+    const s = staves[staves.length - 1];
+    if (s && c.t < s.b - 1) s.b = Math.max(s.b, c.b); else staves.push({ t: c.t, b: c.b });
+  }
+  return staves;
+}
+// Ce que joue chaque portée d'une ligne : ses attaques (moment, milieu de la note), dans l'ordre. Une note va à la portée la plus
+// proche. Vide pour une gravure d'avant data-when.
+const music = new Map();
+function staves(L) {
+  if (music.has(L)) return music.get(L);
+  const all = stavesOf(rects(pagesDiv.querySelectorAll(`[data-line="${L}"][data-kind="bar"]`))).map(s => ({ ...s, heads: new Map() }));
+  for (const e of all.length ? pagesDiv.querySelectorAll(`[data-line="${L}"][data-kind="note"][data-when]`) : []) {
+    const c = rect(e); if (!(c.r > c.l || c.b > c.t)) continue;
+    const y = (c.t + c.b) / 2, far = s => Math.max(0, s.t - y, y - s.b);
+    const heads = all.reduce((a, s) => far(s) < far(a) ? s : a).heads, at = +e.dataset.when;
+    if (!heads.has(at)) heads.set(at, []);
+    heads.get(at).push((c.l + c.r) / 2);
+  }
+  const res = all.map((s, i) => {
+    const notes = [...s.heads].map(([at, xs]) => ({ at, xs })).sort((a, b) => a.at - b.at);
+    // au même moment, la plus à droite : les petites notes sont devant la leur ; mais jamais au-delà de l'attaque suivante (silence d'une mesure, en son milieu)
+    for (let k = notes.length - 1, next = Infinity; k >= 0; k--) {
+      const before = notes[k].xs.filter(x => x < next);
+      next = notes[k].x = before.length ? Math.max(...before) : next;
+    }
+    const pad = Math.min((s.b - s.t) * .5, ...[all[i - 1] && s.t - all[i - 1].b, all[i + 1] && all[i + 1].t - s.b].filter(d => d > 0).map(d => d * .4));
+    return { t: s.t - pad, b: s.b + pad, notes };
+  }).filter(s => s.notes.length);
+  music.set(L, res); return res;
+}
+// Début et fin d'une mesure, en moments ; null si la gravure ne les dit pas.
+function span(n, L) {
+  const key = n + ' ' + L;
+  if (music.has(key)) return music.get(key);
+  const whens = m => [...pagesDiv.querySelectorAll(`[data-bar="${m}"][data-line="${L}"][data-when]`)].map(e => +e.dataset.when);
+  const here = whens(n), next = whens(n + 1);
+  const res = split(n) || (here.length ? { from: Math.min(...here), end: next.length ? Math.min(...next) : Math.max(...here) } : null);
+  music.set(key, res); return res;
+}
+// Un curseur par portée : il tient sur sa note, puis glisse vers la suivante pour s'y poser à l'heure.
+function marks(n, f, b) {
+  const all = staves(b.line);
+  if (!all.length) return [{ x: b.x, t: b.t, b: b.b }];   // ancienne gravure : un seul curseur, qui avance comme le temps
+  const s = span(n, b.line), at = s ? s.from + f * (s.end - s.from) : Infinity, glide = s && !calm.matches ? GLIDE * speed * (s.end - s.from) : 0;
+  return all.map(({ t, b, notes }) => {
+    let i = notes.length - 1;
+    while (i > 0 && notes[i].at > at + 1e-6) i--;
+    const here = notes[i], next = notes[i + 1];
+    if (!next) return { x: here.x, t, b };
+    const d = Math.min(glide, (next.at - here.at) / 2), k = d > 0 ? Math.max(0, Math.min(1, 1 - (next.at - at) / d)) : 0;
+    return { x: here.x + (next.x - here.x) * k * k * (3 - 2 * k), t, b };
+  });
+}
+// Mouvement. /state ne donne la position que toutes les 80 ms environ : entre deux, le curseur avance à la vitesse mesurée,
+// et l'écart avec la position suivante se résorbe en douceur (gap) au lieu de faire un saut.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const AHEAD = 150, CATCH_UP = 80, GULP = 420, GLIDE = 200;   // ms : avance permise sans nouvelle, rattrapage d'un écart, passage du surlignage, glissement vers la note suivante
+let head = null, speed = 0;                     // dernière position reçue ; mesures par ms
+let back = false, drawnAt = 0, frame = 0;       // back : retour en arrière en cours
+const cursors = [];                             // un par portée : { el, gap, x, line }
+let held = null, gulp = null;                   // mesure surlignée ; passage en cours vers elle
+// Tout repart sans animation : autre partition, ou autre échelle.
+function settle() { back = false; for (const c of cursors) { c.gap = 0; c.line = null; } held = gulp = null; hl.style.clipPath = ''; }
+function where(n, f) {
+  // une mesure sans boîte (fin d'une cadence) : on garde la dernière surlignée
+  const b = n >= 0 ? (within(n, f) || box(n) || shown) : null;
+  if (!b) return null;
+  const at = { ...b, x: b.x !== undefined ? b.x : b.l + f * (b.r - b.l) };
+  return { ...at, marks: marks(n, f, at) };
+}
+// Où est le curseur maintenant. L'avance ne sort ni de la mesure ni de la ligne reçues : après une barre de reprise, la suite est ailleurs.
+function target(now) {
+  if (!head) return null;
+  const known = where(head.bar, head.f);
+  if (!known || head.paused) return known;
+  const b = where(head.bar, Math.min(1, head.f + speed * Math.min(now - head.at, AHEAD)));
+  return b.line === known.line ? b : known;
+}
+function receive(s, now) {
+  if (head && s.bar === head.bar && s.fraction === head.f && s.paused === head.paused) return;
+  const before = target(now);
+  if (head && !head.paused && !s.paused) {
+    const step = s.bar === head.bar ? s.fraction - head.f : s.bar === head.bar + 1 ? 1 - head.f + s.fraction : 0, d = now - head.at;
+    if (step > 0 && step < 1 && d > 0 && d < 1000) speed = speed ? speed + .35 * (step / d - speed) : step / d;
+  }
+  const seek = head && (s.bar < head.bar || (s.bar === head.bar && s.fraction < head.f));
+  head = { bar: s.bar, f: s.fraction, paused: s.paused, at: now };
+  const after = target(now);
+  back = back || seek;
+  after?.marks.forEach((m, i) => {
+    const c = cursors[i]; if (!c) return;
+    c.gap = before && before.line === after.line && before.marks[i] && !calm.matches ? c.gap + before.marks[i].x - m.x : 0;
+  });
+}
+// Le surlignage passe d'une mesure à l'autre comme avalé : la nouvelle s'ouvre depuis la barre pendant que l'ancienne s'y
+// vide en s'effilant. D'une ligne à l'autre, ou après un saut, l'ancienne se vide sur place.
+function swallow(now) {
+  const { from, to, next, at, ms, x: ox, y: oy } = gulp, p = Math.min(1, (now - at) / ms);
+  if (p >= 1) return false;
+  const out = p * p, open = 1 - (1 - p) ** 3;
+  const mouth = (next ? to.l : from.r) - ox, l = from.l - ox + (mouth - from.l + ox) * out, m = (l + mouth) / 2;
+  const t = from.t - oy, b = from.b - oy, pinch = (b - t) * .48 * p * (2 - p);
+  const L = to.l - ox, r = L + (to.r - to.l) * open, T = to.t - oy, B = to.b - oy, bulge = 2 * Math.min(12, to.r - ox - r);
+  hl.style.clipPath = `path("M ${l} ${t + pinch} C ${m} ${t + pinch} ${m} ${t} ${mouth} ${t} L ${mouth} ${b} C ${m} ${b} ${m} ${b - pinch} ${l} ${b - pinch} Z`
+    + ` M ${L} ${T} L ${r} ${T} Q ${r + bulge} ${(T + B) / 2} ${r} ${B} L ${L} ${B} Z")`;
+  return true;
+}
+function cover(l, t, r, b) { Object.assign(hl.style, { left: l + 'px', top: t + 'px', width: (r - l) + 'px', height: (b - t) + 'px' }); }
+function highlight(b, now) {
+  const key = b.line + ' ' + b.l;
+  if (!held || held.key !== key) {
+    const from = held && held.b;
+    // une mesure très courte : le passage tient dans sa première moitié
+    gulp = !from || calm.matches ? null : { from, to: b, next: from.line === b.line && head.bar === held.bar + 1 && b.l > from.l, at: now,
+      ms: speed ? Math.max(120, Math.min(GULP, .5 / speed)) : GULP, x: Math.min(from.l, b.l), y: Math.min(from.t, b.t) };
+    if (gulp) cover(gulp.x, gulp.y, Math.max(from.r, b.r), Math.max(from.b, b.b));
+    else { cover(b.l, b.t, b.r, b.b); hl.style.clipPath = ''; }
+    held = { key, b };
+  }
+  held.bar = head.bar;
+  if (gulp && !swallow(now)) { gulp = null; cover(b.l, b.t, b.r, b.b); hl.style.clipPath = ''; }
+}
+function draw() {
+  const now = performance.now(), b = target(now), dt = now - drawnAt;
+  drawnAt = now;
+  hl.style.display = b ? 'block' : 'none';
+  while (b && cursors.length < b.marks.length) {
+    const el = document.createElement('div'); el.className = 'cursor'; pagesDiv.append(el);
+    cursors.push({ el, gap: 0, x: 0, line: null });
+  }
+  cursors.forEach((c, i) => { c.el.style.display = b && i < b.marks.length ? 'block' : 'none'; });
+  if (!b) { settle(); return; }
+  shown = b;
+  highlight(b, now);
+  // à une autre ligne, les curseurs s'y ouvrent
+  const tall = gulp && gulp.from.line !== b.line ? 1 - (1 - Math.min(1, (now - gulp.at) / gulp.ms)) ** 3 : 1;
+  let catching = false;
+  b.marks.forEach((m, i) => {
+    const c = cursors[i];
+    c.gap *= Math.exp(-dt / CATCH_UP);
+    if (Math.abs(c.gap) < .3) c.gap = 0; else catching = true;
+    let x = m.x + c.gap;
+    // en avance sur la musique (un point d'orgue) : le curseur attend, il ne recule pas
+    if (c.line === b.line && !back && c.x > x) x = c.x;
+    c.x = x; c.line = b.line;
+    c.el.style.height = (m.b - m.t) + 'px';
+    c.el.style.transform = `translate(${x - 1}px, ${m.t}px) scaleY(${tall})`;
+  });
+  if (!catching) back = false;
+  // rien ne bouge plus (pause, plus de nouvelles) : plus d'images à calculer, la prochaine position relance
+  if (!frame && (gulp || catching || (!head.paused && speed && now - head.at < AHEAD))) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+}
 function show(s) {
   document.getElementById('bar').textContent = s.bar >= 0 ? 'bar ' + s.bar : '';
   document.getElementById('paused').textContent = s.paused ? 'paused' : '';
-  // une mesure sans boîte (fin d'une cadence) : on garde la dernière surlignée
-  const b = s.bar >= 0 ? (within(s.bar, s.fraction) || box(s.bar) || shown) : null;
-  if (!b) { hl.style.display = cur.style.display = 'none'; return; }
-  shown = b;
-  Object.assign(hl.style, { display: 'block', left: b.l + 'px', top: b.t + 'px', width: (b.r - b.l) + 'px', height: (b.b - b.t) + 'px' });
-  Object.assign(cur.style, { display: 'block', left: (b.x !== undefined ? b.x : b.l + s.fraction * (b.r - b.l)) + 'px', top: b.t + 'px', height: (b.b - b.t) + 'px' });
+  receive(s, performance.now());
+  draw();
+  const b = where(s.bar, s.fraction);
+  if (!b) return;
   const place = s.bar + ' ' + b.line;
   if (place !== last) { last = place; follow(s.bar, b); }
+}
+// Prochaine lecture de /state : 80 ms, ou juste après la barre de mesure si elle tombe avant, pour que le surlignage passe à l'heure.
+function delay() {
+  if (!head || head.paused || !speed) return 80;
+  const left = (1 - head.f) / speed - (performance.now() - head.at);
+  return left > 70 || left < -120 ? 80 : Math.max(25, left + 10);
 }
 // Défilement en avance. Dans une ligne : la ligne jouée en haut de l'écran. À sa dernière mesure : on
 // descend déjà, pour montrer la ligne suivante en entier, sans perdre la mesure jouée de vue (sur un écran
@@ -214,23 +375,24 @@ async function poll() {
     }
     show(s);
   } catch (e) {}
-  setTimeout(poll, 80);
+  setTimeout(poll, delay());
 }
 // Échelle : la partition est réduite pour que deux lignes tiennent à l'écran (la jouée et la suivante) ;
 // sinon on ne peut pas lire en avance. Hauteur d'une ligne : la médiane des mesures 2 à 30.
 const largeurMax = 1100;
 function ajuster() {
+  settle();
   if (bare) { ajusterCadre(); return; }
-  pagesDiv.style.maxWidth = largeurMax + 'px'; boxes.clear(); parts.clear(); lines.clear();
+  pagesDiv.style.maxWidth = largeurMax + 'px'; boxes.clear(); parts.clear(); lines.clear(); music.clear();
   const h = []; for (let n = 2; n <= 30; n++) { const b = box(n); if (b) h.push(b.b - b.t); }
-  boxes.clear(); parts.clear(); lines.clear(); systemTop = null;
+  boxes.clear(); parts.clear(); lines.clear(); music.clear(); systemTop = null;
   if (!h.length) return;
   h.sort((a, b) => a - b);
   const ligne = h[Math.floor(h.length / 2)];
   const header = document.querySelector('header').offsetHeight;
   const echelle = Math.max(0.4, Math.min(1, (innerHeight - header - 60) / (2 * ligne)));
   pagesDiv.style.maxWidth = Math.round(largeurMax * echelle) + 'px';
-  boxes.clear(); parts.clear(); lines.clear();
+  boxes.clear(); parts.clear(); lines.clear(); music.clear();
 }
 // ?bare : cadre de la présentation. Une ligne de musique y compte avec tout ce qui l'entoure (liaisons, nuances, textes,
 // numéros de mesure), que LilyPond ne marque pas : chaque dessin va à la ligne la plus proche. Ce qui est loin de toute
@@ -277,12 +439,7 @@ function firstBar(s) {
   const n = Math.min(...notes.map(e => +e.dataset.bar));
   const own = rects(notes.filter(e => +e.dataset.bar === n)), ends = rects(bars.filter(e => +e.dataset.bar === n + 1));
   if (!own.length || !ends.length) return null;
-  // une barre par portée ; celles d'une même portée se recouvrent
-  const staves = [];
-  for (const c of rects(bars).sort((a, b) => a.t - b.t)) {
-    const s = staves[staves.length - 1];
-    if (s && c.t < s.b - 1) s.b = Math.max(s.b, c.b); else staves.push({ t: c.t, b: c.b });
-  }
+  const staves = stavesOf(rects(bars));
   const space = Math.min(...own.map(c => c.b - c.t));
   return { l: Math.min(...own.map(c => c.l)) - 2.5 * space, r: Math.max(...ends.map(c => c.r)), staves, space };
 }
@@ -324,7 +481,7 @@ function lookAhead(a, b, end) {
 }
 const rankOf = (l, q) => [...l].sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * q))];
 function ajusterCadre() {
-  boxes.clear(); parts.clear(); lines.clear(); systemTop = null; systems = [];
+  boxes.clear(); parts.clear(); lines.clear(); music.clear(); systemTop = null; systems = [];
   const pages = [...pagesDiv.querySelectorAll('.page')];
   if (!pages.length) return;
   const largeur = 1000;
