@@ -105,6 +105,20 @@ connectée. Pd écrit la platine qui le joue (`/lecteur/record`), donc sans le m
 - Crédits dans le fichier : compositeur, arrangeurs, saisie de la partition, sons, salle ; une partition CC BY-SA impose la même licence au MP3.
 - Refusé si tous les plugins sont permis (`BANK_VST` absent) : le rendu d'un plugin fermé ne peut pas se redistribuer. Celui du Moog, oui.
 
+
+### Régler son arrangement pendant qu'il passe
+
+L'auteur d'un arrangement voit un encadré dans l'atelier quand son morceau passe : volume, réverbération, place, réglages du Moog et tempo
+(50 à 150 %), entendus aussitôt côté serveur, avec le retard du stream côté spectateur (la page le dit). Les instruments ne changent pas en route.
+
+- Rien n'est enregistré avant « Garder ces réglages », qui modifie son arrangement (même numéro, tempo compris) ; « Revenir à l'ancienne version »,
+  une heure sans réponse ou un redémarrage du serveur : l'arrangement reste comme il était.
+- Seul le compte qui l'a envoyé peut le régler ; le compte de la chaîne règle ceux faits au dock.
+- La page envoie la dernière position des curseurs, dix fois par seconde au plus ; `/api/live` a son propre compteur, large, pour ne rien refuser à
+  un curseur. Le lecteur prend un ordre toutes les 100 ms environ : seule la dernière position attend, sinon le retard s'accumulait (mesuré).
+- Un curseur bougé au dock (mixage, tempo) prend la main jusqu'à la fin du morceau. La case « Live tuning by authors » du dock bloque tout.
+- Un morceau réglé en direct ne donne pas de MP3 ; un arrangement gardé avec un autre tempo en donne un à ce tempo à sa prochaine lecture entière.
+
 ## Le Mac suit le cerveau
 
 Le serveur de musique d'Oracle est le **cerveau** : il décide quoi jouer. Celui du Mac le **suit** : son Pd

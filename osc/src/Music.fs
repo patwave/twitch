@@ -39,6 +39,9 @@ type State =
       Speed: int
       /// Thème de la présentation (wwwroot/stage.html) : dark ou light
       Theme: string
+      /// Les auteurs peuvent régler leur arrangement pendant qu'il passe ; et celui qui le fait en ce moment ("" : personne)
+      LiveTuning: bool
+      LiveAuthor: string
       Error: string
       Background: bool
       /// Fondu en cours : le suivant se charge, ou le précédent résonne encore. Play et Next sont ignorés.
@@ -77,6 +80,8 @@ type ArrangementView =
       Keywords: string list
       Created: DateTime
       Plays: int
+      /// Tempo gardé avec lui, en %
+      Speed: int
       Queued: bool }
 
 /// Intentions de jeu d'une voix (`play` du descriptif), en % de la note, telles que le son choisi les joue sans réglage ; leurs limites en ms.
@@ -125,6 +130,19 @@ type Sound = { Sound: string; Family: string; Kind: string; Group: string; Tags:
 
 /// Un arrangement est à ce compte s'il l'a envoyé ; ceux du dock (sans compte) sont à la chaîne. La signature n'entre pas en compte :
 /// au dock, c'est un texte libre.
+/// Ce qu'un auteur fait entendre de son arrangement en le réglant en direct ; Depart : pendant quelle lecture.
+type private Direct = { Mix: Map<string, Instrumentation.Dosage>; Speed: int; Depart: int64; At: DateTime }
+
+/// Les réglages venus de la page, ramenés à ce que la voix peut faire.
+let private dosageBorne (v: Instrumentation.Voix) (d: Instrumentation.Dosage) : Instrumentation.Dosage =
+    let borner a b x = max a (min b x)
+    { Level = borner Instrumentation.ecartMin (Instrumentation.niveauPossible v) d.Level
+      Reverb = borner 0 127 (v.Rendu.Salle + borner -127 127 d.Reverb) - v.Rendu.Salle
+      Pan = borner -100 100 (v.Place + borner -200 200 d.Pan) - v.Place
+      SlurOnset = None; SlurGap = None; RepeatGap = None
+      // un synthé seulement : ailleurs, ces réglages ne voudraient rien dire
+      Tone = (if SynthTone.supporte v.Rendu then d.Tone |> Option.bind Instrumentation.toneBorne else None) }
+
 let private estASoi (compte: string) (chaine: bool) (a: Arrangements.Arrangement) =
     compte <> "" && not (Arrangements.estEssai a.Id) && (a.Owner = compte || chaine && a.Owner = "")
 
@@ -154,17 +172,18 @@ type Service(config: Config, racine: string) =
     let mutable nbLectures = 0L
     let mutable volume = 85
     let fichierTheme = Path.Combine(config.StateDir, "theme")
+    /// Présent : les auteurs ne règlent pas leur arrangement en direct.
+    let fichierDirectBloque = Path.Combine(config.StateDir, "live-tuning-off")
     let themeGarde = try (match (File.ReadAllText fichierTheme).Trim() with t when List.contains t themes -> t | _ -> "dark") with _ -> "dark"
     let mutable arretDemande = false   // arrêt voulu : une boucle ne repart pas
     let mutable enBoucle = false
     let mutable suite: string list = []   // partitions de la passe en cours, pour l'état partagé
     let mutable etat =
-        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; LoopMovement = ""; LoopRank = 0; SoloMovement = ""; SoloVoice = ""; Bar = -1; Paused = false; Volume = volume; Speed = 100; Theme = themeGarde; Error = ""; Background = false; Mixing = false; Arrangement = 0; Signature = ""; Passage = 0; Bars = ""; Position = 0.0; Duration = 0.0; Arrangements = 0L }
+        { Playing = false; Movement = ""; Title = ""; Composer = ""; Rank = 0; Total = 0; LoopMovement = ""; LoopRank = 0; SoloMovement = ""; SoloVoice = ""; Bar = -1; Paused = false; Volume = volume; Speed = 100; Theme = themeGarde; LiveTuning = not (File.Exists fichierDirectBloque); LiveAuthor = ""; Error = ""; Background = false; Mixing = false; Arrangement = 0; Signature = ""; Passage = 0; Bars = ""; Position = 0.0; Duration = 0.0; Arrangements = 0L }
     let mutable version = 0L
     /// Tempo demandé (partition, %) : gardé tant que ce mouvement se rejoue (boucle), oublié au départ d'un autre.
     let mutable tempo = "", 100
     let verrouTempos = obj ()
-    let tempoDe partition = match tempo with | m, v when m = partition -> v | _ -> 100
     let changer f =
         lock verrou (fun () ->
             etat <- f etat
@@ -177,6 +196,48 @@ type Service(config: Config, racine: string) =
     let cle (partition: string) = Path.GetFileName partition
     /// Le fichier de partition d'un fichier joué, comme le dock le connaît.
     let partitionDe (fichier: string) = (cle fichier).Replace(".played.mid", ".mid")
+    /// Tempo gardé avec un arrangement (relu : son auteur a pu le changer pendant qu'il passait).
+    let tempoGarde (a: Arrangements.Arrangement option) = a |> Option.map (fun a -> (arrangements.Find a.Id |> Option.defaultValue a).Speed) |> Option.defaultValue 100
+    /// Tempo d'une partition dans cette version : celui demandé au dock, sinon celui de l'arrangement.
+    let tempoDe partition a = match tempo with | m, v when m = partition -> v | _ -> tempoGarde a
+    // réglage en direct : ce que l'auteur fait entendre de son arrangement, par numéro, tant qu'il ne l'a ni gardé ni rendu
+    let mutable directs: Map<int, Direct> = Map.empty
+    let mutable departs = 0L             // croît à chaque départ d'un morceau ou changement de version
+    let mutable departDuDock = -1L       // le dock a bougé un réglage depuis ce départ : l'auteur n'y touche plus
+    let mutable voixDirect: (int * Map<string, Instrumentation.Voix>) option = None   // voix de l'arrangement réglé, lues une fois
+    // le lecteur prend un ordre toutes les 100 ms environ, moins vite qu'un curseur ne bouge : du direct, seule la dernière position attend
+    let mutable mixageAttend: Map<string, Instrumentation.Dosage> option = None
+    let mutable tempoAttend: int option = None
+    let faireEntendre (mix: Map<string, Instrumentation.Dosage>) (vitesse: int) =
+        lock verrou (fun () ->
+            mixageAttend <- Some mix
+            tempoAttend <- Some vitesse)
+        hub.Doser mix
+    let oublierAttente () =
+        mixageAttend <- None
+        tempoAttend <- None
+    /// Le prochain ordre venu d'un réglage en direct, quand il n'y en a pas d'autre.
+    let lireDirect () =
+        lock verrou (fun () ->
+            match mixageAttend, tempoAttend with
+            | Some mix, _ ->
+                mixageAttend <- None
+                Some(Player.Doser(etat.Movement, mix))
+            | None, Some v ->
+                tempoAttend <- None
+                if v = etat.Speed then None else Some(Player.Vitesse v)
+            | _ -> None)
+    /// Un autre morceau ou une autre version : ce qu'on entend est de nouveau ce qui est enregistré.
+    let nouveauDepart () =
+        lock verrou (fun () ->
+            departs <- departs + 1L
+            oublierAttente ()
+            if etat.LiveAuthor <> "" then changer (fun e -> { e with LiveAuthor = "" }))
+    let dockPrendLaMain () =
+        lock verrou (fun () ->
+            departDuDock <- departs
+            oublierAttente ()
+            if etat.LiveAuthor <> "" then changer (fun e -> { e with LiveAuthor = "" }))
     // le lecteur annonce le fichier joué : la version interprétée si elle existe
     let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
     let mutable relaisVers: Arrangements.Arrangement option option = None   // changement demandé en route
@@ -355,12 +416,13 @@ type Service(config: Config, racine: string) =
             volume <- p.Volume
             hub.Etat(p, suite, etat.Background)
             if p.Pause then jeter "paused"
-            elif p.Vitesse <> 100 then jeter "played at another speed"
+            // au départ d'un morceau, p est déjà le sien (prepare) ; ensuite, celui qu'on entend
+            elif p.Mouvement <> "" && p.Vitesse <> tempoGarde (if p.Mesure = -1 && not p.Enchaine then prepare else entendu) then jeter "played at another speed"
             // joué jusqu'au bout, et toujours tel qu'il est enregistré ?
             elif p.Enchaine then
                 match enregistrements, entendu with
                 | Some l, Some a when p.Position >= origine + longueur - 1.0
-                                      && (match arrangements.Find a.Id with Some x -> x.Sounds = a.Sounds && x.Mix = a.Mix | None -> false) -> l.Complete()
+                                      && (match arrangements.Find a.Id with Some x -> x.Sounds = a.Sounds && x.Mix = a.Mix && x.Speed = a.Speed | None -> false) -> l.Complete()
                 | _ -> jeter "cut short or changed"
             // départ d'un morceau : l'ancien vient d'être relâché
             if p.Enchaine then
@@ -372,6 +434,7 @@ type Service(config: Config, racine: string) =
                 terminer prepare
                 entendu <- prepare
                 vouluEntendu <- voulu
+                nouveauDepart ()
                 noterJoue entendu
                 // mixage réglé pendant qu'il se préparait
                 match entendu |> Option.bind (fun a -> arrangements.Find a.Id) with
@@ -384,9 +447,10 @@ type Service(config: Config, racine: string) =
                 if etat.SoloVoice <> "" && etat.SoloMovement <> partitionDe p.Mouvement then changer (fun e -> { e with SoloMovement = ""; SoloVoice = "" })
                 commandes.Enqueue(Player.Isoler(p.Mouvement, etat.SoloVoice))
                 // le tempo aussi ; demandé pendant qu'il se préparait, il prend effet ici
-                let voulue = tempoDe (partitionDe p.Mouvement)
-                if voulue = 100 then tempo <- "", 100
-                if voulue <> p.Vitesse then commandes.Enqueue(Player.Vitesse voulue)
+                let voulue = tempoDe (partitionDe p.Mouvement) entendu
+                if snd tempo = 100 then tempo <- "", 100
+                // un tempo demandé juste à la fin du précédent attend encore dans la file : celui-ci passe après et l'annule
+                if voulue <> p.Vitesse || commandes |> Seq.exists (function Player.Vitesse _ -> true | _ -> false) then commandes.Enqueue(Player.Vitesse voulue)
                 bornesEntendues <- bornes
                 origine <- fst aVenir
                 longueur <- snd aVenir
@@ -432,7 +496,7 @@ type Service(config: Config, racine: string) =
                     Volume = p.Volume
                     Speed = p.Vitesse
                     Error = if p.Mouvement <> "" then "" else e.Error })
-        let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> None
+        let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> lireDirect ()
         let seance: Player.Seance =
             { Relais = (fun sons ->
                 jeter "changed while playing"
@@ -441,6 +505,10 @@ type Service(config: Config, racine: string) =
                     noterJoue a
                     a |> Option.iter (fun a -> arrangements.Dequeue a.Id)
                     relaisVers <- None
+                    nouveauDepart ()
+                    mouvementJoue |> Option.iter (fun m ->
+                        let voulue = tempoDe (cle m.Mid) a
+                        if voulue <> etat.Speed then commandes.Enqueue(Player.Vitesse voulue))
                     hub.Doser(a |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty)
                     changer (fun e ->
                         { e with
@@ -565,7 +633,7 @@ type Service(config: Config, racine: string) =
               Sons = fun _ -> sonsPrepares ()
               Dosages = fun _ -> dosagesPrepares ()
               Seule = fun partition -> if etat.SoloMovement = partitionDe partition then etat.SoloVoice else ""
-              Vitesse = fun partition -> Some(tempoDe (partitionDe partition))
+              Vitesse = fun partition -> Some(tempoDe (partitionDe partition) prepare)
               Bornes = fun _ -> bornes
               Annoncer = fun partition ->
                 // ce qu'on entend encore garde sa durée jusqu'au départ (publier)
@@ -588,7 +656,7 @@ type Service(config: Config, racine: string) =
               Place = (fun _ _ -> hub.Place(fun () -> arretDemande))
               Record = fun partition ->
                 match enregistrements, prepare with
-                | Some l, Some a when bornes = "" && not (Arrangements.estEssai a.Id) && etat.SoloMovement <> partitionDe partition && tempoDe (partitionDe partition) = 100 ->
+                | Some l, Some a when bornes = "" && not (Arrangements.estEssai a.Id) && etat.SoloMovement <> partitionDe partition && tempoDe (partitionDe partition) prepare = tempoGarde prepare ->
                     try
                         match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = cle partition) |> Option.map (fun m -> Recordings.tagsFor racine m a.Sounds (arrangements.Credits a)) with
                         | Some(Ok tags) -> l.Begin(a.Id, tags)
@@ -924,7 +992,7 @@ type Service(config: Config, racine: string) =
             arrangements.All() |> List.choose (fun a ->
                 noms.TryFind a.Movement |> Option.map (fun titre ->
                     { Id = a.Id; Movement = a.Movement; Title = titre; Signature = arrangements.Signature a; Credits = arrangements.Credits a; Authors = a.Authors
-                      From = a.From; Changes = a.Changes; Keywords = a.Keywords; Created = a.Created; Plays = a.Plays; Queued = List.contains a.Id file }))
+                      From = a.From; Changes = a.Changes; Keywords = a.Keywords; Created = a.Created; Plays = a.Plays; Speed = a.Speed; Queued = List.contains a.Id file }))
         {| items = vues
            // l'essai en cours, à part : null s'il n'y en a pas
            trial = (arrangements.Trial |> Option.map (fun e -> box {| id = e.Id; movement = e.Movement; from = e.From |}) |> Option.toObj)
@@ -1192,6 +1260,7 @@ type Service(config: Config, racine: string) =
     /// Pendant qu'on tire un curseur : on entend ce mixage, sans rien enregistrer.
     member this.PreviewMix(movement: string, arrangement: int, voice: string, dosage: Instrumentation.Dosage) =
         if this.Entendue(movement, arrangement) then
+            dockPrendLaMain ()
             let actuels = entendu |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty
             this.FaireEntendre(actuels.Add(voice, { dosage with Level = max (Instrumentation.curseurMin - Instrumentation.curseurMax) (min (Instrumentation.curseurMax - Instrumentation.curseurMin) dosage.Level); Tone = dosage.Tone |> Option.bind Instrumentation.toneBorne }))
 
@@ -1199,6 +1268,7 @@ type Service(config: Config, racine: string) =
     /// version qui joue.
     member this.SetMix(movement: string, arrangement: int, voice: string, dosage: Instrumentation.Dosage, author: string) =
         let direct = this.Entendue(movement, arrangement)
+        if direct then dockPrendLaMain ()
         let vues = this.Voices(movement, arrangement)
         match vues.voices |> List.tryFind (fun v -> v.Voice = voice) with
         | None -> failwithf "no voice %s in %s" voice vues.movement
@@ -1248,10 +1318,11 @@ type Service(config: Config, racine: string) =
             jeter "a voice alone"
             commandes.Enqueue(Player.Isoler(etat.Movement, voice))
 
-    /// Tempo du mouvement joué, en % (50 à 150), jusqu'au morceau suivant. Rien n'en est gardé.
+    /// Tempo du mouvement joué, en % (50 à 150) de celui du morceau, jusqu'au morceau suivant. Rien n'en est gardé.
     member _.SetSpeed(v: int) =
         if etat.Movement = "" then failwith "nothing is playing: the tempo follows the movement being played"
         let v = max 50 (min 150 v)
+        dockPrendLaMain ()
         tempo <- partitionDe etat.Movement, v
         commandes.Enqueue(Player.Vitesse v)
 
@@ -1297,7 +1368,7 @@ type Service(config: Config, racine: string) =
         let m = this.Valide movement
         if from <> 0 && not (arrangements.All() |> List.exists (fun a -> a.Id = from && a.Movement = cle m.Mid)) then raise (Arrangements.Spectateur "Cette version n'existe plus.")
         let v = this.Voices(movement, from)
-        {| movement = movement; title = v.title; from = from
+        {| movement = movement; title = v.title; from = from; speed = tempoGarde (arrangements.Find from)
            voices = v.voices |> List.map (fun x -> {| voice = x.Voice; name = x.Name; original = x.Sound; chosen = x.Chosen; mix = {| level = x.Mix.Level; reverb = x.Mix.Reverb; pan = x.Mix.Pan; tone = x.Mix.Tone |}; mono = x.Mono; lowest = x.Lowest; highest = x.Highest |})
            sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; kind = s.Kind; group = s.Group; tags = s.Tags; mono = s.Mono; lowest = s.Lowest; highest = s.Highest |}) |}
 
@@ -1338,9 +1409,88 @@ type Service(config: Config, racine: string) =
                ahead = (List.tryFindIndex ((=) a.Id) file |> Option.defaultValue -1)
                playing = (etat.Playing && (entendu |> Option.map (fun e -> e.Id)) = Some a.Id) |})
 
+    /// L'arrangement de ce compte qu'on entend, ou dont les réglages faits en direct attendent qu'il choisisse ; sinon null.
+    member _.LiveMine(owner: string, chaine: bool) : obj =
+        lock verrou (fun () ->
+            directs <- directs |> Map.filter (fun _ d -> DateTime.UtcNow - d.At < TimeSpan.FromHours 1.0)
+            let ici = match entendu, mouvementJoue with | Some a, Some m when etat.Playing && etat.Movement <> "" && m.Statut = "validated" -> a.Id | _ -> 0
+            // des réglages d'un passage précédent attendent une réponse : elle vient avant d'autres réglages
+            let enAttente = directs |> Map.toList |> List.map fst |> List.sortByDescending ((=) ici)
+            enAttente @ [ ici ] |> List.choose arrangements.Find |> List.tryFind (fun a -> not (Arrangements.estEssai a.Id) && estASoi owner chaine a)
+            |> Option.map (fun a ->
+                let d = directs.TryFind a.Id
+                box {| id = a.Id; movement = a.Movement
+                       title = Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = a.Movement) |> Option.map (fun m -> m.Titre) |> Option.defaultValue a.Movement
+                       playing = (a.Id = ici && not etat.Mixing && (match d with Some d -> d.Depart = departs | None -> true))
+                       allowed = etat.LiveTuning; taken = (departDuDock = departs); changed = d.IsSome
+                       mix = (match d with Some d -> d.Mix | None -> a.Mix); speed = (match d with Some d -> d.Speed | None -> a.Speed) |})
+            |> Option.toObj)
+
+    /// L'auteur règle son arrangement pendant qu'il passe : on l'entend, rien n'est enregistré. Tout le mixage arrive à chaque fois.
+    member _.LiveMix(id: int, mix: Map<string, Instrumentation.Dosage>, speed: int, author: string, owner: string, chaine: bool) =
+        let a = match arrangements.Find id with Some a when not (Arrangements.estEssai id) && estASoi owner chaine a -> a | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
+        let voix =
+            match voixDirect, mouvementJoue with
+            | Some(n, v), _ when n = id -> v
+            | _, Some m when cle m.Mid = a.Movement ->
+                let v = Instrumentation.voixAvec a.Sounds racine (joue m) |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
+                voixDirect <- Some(id, v)
+                v
+            | _ -> raise (Arrangements.Spectateur "Votre morceau n'est plus en train de passer.")
+        for v in mix.Keys do if not (voix.ContainsKey v) then raise (Arrangements.Spectateur "Cette voix n'existe pas dans ce morceau.")
+        // les intentions réglées au dock ne se montrent pas sur la page : elles restent
+        let voulu =
+            Seq.append mix.Keys a.Mix.Keys |> Seq.distinct
+            |> Seq.map (fun nom ->
+                let garde = a.Mix.TryFind nom |> Option.defaultValue Instrumentation.dosageNeutre
+                let d = if voix.ContainsKey nom then dosageBorne voix[nom] (mix.TryFind nom |> Option.defaultValue Instrumentation.dosageNeutre) else garde
+                nom, { d with SlurOnset = garde.SlurOnset; SlurGap = garde.SlurGap; RepeatGap = garde.RepeatGap })
+            |> Seq.filter (fun (_, d) -> d <> Instrumentation.dosageNeutre) |> Map.ofSeq
+        let speed = max 50 (min 150 speed)
+        lock verrou (fun () ->
+            if not etat.LiveTuning then raise (Arrangements.Spectateur "Le réglage en direct est fermé pour l'instant.")
+            if departDuDock = departs then raise (Arrangements.Spectateur "La régie règle ce morceau : vous ne pouvez plus y toucher cette fois.")
+            if not etat.Playing || etat.Mixing || (entendu |> Option.map (fun e -> e.Id)) <> Some id then raise (Arrangements.Spectateur "Votre morceau n'est plus en train de passer.")
+            jeter "tuned live"
+            directs <- directs.Add(id, { Mix = voulu; Speed = speed; Depart = departs; At = DateTime.UtcNow })
+            faireEntendre voulu speed
+            if etat.LiveAuthor <> author then changer (fun e -> { e with LiveAuthor = author }))
+
+    /// L'auteur garde ce qu'il a réglé en direct (`keep`), ou revient à son arrangement comme il était.
+    member this.LiveEnd(id: int, keep: bool, author: string, owner: string, chaine: bool) =
+        let a = match arrangements.Find id with Some a when not (Arrangements.estEssai id) && estASoi owner chaine a -> a | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
+        lock verrou (fun () ->
+            match directs.TryFind id with
+            | None -> raise (Arrangements.Spectateur "Il n'y a plus de réglages à garder.")
+            | Some d ->
+                let ici = entendu |> Option.exists (fun e -> e.Id = id)
+                if keep then
+                    let n = arrangements.Adjust(id, d.Mix, d.Speed, author)
+                    if ici then
+                        jeter "changed while playing"
+                        entendu <- entendu |> Option.map (fun e -> { e with Mix = n.Mix; Speed = n.Speed })
+                elif ici && d.Depart = departs && etat.LiveAuthor <> "" then this.RendreDirect a
+                directs <- directs.Remove id)
+        arrangementsChanges ()
+
+    /// On entend de nouveau l'arrangement comme il est enregistré.
+    member private _.RendreDirect(a: Arrangements.Arrangement) =
+        faireEntendre a.Mix a.Speed
+        changer (fun e -> { e with LiveAuthor = "" })
+
+    /// Autorise ou bloque le réglage en direct ; gardé d'un démarrage à l'autre. Bloquer remet le morceau qui passe comme il est enregistré.
+    member this.SetLiveTuning(on: bool) =
+        lock verrou (fun () ->
+            if not on && etat.LiveAuthor <> "" then entendu |> Option.bind (fun e -> arrangements.Find e.Id) |> Option.iter this.RendreDirect
+            changer (fun e -> { e with LiveTuning = on }))
+        try
+            Directory.CreateDirectory config.StateDir |> ignore
+            if on then File.Delete fichierDirectBloque else File.WriteAllText(fichierDirectBloque, "")
+        with e -> eprintfn "live tuning: not saved: %s" e.Message
+
     /// Un arrangement entier, envoyé depuis la page. Tout est vérifié ici : la page peut envoyer n'importe quoi. Rend son titre, combien passent avant,
     /// et s'il en remplace un qui attendait.
-    member this.Submit(movement: string, from: int, sounds: Map<string, string>, mix: Map<string, Instrumentation.Dosage>, author: string, owner: string, keywords: string) =
+    member this.Submit(movement: string, from: int, sounds: Map<string, string>, mix: Map<string, Instrumentation.Dosage>, speed: int, author: string, owner: string, keywords: string) =
         let m = this.Valide movement
         let fichier = joue m
         let originales = Instrumentation.voixPour racine fichier |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
@@ -1356,18 +1506,8 @@ type Service(config: Config, racine: string) =
         for KeyValue(nom, s) in sons do
             if SynthTone.supporte connus[s] && deja.TryFind nom <> Some s && not (notes.Value.TryFind voix[nom].Piste |> Option.forall Midi.monophonique) then
                 raise (Arrangements.Spectateur(sprintf "Le Moog ne joue qu'une note à la fois : il ne peut pas jouer « %s », qui a des accords." voix[nom].Nom))
-        let borner a b x = max a (min b x)
-        let dosages =
-            mix |> Map.map (fun nom d ->
-                let v = voix[nom]
-                ({ Level = borner Instrumentation.ecartMin (Instrumentation.niveauPossible v) d.Level
-                   Reverb = borner 0 127 (v.Rendu.Salle + borner -127 127 d.Reverb) - v.Rendu.Salle
-                   Pan = borner -100 100 (v.Place + borner -200 200 d.Pan) - v.Place
-                   SlurOnset = None; SlurGap = None; RepeatGap = None
-                   // un synthé seulement : ailleurs, ces réglages ne voudraient rien dire
-                   Tone = (if SynthTone.supporte v.Rendu then d.Tone |> Option.bind Instrumentation.toneBorne else None) }: Instrumentation.Dosage))
-            |> Map.filter (fun _ d -> d <> Instrumentation.dosageNeutre)
-        let a, remplace = arrangements.Submit(cle m.Mid, from, sons, dosages, author, owner, Arrangements.motsSurs keywords)
+        let dosages = mix |> Map.map (fun nom d -> dosageBorne voix[nom] d) |> Map.filter (fun _ d -> d <> Instrumentation.dosageNeutre)
+        let a, remplace = arrangements.Submit(cle m.Mid, from, sons, dosages, max 50 (min 150 speed), author, owner, Arrangements.motsSurs keywords)
         arrangementsChanges ()
         {| id = a.Id; title = m.Titre; ahead = (List.tryFindIndex ((=) a.Id) arrangements.Queue |> Option.defaultValue 0); replaced = remplace |}
 
@@ -1436,7 +1576,8 @@ type Service(config: Config, racine: string) =
     member this.KeepVersion(id: int, author: string) =
         let essai = match arrangements.Trial with Some e when e.Id = id -> e | _ -> failwith "nothing to keep: this trial no longer exists"
         match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = essai.Movement) with
-        | Some m when this.DansLeMorceau m ->
+        // un tempo de l'arrangement ne s'écrit pas dans le morceau : il reste un arrangement
+        | Some m when essai.Speed = 100 && this.DansLeMorceau m ->
             Validation.sansRejouer racine m (fun () -> Instrumentation.enregistrerVersion racine (joue m) essai.Sounds essai.Mix)
             let ici = etat.Playing && (mouvementJoue |> Option.exists (fun x -> cle x.Mid = essai.Movement))
             let sonnait = entendu |> Option.exists (fun a -> a.Id = id)

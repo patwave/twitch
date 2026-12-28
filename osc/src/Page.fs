@@ -189,7 +189,12 @@ type Musique =
       Downloads: unit -> obj
       /// Le fichier d'un arrangement (son chemin) et le nom à lui donner
       Download: int -> string * string
-      Submit: string -> int -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> User -> string -> obj
+      Submit: string -> int -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> int -> User -> string -> obj
+      /// Son arrangement qui passe, ou dont les réglages en direct attendent sa réponse ; null : aucun
+      Live: User -> obj
+      LiveMix: int -> Map<string, Instrumentation.Dosage> -> int -> User -> unit
+      /// Garder ces réglages (true) ou revenir à l'arrangement comme il était
+      LiveEnd: int -> bool -> User -> unit
       Keywords: int -> User -> string -> unit
       Remove: int -> User -> unit }
 
@@ -240,6 +245,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
             | _ -> "?"
 
         let requetes = Compteur(240, TimeSpan.FromMinutes 1.0, maintenant)
+        let reglages = Compteur(900, TimeSpan.FromMinutes 1.0, maintenant)   // en direct, la page envoie dix fois par seconde : à part, pour ne jamais en refuser
         let connexions = Compteur(6, TimeSpan.FromMinutes 10.0, maintenant)
         let connexionsTous = Compteur(60, TimeSpan.FromMinutes 10.0, maintenant)
         let envois = Compteur(6, TimeSpan.FromMinutes 10.0, maintenant)
@@ -274,7 +280,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                     (site = "" || site = "same-origin")
                     && (origine = "" || (match Uri.TryCreate(origine, UriKind.Absolute) with | true, u -> String.Equals(u.Authority, ctx.Request.Host.Value, StringComparison.OrdinalIgnoreCase) | _ -> false))
                 if not bonHote then ctx.Response.StatusCode <- 421
-                elif not (requetes.Passe(adresse ctx)) then do! refuser ctx 429 "Trop de requêtes, attendez une minute."
+                elif not ((if ctx.Request.Path.Value = "/api/live" then reglages else requetes).Passe(adresse ctx)) then do! refuser ctx 429 "Trop de requêtes, attendez une minute."
                 elif HttpMethods.IsPost ctx.Request.Method && not (config.KofiToken <> "" && ctx.Request.Path.Value = "/api/kofi") && not (memeSite && ctx.Request.HasJsonContentType()) then do! refuser ctx 403 "Requête refusée."
                 else
                     try do! suite.Invoke ctx
@@ -350,6 +356,12 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
             | true, t when t.ValueKind <> JsonValueKind.Null -> raise (JsonException())
             | _ -> None
 
+        let mixage (e: JsonElement) =
+            champs e "mix" |> List.map (fun (k, v) ->
+                if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
+                k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan"; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = son v }: Instrumentation.Dosage)) |> Map.ofList
+        let tempo (e: JsonElement) = match e.TryGetProperty "speed" with | true, _ -> entier e "speed" | _ -> 100
+
         let get (chemin: string) (lire: HttpContext -> obj) = app.MapGet(chemin, RequestDelegate(fun ctx -> ctx.Response.WriteAsJsonAsync(lire ctx))) |> ignore
         let post (chemin: string) (agir: HttpContext -> Task) = app.MapPost(chemin, RequestDelegate agir) |> ignore
         get "/api/works" (fun _ -> musique.Works())
@@ -380,7 +392,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         get "/api/voices" (fun ctx ->
             let depart = match Int32.TryParse(string ctx.Request.Query["from"]) with | true, n when n > 0 -> n | _ -> 0
             musique.Voices (string ctx.Request.Query["movement"]) depart)
-        let moi (u: User) = box {| login = u.Login; follower = suiveur u; mine = musique.Mine u |}
+        let moi (u: User) = box {| login = u.Login; follower = suiveur u; mine = musique.Mine u; live = musique.Live u |}
         get "/api/me" (fun ctx ->
             let j = jeton ctx
             if j = "" then box {| login = "" |}
@@ -420,11 +432,21 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                 elif not (envois.Passe u.Id) then do! refuser ctx 429 "Six envois en dix minutes, c'est le maximum. Attendez un peu."
                 else
                     let sons = champs e "sounds" |> List.map (fun (k, v) -> k, (if v.ValueKind = JsonValueKind.String then v.GetString() else raise (JsonException()))) |> Map.ofList
-                    let mix =
-                        champs e "mix" |> List.map (fun (k, v) ->
-                            if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
-                            k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan"; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = son v }: Instrumentation.Dosage)) |> Map.ofList
-                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") sons mix u (motsCles e))
+                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") sons (mixage e) (tempo e) u (motsCles e))
+            })
+        post "/api/live" (fun ctx ->
+            task {
+                let u = connecte ctx
+                let! e = corps ctx
+                musique.LiveMix (entier e "id") (mixage e) (tempo e) u
+                do! repondre ctx 200 {| live = musique.Live u |}
+            })
+        post "/api/live/end" (fun ctx ->
+            task {
+                let u = connecte ctx
+                let! e = corps ctx
+                musique.LiveEnd (entier e "id") (match e.TryGetProperty "keep" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false) u
+                do! repondre ctx 200 (moi u)
             })
         post "/api/keywords" (fun ctx ->
             task {

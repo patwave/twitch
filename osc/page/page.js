@@ -54,7 +54,7 @@ const propre = m => {
 
 let fichiers = null, recoit = false;
 let morceaux = [], voix = null, moi = { login: '' }, attente = 0;
-let brouillon = { movement: '', from: 0, sounds: {}, mix: {}, keywords: '' };
+let brouillon = { movement: '', from: 0, sounds: {}, mix: {}, speed: 100, keywords: '' };
 try { const lu = JSON.parse(localStorage.getItem('draft')); if (lu && typeof lu.movement === 'string') brouillon = { ...brouillon, ...lu }; } catch { /* rien de gardé */ }
 const garder = () => { try { localStorage.setItem('draft', JSON.stringify(brouillon)); } catch { /* navigation privée */ } };
 
@@ -103,7 +103,7 @@ async function ouvrir(movement, from, neuf) {
   voix = v;
   if (neuf) {
     // on part des sons et du mixage de la version choisie
-    brouillon = { movement, from, sounds: {}, mix: {}, keywords: brouillon.movement === movement ? brouillon.keywords : '' };
+    brouillon = { movement, from, sounds: {}, mix: {}, speed: v.speed, keywords: brouillon.movement === movement ? brouillon.keywords : '' };
     for (const x of v.voices) {
       if (x.chosen) brouillon.sounds[x.voice] = x.chosen;
       const m = propre(x.mix);
@@ -127,15 +127,17 @@ async function ouvrir(movement, from, neuf) {
 // ---- 2. les instruments
 const change = x => (brouillon.sounds[x.voice] || '') !== x.chosen || JSON.stringify(propre(brouillon.mix[x.voice])) !== JSON.stringify(propre(x.mix));
 const synthe = x => { const s = voix.sounds.find(s => s.sound === (brouillon.sounds[x.voice] || x.original)); return !!s && s.mono; };   // un son du Moog
-// Change le mixage d'une voix dans le brouillon.
-const regler = (x, quoi) => {
-  const m = propre({ ...NEUTRE, ...brouillon.mix[x.voice], ...quoi });
-  if (m) brouillon.mix[x.voice] = m; else delete brouillon.mix[x.voice];
-  garder();
+// Un établi : ce qu'on règle (sounds, mix, speed) et ce qu'on fait à chaque changement. L'atelier règle le brouillon ; le direct, ce qui joue.
+const atelier = { get reglages() { return brouillon; }, garder: () => garder(), deplies: new Set() };   // deplies : voix dont le volet du Moog est ouvert
+// Change le mixage d'une voix.
+const regler = (etabli, x, quoi) => {
+  const mix = etabli.reglages.mix, m = propre({ ...NEUTRE, ...mix[x.voice], ...quoi });
+  if (m) mix[x.voice] = m; else delete mix[x.voice];
+  etabli.garder();
 };
-// Remplit le rail d'un curseur entre sa valeur d'origine (0) et son réglage.
+// Remplit le rail d'un curseur entre sa valeur d'origine (0, ou data-zero) et son réglage.
 const remplir = r => {
-  const place = n => 100 * (n - r.min) / (r.max - r.min), a = place(Math.max(0, +r.min)), b = place(+r.value);
+  const place = n => 100 * (n - r.min) / (r.max - r.min), a = place(+(r.dataset.zero ?? Math.max(0, +r.min))), b = place(+r.value);
   r.style.setProperty('--a', Math.min(a, b) + '%'); r.style.setProperty('--b', Math.max(a, b) + '%');
 };
 // Où l'on en est : 0 le morceau, 1 les instruments, 2 l'envoi.
@@ -143,34 +145,42 @@ const etape = n => [...$('steps').children].forEach((li, i) => {
   li.className = i < n ? 'done' : i === n ? 'now' : '';
   if (i === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
 });
-const depliees = new Set();   // voix dont le volet « Son du Moog » est ouvert
+// Un curseur et sa valeur écrite.
+const curseur = (nom, min, max, valeur, dit, change, zero) => {
+  const o = el('output', {}, dit(valeur)), r = el('input', { type: 'range', min, max, step: 1 });
+  if (zero !== undefined) r.dataset.zero = zero;
+  r.value = valeur;
+  remplir(r);
+  r.oninput = () => { remplir(r); o.textContent = dit(+r.value); change(+r.value); };
+  return el('label', {}, nom, o, r);
+};
+const signe = n => (n > 0 ? '+' : '') + n;
+const curseurTempo = (etabli, ensuite) => curseur('Tempo', 50, 150, etabli.reglages.speed, n => n === 100 ? 'normal' : n + ' %', n => { etabli.reglages.speed = n; etabli.garder(); ensuite(); }, 100);
+const curseursMixage = (etabli, x, ensuite) => el('div', { className: 'sliders' }, ...[
+  ['level', 'Volume', -12, 6, n => signe(n) + ' dB'],
+  ['reverb', 'Réverbération', -127, 127, n => n ? signe(Math.round(n / 1.27)) + ' %' : 'normale'],
+  ['pan', 'Place', -100, 100, n => !n ? 'normale' : (n < 0 ? 'vers la gauche ' : 'vers la droite ') + Math.abs(n)],
+].map(([cle, nom, min, max, dit]) => curseur(nom, min, max, (etabli.reglages.mix[x.voice] || NEUTRE)[cle], dit, n => { regler(etabli, x, { [cle]: n }); ensuite(); })));
 
 // Le volet des réglages d'un synthé, réécrit quand un choix en montre ou en cache d'autres.
-function voletSon(x, volet, change) {
-  const son = () => ({ ...SON_NEUTRE, ...(brouillon.mix[x.voice] || {}).tone });
-  const mettre = quoi => { regler(x, { tone: { ...son(), ...quoi } }); change(); origine.hidden = !(brouillon.mix[x.voice] || {}).tone; };
-  const curseur = ([cle, nom, min, dit], ensuite) => {
-    const o = el('output', {}, dit(son()[cle])), r = el('input', { type: 'range', min, max: 100, step: 1 });
-    r.value = son()[cle];
-    remplir(r);
-    r.oninput = () => { remplir(r); mettre({ [cle]: +r.value }); o.textContent = dit(+r.value); if (ensuite) ensuite(); };
-    return el('label', {}, nom, o, r);
-  };
-  const origine = el('button', { type: 'button', hidden: !(brouillon.mix[x.voice] || {}).tone }, 'Son d’origine');
-  origine.onclick = () => { regler(x, { tone: null }); change(); voletSon(x, volet, change); };
+function voletSon(etabli, x, volet, change) {
+  const regle = () => (etabli.reglages.mix[x.voice] || {}).tone, son = () => ({ ...SON_NEUTRE, ...regle() });
+  const mettre = quoi => { regler(etabli, x, { tone: { ...son(), ...quoi } }); change(); origine.hidden = !regle(); };
+  const bouton = ([cle, nom, min, dit], ensuite) => curseur(nom, min, 100, son()[cle], dit, n => { mettre({ [cle]: n }); if (ensuite) ensuite(); });
+  const origine = el('button', { type: 'button', hidden: !regle() }, 'Son d’origine');
+  origine.onclick = () => { regler(etabli, x, { tone: null }); change(); voletSon(etabli, x, volet, change); };
   const cible = el('select', {}, ...VIBRE.map(([v, nom]) => new Option(nom, v)));
   cible.value = son().lfoTarget;
   cible.onchange = () => mettre({ lfoTarget: cible.value });
   // sans vibration, seule sa force se montre
-  const [force, ...suite] = VIBRATION.map(k => curseur(k, k[0] === 'lfoDepth' ? () => montrer() : null)), vibre = [...suite, el('label', {}, 'Ce qui vibre', cible)];
+  const [force, ...suite] = VIBRATION.map(k => bouton(k, k[0] === 'lfoDepth' ? () => montrer() : null)), vibre = [...suite, el('label', {}, 'Ce qui vibre', cible)];
   const montrer = () => vibre.forEach(v => { v.hidden = !son().lfoDepth; });
   montrer();
-  volet.hidden = !synthe(x);
-  volet.open = depliees.has(x.voice);
-  volet.ontoggle = () => depliees[volet.open ? 'add' : 'delete'](x.voice);
+  volet.open = etabli.deplies.has(x.voice);
+  volet.ontoggle = () => etabli.deplies[volet.open ? 'add' : 'delete'](x.voice);
   volet.replaceChildren(
     el('summary', {}, el('img', { src: 'moog.webp', width: 880, height: 428, alt: '' }), el('span', {}, el('strong', {}, 'Minimoog'), el('span', { className: 'soft' }, 'Synthétiseur des années 70'))),
-    el('div', { className: 'sliders' }, ...REGLAGES.map(k => curseur(k))),
+    el('div', { className: 'sliders' }, ...REGLAGES.map(k => bouton(k))),
     el('fieldset', {}, el('legend', {}, 'Vibration'), el('div', { className: 'sliders' }, force, ...vibre)),
     el('div', { className: 'foot' }, el('p', { className: 'soft' }, 'Ici, un logiciel libre, le ', el('a', { href: 'https://github.com/idlefoundry/ca-72', target: '_blank', rel: 'noopener noreferrer' }, 'CA-72'), ', imite son son.'), origine));
 }
@@ -184,6 +194,7 @@ const montrerSons = soundPicker({
 });
 
 function montrerVoix() {
+  $('tempo').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(atelier, resumer)));
   $('voices').replaceChildren(...voix.voices.map(x => {
     const bloc = el('div', { className: 'voice' }), titre = el('h3', {}, x.name), alerte = el('p', { className: 'warn', hidden: true });
     const choix = el('div'), joue = () => brouillon.sounds[x.voice] || x.original;
@@ -199,29 +210,13 @@ function montrerVoix() {
       sounds: voix.sounds.filter(s => FAMILLES[s.family] && nomSon(s.sound) || s.sound === joue() || s.sound === x.original),
       pick: son => {
         if (son === x.original) delete brouillon.sounds[x.voice]; else brouillon.sounds[x.voice] = son;
-        regler(x, { tone: null });   // réglés pour un autre son
-        choisir(); voletSon(x, volet, verifier); verifier();
+        regler(atelier, x, { tone: null });   // réglés pour un autre son
+        choisir(); volet.hidden = !synthe(x); voletSon(atelier, x, volet, verifier); verifier();
       } });
     choisir();
-    const curseur = (cle, nom, min, max, dit) => {
-      const o = el('output'), r = el('input', { type: 'range', min, max, step: 1 });
-      r.value = (brouillon.mix[x.voice] || NEUTRE)[cle];
-      o.textContent = dit(+r.value);
-      remplir(r);
-      r.oninput = () => {
-        remplir(r);
-        regler(x, { [cle]: +r.value });
-        o.textContent = dit(+r.value);
-        verifier();
-      };
-      return el('label', {}, nom, o, r);
-    };
-    const signe = n => (n > 0 ? '+' : '') + n;
-    voletSon(x, volet, verifier);
-    const mixage = el('div', { className: 'sliders' },
-      curseur('level', 'Volume', -12, 6, n => signe(n) + ' dB'),
-      curseur('reverb', 'Réverbération', -127, 127, n => n ? signe(Math.round(n / 1.27)) + ' %' : 'normale'),
-      curseur('pan', 'Place', -100, 100, n => !n ? 'normale' : (n < 0 ? 'vers la gauche ' : 'vers la droite ') + Math.abs(n)));
+    volet.hidden = !synthe(x);
+    voletSon(atelier, x, volet, verifier);
+    const mixage = curseursMixage(atelier, x, verifier);
     bloc.append(el('header', {}, titre), el('div', {}, el('div', { className: 'instrument' }, choix, volet, alerte), mixage));
     verifier();
     return bloc;
@@ -231,15 +226,77 @@ function montrerVoix() {
 
 function resumer() {
   if (!voix) return;
-  const n = voix.voices.filter(change).length;
-  $('summary').textContent = n ? `${n} voix changée${n > 1 ? 's' : ''}` : 'Rien de changé pour l’instant';
+  const v = voix.voices.filter(change).length, tempo = brouillon.speed !== voix.speed, n = v + tempo;
+  $('summary').textContent = [v && `${v} voix changée${v > 1 ? 's' : ''}`, tempo && 'tempo changé'].filter(Boolean).join(', ') || 'Rien de changé pour l’instant';
   $('send').disabled = !n;
   $('edit').classList.toggle('ready', n > 0);
   if (!$('edit').hidden) etape(n ? 2 : 1);
 }
 
+// ---- régler son arrangement pendant qu'il passe
+const direct = { id: 0, reglages: { mix: {}, speed: 100 }, sale: false, envoi: false, deplies: new Set(), garder() { direct.sale = true; envoyerDirect(); } };
+// La dernière position des curseurs, dix fois par seconde au plus, une requête à la fois.
+async function envoyerDirect() {
+  if (direct.envoi) return;
+  direct.envoi = true;
+  const id = direct.id;
+  try {
+    while (direct.sale && direct.id === id) {
+      direct.sale = false;
+      const pause = new Promise(fini => setTimeout(fini, 100));
+      moi.live = (await api('live', { id, ...direct.reglages })).live;
+      montrerDirect();
+      await pause;
+    }
+  } catch (e) { direct.sale = false; dire(e.message, true); relire(true); }
+  direct.envoi = false;
+  if (direct.sale) envoyerDirect();
+}
+function fermerDirect() { direct.id = 0; direct.sale = false; $('liveVoices').replaceChildren(); }
+async function ouvrirDirect() {
+  const l = moi.live, v = await api(`voices?movement=${encodeURIComponent(l.movement)}&from=${l.id}`);
+  const mix = {};
+  for (const x of v.voices) { const m = propre(l.mix[x.voice]); if (m) mix[x.voice] = m; }
+  Object.assign(direct, { id: l.id, reglages: { mix, speed: l.speed }, sale: false });
+  const rien = () => {};
+  $('liveVoices').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(direct, rien)), ...v.voices.map(x => {
+    const volet = el('details', { className: 'tone' }), son = v.sounds.find(s => s.sound === (x.chosen || x.original));
+    volet.hidden = !(son && son.mono);
+    voletSon(direct, x, volet, rien);
+    return el('div', { className: 'voice' }, el('header', {}, el('h3', {}, x.name), el('span', { className: 'soft' }, nomSon(x.chosen || x.original))), el('div', {}, curseursMixage(direct, x, rien), volet));
+  }));
+  montrerDirect();
+}
+function montrerDirect() {
+  const l = moi.live, libre = !!l && l.playing && l.allowed && !l.taken;
+  // plus rien à régler : les curseurs partent ; ce qui a été réglé attend une réponse
+  if (direct.id && !(libre && l.id === direct.id)) fermerDirect();
+  $('live').hidden = !l || !(libre || l.changed);
+  if ($('live').hidden) return;
+  $('liveTitle').textContent = l.title;
+  $('liveState').textContent = libre ? 'Votre arrangement passe en ce moment.' : 'Le réglage en direct est terminé. Gardez-vous ce que vous avez réglé ?';
+  $('liveOpen').hidden = !libre || !!direct.id;
+  $('liveDelay').hidden = !libre;
+  $('liveVoices').hidden = !direct.id;
+  $('liveEnd').hidden = !l.changed;
+}
+const finirDirect = keep => essayer(async () => {
+  const ouvert = direct.id;
+  if (!keep) direct.sale = false;
+  while (direct.envoi || direct.sale) await new Promise(fini => setTimeout(fini, 50));   // le dernier réglage doit être arrivé
+  moi = await api('live/end', { id: moi.live.id, keep });
+  // les curseurs repartent de ce qu'on entend maintenant
+  if (ouvert && moi.live && moi.live.id === ouvert && moi.live.playing) await ouvrirDirect();
+  montrerCompte();
+  dire(keep ? 'Gardé : votre arrangement passera comme ça la prochaine fois.' : 'Votre arrangement est comme avant.');
+});
+$('liveOpen').onclick = essayer(ouvrirDirect);
+$('liveKeep').onclick = finirDirect(true);
+$('liveBack').onclick = finirDirect(false);
+
 // ---- 3. l'envoi, le compte
 function montrerCompte() {
+  montrerDirect();
   $('login').hidden = !!moi.login || !moi.code;
   $('mine').hidden = !moi.login || !(moi.mine || []).length;
   if (moi.login) {
@@ -325,7 +382,7 @@ async function relire(revenu) {
     relire.lu = true;
     if (attendait && moi.login) dire('Connecté : bonjour ' + moi.login + ' !');
     if (moi.error) dire(moi.error, true);
-    if (moi.code) encore = 3000;
+    if (moi.code || moi.live) encore = 3000;   // un morceau qui passe finit bientôt
     // un clic en cours sur « Vraiment ? » n'est pas effacé pour rien
     if (JSON.stringify(moi) !== avant) montrerCompte();
     montrerFichiers(await api('downloads'));

@@ -143,10 +143,11 @@
     <form id="say"><input type="text" id="sayText" placeholder="try a chat message" maxlength="300"><button>Try</button></form>
   </div>
   <div class="row relay" id="themerow" title="Colours of the stage page (stage.html); !theme in the chat does the same" hidden><span>Theme</span><select id="theme" style="flex:none"><option value="dark">Dark</option><option value="light">Light</option></select></div>
+  <div class="row relay" id="liverow" title="From the workshop page, viewers can adjust their own arrangement while it plays (levels, Moog, tempo). Unticking puts the piece back as it was saved. Moving a slider here also takes over, until the next piece" hidden><label class="switch"><input type="checkbox" id="livetuning"> <b>Live tuning by authors</b></label><span id="liveauthor"></span></div>
   <div class="row relay" id="alertrow" title="Shows a made-up alert on the stage page (stage.html)"><span>Alert test</span><button data-alert="follow" style="flex:none;padding:4px 8px">Follow</button><button data-alert="subscribe" style="flex:none;padding:4px 8px">Sub</button><button data-alert="gift" style="flex:none;padding:4px 8px">Gift</button><button data-alert="raid" style="flex:none;padding:4px 8px">Raid</button><button data-alert="tip" style="flex:none;padding:4px 8px">Tip</button></div>
   </div>
   <div data-view="practice">
-  <div class="row" id="temporow" title="Tempo of the piece being played, for listening or practising: nothing is saved, and the next piece is back at 100 %. Double-click: 100 %" hidden>
+  <div class="row" id="temporow" title="Tempo of the piece being played, for listening or practising: nothing is saved, and the next piece is back at its own tempo. Double-click: 100 %" hidden>
     <span>Tempo</span>
     <input type="range" id="tempo" min="50" max="150" step="1" value="100" disabled>
     <span class="vol" id="tempoval" style="width:6.5em">100 %</span>
@@ -507,7 +508,7 @@ function renderVoices() {
   $('switchsounds').hidden = !(here && (unheard || state.arrangement !== voices.arrangement));
   $('switchsounds').textContent = here && voices.arrangement && state.arrangement === voices.arrangement ? '⇄ Hear the changes now' : '⇄ Switch to it now';
   $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: the next one takes its place.' : !shown ? '' :
-    `Credits: ${esc(shown.credits.join(' · '))}` + (shown.from ? ` · made from A${shown.from}` : '') +
+    `Credits: ${esc(shown.credits.join(' · '))}` + (shown.from ? ` · made from A${shown.from}` : '') + (shown.speed && shown.speed !== 100 ? ` · tempo ${shown.speed} %` : '') +
     '<br>A change starts a trial from this version.';
   if ($('arranging').contains(document.activeElement) && document.activeElement.tagName === 'SELECT' || dragging) return;   // une liste ouverte, un curseur tenu : rien ne bouge sous la souris
   const held = document.activeElement.dataset.knob, heldVoice = document.activeElement.dataset.of;
@@ -1017,12 +1018,13 @@ const clockCall = () => fetch('/api/music/clock').then(r => r.ok ? r.json() : nu
 clockCall();
 setInterval(clockCall, 2000);
 
+$('livetuning').onchange = e => post('live-tuning', { on: e.target.checked });
 $('theme').onchange = e => post('theme', { name: e.target.value });
 $('alertrow').onclick = e => { if (e.target.dataset.alert) post('alerts/test', { kind: e.target.dataset.alert }); };
 
 function listen() {
   const es = new EventSource('/api/music/events');
-  es.onmessage = e => { state = JSON.parse(e.data); stateAt = performance.now(); renderState(); hearChoice(); $('themerow').hidden = !state.theme; if (state.theme && document.activeElement !== $('theme')) $('theme').value = state.theme; };
+  es.onmessage = e => { state = JSON.parse(e.data); stateAt = performance.now(); renderState(); hearChoice(); $('liverow').hidden = state.liveTuning === undefined; $('livetuning').checked = !!state.liveTuning; $('liveauthor').textContent = state.liveAuthor ? state.liveAuthor + ' is tuning now' : ''; $('themerow').hidden = !state.theme; if (state.theme && document.activeElement !== $('theme')) $('theme').value = state.theme; };
   es.onerror = () => { state = null; renderState(); es.close(); setTimeout(listen, 2000); };
 }
 listen();

@@ -70,6 +70,16 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .from { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; color: var(--doux); }
 .from select { width: auto; min-width: 0; max-width: 100%; color: var(--texte); }
 
+/* ---- son morceau passe : le seul bloc bordé de laiton avec la connexion */
+#live { display: grid; gap: 16px; padding: 20px; border: 1px solid var(--action); border-radius: 4px; }
+.livehead { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; }
+.livehead h2 { font: 400 1.35rem/1.25 var(--musique); }
+#liveVoices { display: grid; gap: 10px; }
+#liveVoices > .sliders, #tempo { padding: 16px 24px; border-radius: 4px; background: var(--panneau); }
+#tempo { margin-bottom: 10px; }
+#liveVoices .tone { border-top: 1px solid var(--trait); border-radius: 4px; }
+#liveEnd { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 0; z-index: 1; padding: 14px 0; background: var(--fond); }
+
 /* ---- les voix */
 #voices { display: grid; gap: 10px; }
 .voice { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 24px; padding: 22px 24px; border-radius: 4px; background: var(--panneau); }

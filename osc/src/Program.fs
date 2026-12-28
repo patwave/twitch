@@ -322,10 +322,15 @@ let main args =
                       Mine = fun qui -> box (music.PageMine(qui.Id, estLaChaine qui))
                       Downloads = fun () -> box (music.PageDownloads())
                       Download = music.PageDownload
-                      Submit = fun mouvement version sons mix qui mots ->
-                        let r = music.Submit(mouvement, version, sons, mix, qui.Login, qui.Id, mots)
+                      Submit = fun mouvement version sons mix tempo qui mots ->
+                        let r = music.Submit(mouvement, version, sons, mix, tempo, qui.Login, qui.Id, mots)
                         if not r.replaced then Chat.say $"{qui.Login} a préparé un arrangement : {r.title}. On l'entend bientôt !"
                         box r
+                      Live = fun qui -> music.LiveMine(qui.Id, estLaChaine qui)
+                      LiveMix = fun id mix tempo qui -> music.LiveMix(id, mix, tempo, qui.Login, qui.Id, estLaChaine qui)
+                      LiveEnd = fun id garder qui ->
+                        music.LiveEnd(id, garder, qui.Login, qui.Id, estLaChaine qui)
+                        if garder then voixLues.Clear()   // les réglages de départ de cette version ont changé
                       Keywords = fun id qui mots -> music.KeywordsMine(id, qui.Id, estLaChaine qui, mots)
                       Remove = fun id qui -> music.RemoveMine(id, qui.Id, estLaChaine qui) }
                     (fun u -> Followers.isAllowed u.Id || estLaChaine u)
@@ -414,6 +419,11 @@ let main args =
                     use! doc = corps ctx
                     let v = match doc.RootElement.TryGetProperty "value" with | true, v -> v.GetInt32() | _ -> 100
                     do! essayer ctx (fun () -> music.SetSpeed v)
+                })) |> ignore
+            app.MapPost("/api/music/live-tuning", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! essayer ctx (fun () -> music.SetLiveTuning(match doc.RootElement.TryGetProperty "on" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false))
                 })) |> ignore
             app.MapPost("/api/music/theme", route (fun ctx ->
                 task {

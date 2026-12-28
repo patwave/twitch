@@ -31,6 +31,19 @@
       <div id="loginCode"></div>
     </section>
 
+    <section id="live" aria-label="Réglage en direct" hidden>
+      <div class="livehead">
+        <div><p id="liveState" class="soft" role="status"></p><h2 id="liveTitle"></h2></div>
+        <button id="liveOpen" type="button" class="primary">Régler en direct</button>
+      </div>
+      <p id="liveDelay" class="soft">La musique change aussitôt, mais vous l'entendrez avec le retard du stream, jusqu'à 30 secondes : bougez un curseur, puis attendez.</p>
+      <div id="liveVoices" hidden></div>
+      <div id="liveEnd" hidden>
+        <button id="liveBack" type="button">Revenir à l'ancienne version</button>
+        <button id="liveKeep" type="button" class="primary">Garder ces réglages</button>
+      </div>
+    </section>
+
     <section id="choose" aria-label="Choisir un morceau">
       <input id="search" type="search" placeholder="Titre, compositeur, arrangeur ou mot clé" aria-label="Chercher un morceau" autocomplete="off">
       <ul id="works"></ul>
@@ -44,6 +57,7 @@
       </section>
 
       <section aria-label="Instruments">
+        <div id="tempo"></div>
         <div id="voices"></div>
       </section>
 
