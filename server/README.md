@@ -11,8 +11,10 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
                                          ├─► fondu ─► Twitch  ◄── son de secours (MUSIC_RTP_PORT)
 ```
 
-- **Sons libres** : pas de VST sur Linux. `BANK_VST=false` fait jouer à chaque son VST son repli
-  (`fallback` dans `instrumentation.toml` : le Ravel devient le Salamander).
+- **Un seul plugin, libre : le Moog** (CA-72, GPL 3). `BANK_VST=CA-72.vst3` nomme les plugins du serveur ; tout autre son VST joue son repli
+  (`fallback` dans `instrumentation.toml` : le Ravel devient le Salamander) ; `BANK_VST=false` : aucun plugin. Il lui faut un écran, même
+  virtuel (Xvfb, lancé par `music.sh`). Mesuré sur Oracle le 2026-12-28 : quatre Moog, 42 % d'un cœur et 240 Mo ; huit, environ un cœur.
+  Il se compile sur le Mac (Docker), `server/build-moog.sh`, puis se recopie dans `~/twitch/server/vst3`.
 - **Pas de gravure** (`ENGRAVE=false`) : LilyPond n'est pas installé ; la partition reste sur le Mac.
   Pour que la vue du serveur trouve les partitions : `bank scores <dossier>` sur le Mac (une dizaine de Mo pour 63 mouvements), copié dans
   `/root/.local/share/bank-score/svg` du conteneur (pas encore monté). Le serveur les reconnaît tant que sa banque a les mêmes sources.
@@ -99,7 +101,7 @@ connectée. Pd écrit la platine qui le joue (`/lecteur/record`), donc sans le m
 
 - Fichiers dans `state/downloads/`, 1 Go au plus ; rien ne s'enregistre s'il reste moins de 2 Go sur le disque. Un arrangement supprimé emporte le sien.
 - Crédits dans le fichier : compositeur, arrangeurs, saisie de la partition, sons, salle ; une partition CC BY-SA impose la même licence au MP3.
-- Refusé si les plugins sont actifs (`BANK_VST` autre que `false`) : leur rendu ne peut pas se redistribuer.
+- Refusé si tous les plugins sont permis (`BANK_VST` absent) : le rendu d'un plugin fermé ne peut pas se redistribuer. Celui du Moog, oui.
 
 ## Le Mac suit le cerveau
 

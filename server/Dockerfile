@@ -36,6 +36,11 @@ FROM ubuntu:26.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       puredata-core pd-list-abs jackd2 jack-example-tools ffmpeg libicu78 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+# le Moog (CA-72) : vstplugin~, et l'écran virtuel sans lequel son interface ne s'ouvre pas ; le plugin lui-même est monté (compose.yaml)
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      pd-vstplugin xvfb libgl1 libx11-xcb1 libxcb-icccm4 libxcb-dri2-0 libxcursor1 libxkbcommon-x11-0 libxkbcommon0 \
+      libxcb-keysyms1 libfontconfig1 libdbus-1-3 \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=else /src/Build/else /usr/lib/pd/extra/else
 COPY --from=brain /out /srv/brain
 # les patchs à la même place relative que sur le Mac : lecteur.pd trouve les soundfonts par

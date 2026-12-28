@@ -11,3 +11,4 @@ pd.before-*
 pd.new
 pd.failed-*
 .git
+server/vst3

@@ -15,8 +15,17 @@ BUFFER="${AUDIO_BUFFER_MS:-1000}"
 jackd -R -P 70 -d dummy -r "$RATE" -p 1024 &
 until jack_lsp >/dev/null 2>&1; do sleep 0.2; done
 
+# écran virtuel : sans écran, le Moog (CA-72) ne s'ouvre pas ; le verrou reste d'un arrêt à l'autre du même conteneur
+VST=()
+if command -v Xvfb >/dev/null; then
+    rm -f /tmp/.X9-lock /tmp/.X11-unix/X9
+    Xvfb :9 -screen 0 640x480x24 -nolisten tcp &
+    export DISPLAY=:9
+    VST=(-path /usr/lib/pd/extra/vstplugin~ -lib vstplugin~)
+fi
+
 # client JACK nommé « pd » (sinon « Pure Data », avec une espace)
-pd -rt -nogui -jack -jackname pd -nojackconnect -r "$RATE" -audiobuf "$BUFFER" -lib else -open /srv/twitch/pd/stream.pd &
+pd -rt -nogui -jack -jackname pd -nojackconnect -r "$RATE" -audiobuf "$BUFFER" -lib else "${VST[@]}" -open /srv/twitch/pd/stream.pd &
 PD=$!
 
 # client JACK « relay » de ffmpeg, deux entrées ; PCM 16 bits en RTP (L16), lu par le relais

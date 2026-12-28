@@ -26,8 +26,8 @@ open Tomlyn.Model
 /// Vst : plugin VST qui rend ce son (`vst = { plugin = "uaudio_ravel.vst3", preset? }`), joué par une
 /// boîte VST du lecteur (pd/vst.pd) ; son fichier se cherche dans les dossiers de plugins de macOS (cheminPlugin).
 /// Preset : réglage du plugin, chemin relatif à la banque ; par défaut presets/<nom du son>.vstpreset
-/// (la touche p de bank play l'écrit). Fallback : son libre qui le remplace quand BANK_VST=false (serveur Linux,
-/// sans les plugins : `vst = { plugin = …, fallback = "grand-piano" }`).
+/// (la touche p de bank play l'écrit). Fallback : son libre qui le remplace quand BANK_VST écarte le plugin (serveur Linux,
+/// qui n'a que CA-72 : `vst = { plugin = …, fallback = "grand-piano" }`).
 /// Salle : envoi de la voix vers la salle commune du lecteur (`hall`, 0-127) ; par défaut 0 pour une soundfont,
 /// qui porte déjà sa salle dans ses échantillons, et 64 pour un SFZ, enregistré sec.
 /// Compression : seuil (dB plein échelle), ratio et gain de rattrapage (dB) du compresseur de la voix
@@ -233,6 +233,12 @@ let private table (t: TomlTable) (cle: string) =
     | true, (:? TomlTable as v) -> v
     | _ -> failwithf "table \"%s\" missing" cle
 
+/// Plugins de ce poste, d'après BANK_VST : absent, tous ; "false", aucun ; sinon leurs fichiers, séparés par des virgules (serveur Linux :
+/// "CA-72.vst3").
+let tousLesPlugins () = System.String.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable "BANK_VST")
+let pluginPermis (plugin: string) =
+    tousLesPlugins () || (System.Environment.GetEnvironmentVariable "BANK_VST").Split(',', System.StringSplitOptions.TrimEntries) |> Array.contains plugin
+
 /// Catalogue instrumentation.toml : nom du son → rendu (soundfont `sfont`, ou instrument SFZ `sfz`).
 let lireCatalogue (racineBanque: string) =
     let modele = Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml")))
@@ -362,16 +368,16 @@ let lireCatalogue (racineBanque: string) =
         nom, { Jeu = jeu; Intentions = None; CoupsSepares = []; MesuresLiees = []; TremoloEcrit = []; Rebonds = []; PriseFixe = 0.0; Rapide = rapide; Cordes = 0.0; Reprise = 0.0; RepriseVive = 0.0; Recouvrement = 0.0; RetraitTremolo = 0; RetraitArrivee = 0; SautTremolo = 0.0; Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Liaisons = liaisons; Ensemble = ensemble; Tremolo = tremolo; Battement = battement; Archet = archet; Prises = None; Famille = famille; Libelle = "" }, repli ]
     |> fun liste ->
         let catalogue = liste |> List.map (fun (nom, r, _) -> nom, r) |> Map.ofList
-        // BANK_VST=false (serveur sans plugins) : chaque son VST joue son repli libre
-        if System.Environment.GetEnvironmentVariable "BANK_VST" <> "false" then catalogue
+        // un plugin que ce poste n'a pas (BANK_VST) : le son joue son repli libre
+        if tousLesPlugins () then catalogue
         else
             liste
             |> List.map (fun (nom, r, repli) ->
-                if r.Vst = "" then nom, r
+                if r.Vst = "" || pluginPermis r.Vst then nom, r
                 else
                     match catalogue.TryFind repli with
                     | Some libre when libre.Vst = "" -> nom, libre
-                    | _ -> failwithf "instrumentation.toml: %s: VST sound without a free fallback (fallback = \"<sound>\"), needed when BANK_VST=false" nom)
+                    | _ -> failwithf "instrumentation.toml: %s: VST sound without a free fallback (fallback = \"<sound>\"), needed when BANK_VST leaves its plugin out" nom)
             |> Map.ofList
 
 /// Son libre qui remplace chaque son VST (`fallback`), quand son plugin n'est pas prêt au départ d'un morceau.
@@ -491,14 +497,15 @@ let declarerSon (racineBanque: string) (cle: string) (r: RenduSfont) =
     File.AppendAllText(chemin, texte)
 
 /// Chemin d'un plugin : un chemin donné tel quel, sinon son nom cherché dans les dossiers de plugins de macOS
-/// (système puis utilisateur ; VST3 puis VST), jusqu'à deux niveaux de sous-dossiers.
+/// (système puis utilisateur ; VST3 puis VST) ou de Linux, jusqu'à deux niveaux de sous-dossiers.
 let cheminPlugin (plugin: string) =
     if Path.IsPathRooted plugin then plugin
     else
         let maison = System.Environment.GetFolderPath System.Environment.SpecialFolder.UserProfile
         let dossiers =
             [ for racine in [ "/Library/Audio/Plug-Ins"; Path.Combine(maison, "Library", "Audio", "Plug-Ins") ] do
-                for format in [ "VST3"; "VST" ] -> Path.Combine(racine, format) ]
+                for format in [ "VST3"; "VST" ] -> Path.Combine(racine, format)
+              if System.OperatingSystem.IsLinux() then yield! [ "/usr/lib/vst3"; "/usr/local/lib/vst3"; Path.Combine(maison, ".vst3") ] ]
         let rec chercher profondeur (d: string) =
             if not (Directory.Exists d) then None
             else

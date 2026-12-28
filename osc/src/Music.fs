@@ -174,11 +174,11 @@ type Service(config: Config, racine: string) =
     // le lecteur annonce le fichier joué : la version interprétée si elle existe
     let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
     let mutable relaisVers: Arrangements.Arrangement option option = None   // changement demandé en route
-    // les arrangements à télécharger (DOWNLOADS=true) ; un plugin interdit de distribuer ce qu'il joue
+    // les arrangements à télécharger (DOWNLOADS=true) ; un plugin fermé interdit de distribuer ce qu'il joue
     let enregistrements =
         if not config.Downloads then None
-        elif Environment.GetEnvironmentVariable "BANK_VST" <> "false" then
-            eprintfn "downloads: off, they need BANK_VST=false (what a plugin plays cannot be redistributed)"
+        elif Instrumentation.tousLesPlugins () then
+            eprintfn "downloads: off, they need BANK_VST to name the free plugins, or false (what a closed plugin plays cannot be redistributed)"
             None
         else
             let l = Recordings.Library(Path.Combine(config.StateDir, "downloads"), TimeSpan.FromDays 7.0, fun id -> (arrangements.Find id).IsSome)
@@ -1103,7 +1103,8 @@ type Service(config: Config, racine: string) =
                       Lowest = (if hauteurs.IsEmpty then -1 else List.min hauteurs)
                       Highest = (if hauteurs.IsEmpty then -1 else List.max hauteurs) })
             let sons =
-                catalogue |> Map.toList |> List.map (fun (nom, r) ->
+                // un remplaçant (« -stand-in ») ne se choisit pas : il ne joue que si le plugin n'est pas prêt
+                catalogue |> Map.toList |> List.filter (fun (nom, _) -> not (nom.EndsWith "-stand-in")) |> List.map (fun (nom, r) ->
                     let bas, haut =
                         if r.Sfz = "" then -1, -1
                         else etendues.GetOrAdd(r.Sfz, fun _ -> Instrumentation.etendue racine r |> Option.defaultValue (-1, -1))

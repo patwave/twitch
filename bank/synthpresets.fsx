@@ -2,7 +2,7 @@
 //
 //   dotnet fsi bank/synthpresets.fsx <banque> <presets.toml de CA-72>
 //
-// presets.toml vient du dépôt de CA-72, à la version installée (crates/ca72-plugin/sounds/presets.toml, licence Apache 2.0) :
+// presets.toml vient du dépôt de CA-72, à la version installée (crates/ca72-plugin/sounds/presets.toml, licence GPL 3) :
 // il donne les étiquettes, que le plugin n'enregistre pas. Sorties : <banque>/presets/<nom>.vstpreset, et à l'écran les entrées
 // à coller dans instrumentation.toml.
 //
@@ -72,7 +72,7 @@ let categories =
 let category (f: Factory) =
     categories |> List.tryFind (fun (tag, _) -> List.contains tag f.Tags) |> Option.map snd |> Option.defaultValue "other"
 /// Le son libre qui remplace le synthé quand il ne peut pas jouer.
-let fallback c = if List.contains c [ "pads"; "strings"; "bells"; "effects"; "woodwind" ] then "generaluser-gs-11-097-mystery-pad" else "generaluser-gs-11-101-bright-saw-stack"
+let fallback c = if List.contains c [ "pads"; "strings"; "bells"; "effects"; "woodwind" ] then "generaluser-gs-11-097-mystery-pad" else "moog-stand-in"
 let testNote c = if c = "bass" then 40 elif c = "drums" then 48 else 60
 let slug (name: string) = name.ToLowerInvariant().Replace(' ', '-')
 

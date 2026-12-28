@@ -15,3 +15,6 @@ server/state/
 
 # réglages propres au poste (tampon audio de Pd)
 osc/state/
+
+# Moog compilé pour le serveur (server/build-moog.sh)
+server/vst3/

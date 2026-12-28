@@ -3,7 +3,7 @@
 ///
 /// - Seul un arrangement joué du début à la fin, tel qu'il est enregistré, se garde : une pause, un passage, un changement en route, un
 ///   morceau passé ou Pd relancé, et l'enregistrement est jeté.
-/// - Tout ce qu'on entend doit pouvoir se redistribuer : les plugins (BANK_VST) l'interdisent, et un son dont l'origine n'est pas dans
+/// - Tout ce qu'on entend doit pouvoir se redistribuer : les plugins fermés l'interdisent (BANK_VST ne doit nommer que des libres), et un son dont l'origine n'est pas dans
 ///   `sources` aussi.
 /// - Le fichier porte ses crédits : compositeur, arrangeurs, saisie de la partition et sa licence, sons, salle.
 module TwitchOsc.Recordings
@@ -20,7 +20,9 @@ let private sources =
     [ "VSCO-2-CE", "VSCO 2 Community Edition (CC0)"
       "SalamanderGrandPiano", "Salamander Grand Piano V3, Alexander Holm (CC BY 3.0)"
       "FluidR3", "Fluid R3, Frank Wen"
-      "GeneralUser", "GeneralUser GS, S. Christian Collins" ]
+      "GeneralUser", "GeneralUser GS, S. Christian Collins"
+      // la GPL couvre le synthé, pas la musique qu'on en tire
+      "plugin CA-72.vst3", "CA-72, Idle Foundry (GPL 3)" ]
 
 /// Ce qu'on écrit dans le fichier. License : celle de la saisie quand elle s'impose à ce qu'on en tire (CC BY-SA), sinon "".
 type Tags = { Title: string; Composer: string; Arrangers: string list; License: string; Credits: string }

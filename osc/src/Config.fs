@@ -60,7 +60,7 @@ type Config =
       Page: PageConfig
       /// Où ce serveur garde les arrangements et le suivi du chat (STATE_DIR) ; sur Oracle, le dossier du programme est en lecture seule
       StateDir: string
-      /// Arrangements à télécharger dans la page des spectateurs (DOWNLOADS=true, Recordings.fs) ; demande BANK_VST=false
+      /// Arrangements à télécharger dans la page des spectateurs (DOWNLOADS=true, Recordings.fs) ; demande BANK_VST (plugins libres seulement, ou false)
       Downloads: bool
       /// Jeton de vérification du webhook de Ko-fi (KOFI_TOKEN), reçu par la page des spectateurs ; vide : pas d'alerte de don
       KofiToken: string
