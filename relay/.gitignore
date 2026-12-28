@@ -1,4 +1,6 @@
 .env
+score/*
+!score/.gitkeep
 loop/*
 !loop/.gitkeep
 test/out/

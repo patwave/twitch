@@ -11,7 +11,13 @@ services:
     # sans que les réponses repartent (Oracle Linux 9 + firewalld), et la poignée de main échouait.
     # SRT_PORT doit donc être libre sur l'hôte et ouvert dans son pare-feu.
     network_mode: host
+    environment:
+      # partition montrée pendant une coupure ; dossier vide ou musique arrêtée : la boucle
+      SCORE_DIR: /score
+      # la position vient du serveur de musique (server/), sur son port déjà réservé à cette machine
+      SCORE_URL: http://127.0.0.1:3000/api/music/score
     volumes:
+      - ./score:/score:ro
       - ./loop:/loop:ro
       - ./music:/music:ro
       # réglages changés en marche (music-delay-ms, écrit par le dock par SSH)

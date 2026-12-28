@@ -10,3 +10,4 @@ publish = false
 gstreamer = "0.24"
 gstreamer-app = "0.24"
 gstreamer-controller = "0.24"
+serde_json = "1"

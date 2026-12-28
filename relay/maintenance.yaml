@@ -6,6 +6,8 @@ services:
   relay:
     environment:
       LOOP_FILE: /loop/maintenance.mp4
+      # le carton, pas la partition
+      SCORE_DIR: ""
       # le serveur de musique peut s'arrêter pendant les travaux : la playlist au lieu de son RTP
       MUSIC_RTP_PORT: "0"
       MUSIC_GAIN: "0.5"

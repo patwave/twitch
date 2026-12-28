@@ -28,8 +28,8 @@ use gstreamer_controller as gst_controller;
 use gstreamer_controller::prelude::*;
 use std::env;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -81,6 +81,11 @@ struct Config {
     music_gain: f64,
     music_delay_ms: u64,
     music_delay_file: String,
+    /// Images préparées de la partition (bank/scoreframes.fsx), montrées à la place de la boucle ; vide = la boucle seule.
+    score_dir: String,
+    score_url: String,
+    music_url: String,
+    score_delay_ms: u64,
 }
 
 impl Config {
@@ -128,6 +133,11 @@ impl Config {
             // Fichier relu chaque seconde pour changer MUSIC_DELAY_MS sans redémarrer (écrit par le dock, par SSH) :
             // un nombre de millisecondes. Absent ou illisible : la valeur garde son dernier réglage.
             music_delay_file: var("MUSIC_DELAY_FILE", "/state/music-delay-ms"),
+            score_dir: var("SCORE_DIR", ""),
+            score_url: var("SCORE_URL", "http://127.0.0.1:9180"),
+            music_url: var("MUSIC_URL", "http://127.0.0.1:3000"),
+            // Le son de Pd met ce temps à arriver ici (JACK, ffmpeg, RTP) ; il laisse aussi lire deux états et passer de l'un à l'autre.
+            score_delay_ms: num("SCORE_DELAY_MS", 150),
         }
     }
 }
@@ -141,8 +151,10 @@ fn now_ms() -> u64 {
 
 /// Ligne de journal horodatée (secondes depuis le départ), pour suivre un essai en direct.
 macro_rules! log {
-    ($($arg:tt)*) => { println!("[{:7.1}s] {}", now_ms() as f64 / 1000.0, format!($($arg)*)) };
+    ($($arg:tt)*) => { println!("[{:7.1}s] {}", $crate::now_ms() as f64 / 1000.0, format!($($arg)*)) };
 }
+
+mod score;
 
 const AUDIO_CAPS: &str = "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=2";
 
@@ -202,7 +214,9 @@ fn pipeline_description(c: &Config) -> String {
                 p = c.music_rtp_port
             )
         } else {
-            format!("appsrc name=music is-live=true format=time do-timestamp=true caps={AUDIO_CAPS}")
+            format!(
+                "appsrc name=music is-live=true format=time do-timestamp=true caps={AUDIO_CAPS}"
+            )
         },
         rtmp = c.rtmp_url,
     )
@@ -228,7 +242,7 @@ fn playlist(dir: &str) -> Vec<PathBuf> {
 }
 
 /// Lit des fichiers en boucle, en temps réel (appsink synchronisé sur sa propre horloge), et pousse ce qui
-/// est décodé dans un appsrc du pipeline principal. `list` redonne les fichiers à chaque tour ; `chain` est
+/// est décodé à `push` (un appsrc du pipeline principal), qui rend faux quand le pipeline est arrêté. `list` redonne les fichiers à chaque tour ; `chain` est
 /// la suite du décodeur jusqu'au format attendu. Un fichier illisible est sauté.
 fn run_feeder(
     label: &'static str,
@@ -236,7 +250,7 @@ fn run_feeder(
     empty: String,
     raw: &'static str,
     chain: String,
-    appsrc: gst_app::AppSrc,
+    push: impl Fn(gst::Buffer) -> bool + Send + 'static,
 ) {
     thread::spawn(move || {
         let mut last_name = String::new();
@@ -299,7 +313,7 @@ fn run_feeder(
                             b.set_pts(gst::ClockTime::NONE);
                             b.set_dts(gst::ClockTime::NONE);
                         }
-                        if appsrc.push_buffer(copy).is_err() {
+                        if !push(copy) {
                             let _ = player.set_state(gst::State::Null);
                             return; // pipeline principal arrêté
                         }
@@ -479,6 +493,10 @@ fn main() {
             .and_then(|e| e.downcast::<gst_app::AppSrc>().ok())
             .expect("appsrc")
     };
+    let into_appsrc = |name: &str| {
+        let source = appsrc(name);
+        move |buffer: gst::Buffer| source.push_buffer(buffer).is_ok()
+    };
     let live_alpha = mixer_pad("comp", "sink_2");
     // Décalage du direct (ns), appliqué aux horodatages de l'image et du son à l'entrée des mélangeurs. Un
     // décalage de pad (set_offset) ne vaut que pour les segments reçus ensuite : il n'agissait qu'à la
@@ -605,7 +623,10 @@ fn main() {
         .set_state(gst::State::Playing)
         .expect("pipeline to PLAYING");
     if c.music_rtp_port > 0 {
-        log!("rescue sound: music server over RTP on port {}", c.music_rtp_port);
+        log!(
+            "rescue sound: music server over RTP on port {}",
+            c.music_rtp_port
+        );
     } else {
         let dir = c.music_dir.clone();
         run_feeder(
@@ -614,9 +635,34 @@ fn main() {
             format!("no audio file in {}, rescue stays silent", c.music_dir),
             "audio/x-raw",
             format!("audioconvert ! audioresample ! {AUDIO_CAPS}"),
-            appsrc("music"),
+            into_appsrc("music"),
         );
     }
+    // Avec la partition, la boucle ne va plus droit au flux : score::run envoie l'une ou l'autre.
+    let push_loop: Box<dyn Fn(gst::Buffer) -> bool + Send> = if c.score_dir.is_empty() {
+        Box::new(into_appsrc("loop"))
+    } else {
+        log!("rescue image: prepared scores from {}", c.score_dir);
+        let frame = Arc::new(Mutex::new(None));
+        score::run(
+            score::Config {
+                dir: PathBuf::from(&c.score_dir),
+                score_url: c.score_url.clone(),
+                music_url: c.music_url.clone(),
+                delay_ms: c.score_delay_ms,
+                width: c.width as usize,
+                height: c.height as usize,
+                fps: c.fps,
+            },
+            appsrc("loop"),
+            frame.clone(),
+            music_shift.clone(),
+        );
+        Box::new(move |buffer| {
+            *frame.lock().unwrap() = Some(buffer);
+            true
+        })
+    };
     let file = PathBuf::from(&c.loop_file);
     run_feeder(
         "loop",
@@ -630,7 +676,7 @@ fn main() {
         format!("no file at {}, black instead", c.loop_file),
         "video/x-raw",
         format!("videoconvert ! videoscale ! videorate ! {}", video_caps(&c)),
-        appsrc("loop"),
+        push_loop,
     );
 
     // Pas d'entrée au départ : la playlist monte tout de suite.

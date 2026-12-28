@@ -662,6 +662,11 @@ let ouvrirDansLecteur (fichier: string) =
     | Some(KeyValue(page, _)) -> aOuvrir[page] <- fichier; true
     | None -> false
 
+/// Morceau montré, mesure et part déjà jouée de la mesure : pour le relais (relay/src/score.rs), qui dessine le curseur sur ses propres images.
+let currentPlace () =
+    let e = lock verrou (fun () -> etat)
+    e.Id, e.Mesure, e.Fraction
+
 let private servir (ctx: HttpListenerContext) =
     let chemin = ctx.Request.Url.AbsolutePath
     if chemin = "/" then repondre ctx 200 "text/html; charset=utf-8" (Encoding.UTF8.GetBytes(page.Replace("@VERSION@", version)))
