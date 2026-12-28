@@ -97,6 +97,10 @@ dotnet fsi bank/synthsheet.fsx <preset>.vstpreset <banque>/synths/<nom>.toml
 dotnet fsi bank/synthtwin.fsx <banque>/synths/<nom>.toml --listen <dossier>   # une minute environ
 ```
 
+Wurlitzer 200A (piano électrique) : [OpenWurli](https://github.com/hal0zer0/openwurli) 0.10.0, calculé, polyphonique, GPL 3. Dans son clone : `cargo xtask bundle openwurli --release`,
+puis copier `target/bundled/openwurli.vst3` dans `~/Library/Audio/Plug-Ins/VST3`. Il joue du la 1 au do 7 (notes 33 à 96) ; hors de là, une note se tait.
+Ses réglages (`synth` d'une voix) : `{ tremolo, speaker, amp, correction }`, en écarts autour de `presets/wurlitzer.vstpreset`. Chaque voix a le sien ; deux restent ouverts.
+
 Presets d'usine de CA-72 : `synthpresets.fsx` les récupère tous, les met au même niveau et affiche leurs entrées de catalogue.
 
 ```sh
@@ -284,6 +288,7 @@ sfzsingle.fsx $V/SViolin-KS-bow-natural-center.sfz $V/SViolin-KS-bow-natural-sin
 - `fast_slur_overlap`, dans une voix du descriptif : part de la note suivante pendant laquelle une note liée rapide tient encore (0,45 sans lui) ; chaque note y entre aussi plus doucement et l’appui sur le temps est lissé ;
 - point d’orgue (cordes à liaisons, sans réglage) : le dernier cinquième de la tenue (0,3 à 0,9 s) se tait à tous les pupitres avant la reprise ; la durée totale ne change pas ;
 - `fast_repeat_gap`, dans une voix du descriptif : silence avant une note rapide rejouée sur la même hauteur, en part de l'écart entre les deux (0,08 sans lui) ;
+- `level` et `synth`, dans une voix du descriptif jouée par un plugin : son volume en dB (-24 à 6) et, pour le Moog, ses réglages en écarts autour du preset, `{ brightness, attack, length, dynamics, glide, movement, lfo_target, lfo_rate, lfo_depth, lfo_ramp }` ; une clé absente vaut celle du preset. Écrits par « Keep » au dock ; un autre son oublie `synth`, et un son sans plugin reçoit `level` dans son `volume` ;
 - `play`, dans une voix du descriptif : le son nu et ses intentions, sans aucune des retouches de cette liste (`bow`, `steady_below_ms`, trémolos, décalages…). La respiration à la fin des points d’orgue reste. `play = {}` prend les valeurs du son ; `{ slur_onset, slur_gap, repeat_gap }` les change, en % de la note (0 à 50) : entrée en fondu d'une note liée, silence à la fin d'une liaison, silence avant une note répétée. Réglé au dock. Seulement avec un son dont le catalogue a `play = { …, rise_ms, fall_ms, file? }` : ses propres valeurs, les temps mesurés sur lui (plein niveau, extinction de 30 dB) qui bornent ces parts, et la version du SFZ qui sait entrer en fondu (`sfzplay.fsx`) si le sien ne sait pas. Les SFZ `-play` sont dans `soundfonts/`, hors de git : les recréer sur chaque poste ;
 - `steady_below_ms`, dans une voix du descriptif : notes plus rapprochées que ce seuil jouées sur l'échantillon de la note, avec de petites variantes (contrôleur 25), et à peine détachées ; les prises transposées y feraient des accidents, une prise unique une mitraillette ;
 - `even = { from_bar, amount }`, dans une voix du descriptif aussi : prises alternées ramenées au même niveau à partir d'une mesure
@@ -295,3 +300,15 @@ sfzsingle.fsx $V/SViolin-KS-bow-natural-center.sfz $V/SViolin-KS-bow-natural-sin
 Dans le descriptif, une voix peut avoir `place` (-100 à 100) et `solo = { sound, velocity, tutti_bar }` (un seul violon de « Solo » à « Tutti » ; `tutti_bar` : mesure du retour quand l'édition a oublié le « Tutti »).
 Attention : `[else/midi]` ne garde pas l'ordre des événements d'un même instant ; ne jamais y poser deux valeurs d'un contrôleur, ni
 la fin et la reprise d'une même note.
+
+## Images de la partition pour le relais
+
+`scoreframes.fsx` prépare les images que le relais montre pendant une coupure (`SCORE_DIR`, voir `relay/README.md`). Le serveur de musique doit
+tourner (ports 3000 et 9180) ; il faut aussi Chrome et ImageMagick (`magick`).
+
+```bash
+dotnet fsi bank/scoreframes.fsx <dossier> all --sides
+```
+
+Un seul morceau : son `.mid` à la place de `all`. Deux moitiés côte à côte : `--part 1/2` et `--part 2/2`. Fond noir seul, 16 couleurs : 27 Mo pour
+63 morceaux. À refaire quand une gravure, un titre ou un passage change.

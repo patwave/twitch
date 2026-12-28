@@ -11,8 +11,14 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Instrumentation
 
-/// Seul synthé dont on sait lire le preset.
-let supporte (r: RenduSfont) = r.Vst = "CA-72.vst3"
+/// Le synthé qu'on sait régler : "moog" (CA-72, une note à la fois), "wurlitzer" (OpenWurli 0.10.0, polyphonique) ; "" : aucun.
+/// Les deux viennent de nih-plug : leurs presets s'écrivent pareil.
+let modele (r: RenduSfont) = match r.Vst with "CA-72.vst3" -> "moog" | "openwurli.vst3" -> "wurlitzer" | _ -> ""
+let supporte (r: RenduSfont) = modele r <> ""
+/// Une seule note à la fois.
+let monophonique (r: RenduSfont) = modele r = "moog"
+/// Étendue du Wurlitzer (64 touches) : hors de là, il se tait.
+let etendueDe (r: RenduSfont) = if modele r = "wurlitzer" then Some(33, 96) else None
 
 let private borner a b (x: float) = max a (min b x)
 let vitesseLfo (n: int) = 0.2 * 60.0 ** (float n / 100.0)   // 0,2 à 12 Hz
@@ -27,7 +33,18 @@ let private gainVolume (v: float) =
     let bas = 5e3 * t * 10e3 / (5e3 * t + 10e3)
     bas / (5e3 * (1.0 - t) + bas)
 
-let private regler (etat: JsonObject) (t: Tone) =
+/// Les quatre réglages du Wurlitzer (crates/openwurli-plugin/src/params.rs), en écarts autour du preset ; le trémolo s'y ajoute.
+let private reglerWurlitzer (etat: JsonObject) (t: Tone) =
+    let p = etat["params"].AsObject()
+    let lire (nom: string) = (p[nom]).["f32"].GetValue<float>()
+    let ecrire (nom: string) (v: float) = (p[nom]).["f32"] <- JsonValue.Create(borner 0.0 1.0 v)
+    let autour v n = if n >= 0 then v + (1.0 - v) * float n / 100.0 else v * (1.0 + float n / 100.0)
+    ecrire "volume" (max 0.25 (autour (lire "volume") t.Amp))   // plus bas, il se tait presque
+    ecrire "speaker" (autour (lire "speaker") t.Speaker)
+    ecrire "trem_depth" (autour (lire "trem_depth") t.Tremolo)
+    (p["mlp"]).["bool"] <- JsonValue.Create((p["mlp"]).["bool"].GetValue<bool>() || t.Correction > 0)
+
+let private reglerMoog (etat: JsonObject) (t: Tone) =
     let p = etat["params"].AsObject()
     let lire (nom: string) = (p[nom]).["f32"].GetValue<float>()
     let ecrire (nom: string) (v: float) = (p[nom]).["f32"] <- JsonValue.Create v
@@ -110,6 +127,9 @@ let private regler (etat: JsonObject) (t: Tone) =
               | _ -> "tune", 0.2 ]   // TUNE va de -2,5 à 2,5 demi-tons : un demi-ton au plus de chaque côté
     (etat["fields"]).["lfo"] <- JsonValue.Create(branches.ToJsonString())
 
+let private regler (etat: JsonObject) (t: Tone) =
+    if etat["params"].AsObject().ContainsKey "trem_depth" then reglerWurlitzer etat t else reglerMoog etat t
+
 /// Une copie faite par une version précédente de ce code ne resservira pas.
 let private versionDuCode = typeof<Tone>.Module.ModuleVersionId
 
@@ -119,10 +139,11 @@ let private lireEtat (octets: byte[]) =
     let debut, taille = int (BitConverter.ToInt64(octets, liste + 12)), int (BitConverter.ToInt64(octets, liste + 20))
     (JsonNode.Parse(Encoding.UTF8.GetString(octets, debut, taille))).AsObject()
 
-/// Boutons qu'on peut tourner sous une note : numéro du paramètre dans CA-72 0.3.2 et position (0 à 1) d'une valeur.
+/// Boutons qu'on peut tourner sous une note : numéro du paramètre (CA-72 0.3.2, ou les trois du Wurlitzer) et position (0 à 1) d'une valeur.
 let private boutons =
     let lineaire a b (v: float) = (v - a) / (b - a)
-    [ "glide", (1, lineaire 0.0 10.0); "cutoff", (29, lineaire -5.0 5.0); "filter_attack", (32, lineaire 0.0 10.0); "filter_decay", (33, lineaire 0.0 10.0)
+    [ "volume", (0, id); "trem_depth", (1, id); "speaker", (2, id)   // Wurlitzer ; celui du Moog : voir gestes
+      "glide", (1, lineaire 0.0 10.0); "cutoff", (29, lineaire -5.0 5.0); "filter_attack", (32, lineaire 0.0 10.0); "filter_decay", (33, lineaire 0.0 10.0)
       "loudness_attack", (35, lineaire 0.0 10.0); "loudness_decay", (36, lineaire 0.0 10.0); "loudness_sustain", (37, lineaire 0.0 10.0)
       for n in 1 .. 4 do
           sprintf "lfo%d_rate" n, (84 + 10 * n, fun v -> lineaire 0.01 50.0 v ** 0.2)
@@ -138,7 +159,9 @@ let gestes (avant: string) (apres: string) : (int * float) list option =
         if a["fields"].ToJsonString() <> b["fields"].ToJsonString() then None
         else
             let changes = [ for KeyValue(nom, v) in b["params"].AsObject() do if v.ToJsonString() <> (a["params"].[nom]).ToJsonString() then nom, v ]
-            if changes |> List.forall (fun (nom, _) -> boutons.ContainsKey nom) then
+            let wurlitzer = b["params"].AsObject().ContainsKey "trem_depth"
+            // les deux ont un « volume », et celui du Moog n'est pas un bouton d'ici
+            if changes |> List.forall (fun (nom, _) -> boutons.ContainsKey nom && (wurlitzer || nom <> "volume")) then
                 Some [ for nom, v in changes -> let numero, position = boutons[nom] in numero, position (v["f32"].GetValue<float>()) ]
             else None
     with _ -> None

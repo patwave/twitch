@@ -216,11 +216,48 @@ type Solo = { Pupitre: int; Velocites: int list; Tutti: int option }
 /// solo du pupitre. Elle joue sur un canal libre, avec son son, son volume et ses intentions ; la place et la salle restent celles de la voix.
 type Partie = { Voix: int; Mesures: string; DuSolo: bool }
 
+/// Réglages de son d'un synthé, en écarts autour de son preset (SynthTone.fs les applique). Brightness, Attack, Length : -100 à 100 ; Dynamics :
+/// ce que la force des notes change au volume et à la brillance, 0 à 100 ; Glide : 0 à 100. LFO : LfoTarget "pitch", "brightness" ou "volume", sa
+/// vitesse, sa force (0 : éteint) et le temps qu'il met à monter après l'attaque, 0 à 100. Movement : combien le filtre s'ouvre pendant une note longue,
+/// 0 (rien, comme avant ce réglage) à 100.
+/// Ceux du Wurlitzer, les seuls qu'il a : Tremolo 0 à 100 ; Speaker (son direct ou haut-parleur) et Amp (son bouton de volume : propre ou qui sature),
+/// de -100 à 100 ; Correction : 0 ou 1. Tous à 0 au neutre : une version enregistrée avant eux n'a pas ces clés.
+type Tone =
+    { Brightness: int; Attack: int; Length: int; Dynamics: int; Glide: int
+      LfoTarget: string; LfoRate: int; LfoDepth: int; LfoRamp: int; Movement: int
+      Tremolo: int; Speaker: int; Amp: int; Correction: int }
+let toneNeutre = { Brightness = 0; Attack = 0; Length = 0; Dynamics = 50; Glide = 0; LfoTarget = "pitch"; LfoRate = 75; LfoDepth = 0; LfoRamp = 40; Movement = 0
+                   Tremolo = 0; Speaker = 0; Amp = 0; Correction = 0 }
+let toneDansBornes (t: Tone) =
+    let entre a b x = max a (min b x)
+    { Brightness = entre -100 100 t.Brightness; Attack = entre -100 100 t.Attack; Length = entre -100 100 t.Length
+      Dynamics = entre 0 100 t.Dynamics; Glide = entre 0 100 t.Glide
+      LfoTarget = (if List.contains t.LfoTarget [ "pitch"; "brightness"; "volume" ] then t.LfoTarget else toneNeutre.LfoTarget)
+      LfoRate = entre 0 100 t.LfoRate; LfoDepth = entre 0 100 t.LfoDepth; LfoRamp = entre 0 100 t.LfoRamp; Movement = entre 0 100 t.Movement
+      Tremolo = entre 0 100 t.Tremolo; Speaker = entre -100 100 t.Speaker; Amp = entre -100 100 t.Amp; Correction = entre 0 1 t.Correction }
+/// Ces réglages par rapport à ceux du morceau (None : ceux du preset) ; None : rien de changé.
+let toneContre (duMorceau: Tone option) (t: Tone) =
+    let t = toneDansBornes t
+    if t = defaultArg duMorceau toneNeutre then None else Some t
+/// Les clés de `synth` dans un descriptif.
+let private clesTone = [ "brightness"; "attack"; "length"; "dynamics"; "glide"; "lfo_target"; "lfo_rate"; "lfo_depth"; "lfo_ramp"; "movement"
+                         "tremolo"; "speaker"; "amp"; "correction" ]
+/// `synth` du descriptif : seules les clés qui s'écartent du preset.
+let private ecrireTone (t: Tone) =
+    let n = toneNeutre
+    let nombres = [ "brightness", t.Brightness, n.Brightness; "attack", t.Attack, n.Attack; "length", t.Length, n.Length; "dynamics", t.Dynamics, n.Dynamics
+                    "glide", t.Glide, n.Glide; "lfo_rate", t.LfoRate, n.LfoRate; "lfo_depth", t.LfoDepth, n.LfoDepth; "lfo_ramp", t.LfoRamp, n.LfoRamp; "movement", t.Movement, n.Movement
+                    "tremolo", t.Tremolo, n.Tremolo; "speaker", t.Speaker, n.Speaker; "amp", t.Amp, n.Amp; "correction", t.Correction, n.Correction ]
+    let l = [ if t.LfoTarget <> n.LfoTarget then yield sprintf "lfo_target = \"%s\"" t.LfoTarget
+              for cle, x, neutre in nombres do if x <> neutre then yield sprintf "%s = %d" cle x ]
+    if l.IsEmpty then "{}" else "{ " + String.concat ", " l + " }"
+
 /// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
 /// volume (contrôleur 7, 0 à 127 ; 100 sans `volume` dans le descriptif, le niveau de la soundfont).
 /// Jumeau : canal où phrase.fsx envoie une note répétée sur deux (même son, même volume, même coupure).
 /// Place : de -100 (gauche) à 100 (droite), 0 au centre (`place` du descriptif) ; seulement pour les sons SFZ.
-type Voix = { Piste: string; Canal: int; Jumeau: int option; Nom: string; Son: string; Rendu: RenduSfont; Volume: int; Place: int; Solo: Solo option; Partie: Partie option }
+/// Gain (`level`, dB) et Tone (`synth`) : le volume et les réglages de son d'un plugin, qui ne suit pas le contrôleur 7.
+type Voix = { Piste: string; Canal: int; Jumeau: int option; Nom: string; Son: string; Rendu: RenduSfont; Volume: int; Place: int; Gain: int; Tone: Tone option; Solo: Solo option; Partie: Partie option }
 
 /// Canaux d'une voix : le sien et son jumeau.
 let canauxDe (v: Voix) = v.Canal :: Option.toList v.Jumeau
@@ -400,6 +437,20 @@ let lireNomsPlugins (racineBanque: string) : Map<string, string> =
     | true, (:? TomlTable as t) -> Map.ofList [ for KeyValue(fichier, nom) in t -> fichier, string nom ]
     | _ -> Map.empty
 
+/// Sons gardés pour un autre usage que les partitions (`context`, par exemple "effects") : pas proposés pour une voix.
+let lireHorsPartitions (racineBanque: string) : Map<string, string> =
+    match Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml"))).TryGetValue "sounds" with
+    | true, (:? TomlTable as sons) ->
+        [ for KeyValue(nom, s) in sons do
+            match s with
+            | :? TomlTable as s ->
+                match s.TryGetValue "context" with
+                | true, (:? string as contexte) -> yield nom, contexte
+                | _ -> ()
+            | _ -> () ]
+        |> Map.ofList
+    | _ -> Map.empty
+
 /// Catégorie et étiquettes d'un son (`category`, `tags`), pour le ranger et le chercher dans le dock ; "" et [] sans elles.
 let lireEtiquettes (racineBanque: string) : Map<string, string * string list> =
     match Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml"))).TryGetValue "sounds" with
@@ -506,13 +557,15 @@ let cheminPlugin (plugin: string) =
             [ for racine in [ "/Library/Audio/Plug-Ins"; Path.Combine(maison, "Library", "Audio", "Plug-Ins") ] do
                 for format in [ "VST3"; "VST" ] -> Path.Combine(racine, format)
               if System.OperatingSystem.IsLinux() then yield! [ "/usr/lib/vst3"; "/usr/local/lib/vst3"; Path.Combine(maison, ".vst3") ] ]
+        // un dossier interdit (installeurs) se saute : il ne doit pas cacher les plugins des dossiers suivants
+        let permis = EnumerationOptions(IgnoreInaccessible = true, AttributesToSkip = enum<FileAttributes> 0)
         let rec chercher profondeur (d: string) =
             if not (Directory.Exists d) then None
             else
                 let ici = Path.Combine(d, plugin)
                 if Directory.Exists ici || File.Exists ici then Some ici
                 elif profondeur = 0 then None
-                else Directory.GetDirectories d |> Array.filter (fun s -> not (s.EndsWith ".vst3" || s.EndsWith ".vst"))
+                else Directory.GetDirectories(d, "*", permis) |> Array.filter (fun s -> not (s.EndsWith ".vst3" || s.EndsWith ".vst"))
                      |> Array.tryPick (chercher (profondeur - 1))
         match dossiers |> List.tryPick (chercher 2) with
         | Some c -> c
@@ -558,7 +611,7 @@ let canauxParPiste (midi: string) =
     List.ofSeq pistes
 
 /// Clés d'une ligne `solo` : le son, les écarts de vélocité, la mesure du « Tutti » oublié, puis ce qu'une voix sait régler.
-let private clesSolo = [ "sound"; "velocity"; "tutti_bar"; "volume"; "place"; "hall"; "play"; "parts" ]
+let private clesSolo = [ "sound"; "velocity"; "tutti_bar"; "volume"; "level"; "synth"; "place"; "hall"; "play"; "parts" ]
 
 /// Nom d'une voix dans un choix de son (voixAvec) : sa piste ; « <piste>/solo » pour la voix des passages « Solo » d'un pupitre.
 let nomSolo (piste: string) = piste + "/solo"
@@ -589,6 +642,14 @@ let private changerSon (catalogue: Map<string, RenduSfont>) (v: TomlTable) (son:
     if r.Tremolo <= 0.0 then oublier [ "stroke_bars"; "written_tremolo"; "tremolo_below_ms"; "tremolo_skip_ms"; "tremolo_lead_drop"; "tremolo_end_drop" ]
     if r.Sfz = "" || r.Famille <> "strings" then oublier [ "even"; "steady_below_ms"; "string_ring"; "repeat_ring"; "fast_slur_overlap"; "fast_repeat_gap" ]
     if r.Sfz = "" then oublier [ "bounce" ]
+    // le volume gardé pour un plugin passe au contrôleur 7 d'un autre son, dont celui qui le remplace tant qu'il s'ouvre
+    match v.TryGetValue "level" with
+    | true, (:? int64 as n) when r.Vst = "" ->
+        let depart = match v.TryGetValue "volume" with | true, (:? int64 as x) -> float x | _ -> float r.Volume
+        v["volume"] <- box (int64 (max 0.0 (min 127.0 (round (depart * 10.0 ** (float n / 40.0))))))
+        oublier [ "level" ]
+    | _ -> ()
+    match v.TryGetValue "sound" with | true, (:? string as s) when s = son -> () | _ -> oublier [ "synth" ]   // réglés pour l'autre preset
     v["sound"] <- box son
 
 /// Notes que joue un son, de la plus grave à la plus aiguë, d'après son fichier SFZ : une note hors de là est muette.
@@ -659,7 +720,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
             let t = TomlTable()
             t["track"] <- v["track"]
             t["instrument"] <- v["instrument"]
-            for k in [ "sound"; "volume"; "place"; "hall"; "play" ] do match s.TryGetValue k with | true, x -> t[k] <- x | _ -> ()
+            for k in [ "sound"; "volume"; "level"; "synth"; "place"; "hall"; "play" ] do match s.TryGetValue k with | true, x -> t[k] <- x | _ -> ()
             t
         let lireVoix (v: TomlTable) =
             let piste = string v["track"]
@@ -829,8 +890,29 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                 | true, (:? int64 as n) when n >= -100L && n <= 100L -> int n
                 | true, x -> failwithf "%s: voice %s: place %O, expected -100 (left) to 100 (right)" (Path.GetFileName descriptif) piste x
                 | _ -> 0
+            let gain =
+                match v.TryGetValue "level" with
+                | true, (:? int64 as n) when rendu.Vst <> "" && n >= -24L && n <= 6L -> int n
+                | true, x -> failwithf "%s: voice %s: level %O, expected -24 to 6 (dB) on a plugin sound" (Path.GetFileName descriptif) piste x
+                | _ -> 0
+            let tone =
+                match v.TryGetValue "synth" with
+                | true, (:? TomlTable as p) when rendu.Vst <> "" && p.Keys |> Seq.forall (fun k -> List.contains k clesTone) ->
+                    let n = toneNeutre
+                    let lire (cle: string) defaut =
+                        match p.TryGetValue cle with
+                        | true, (:? int64 as x) when x >= -100L && x <= 100L -> int x
+                        | true, x -> failwithf "%s: voice %s: synth %s %O, expected a number from -100 to 100" (Path.GetFileName descriptif) piste cle x
+                        | _ -> defaut
+                    toneContre None
+                        { Brightness = lire "brightness" n.Brightness; Attack = lire "attack" n.Attack; Length = lire "length" n.Length; Dynamics = lire "dynamics" n.Dynamics
+                          Glide = lire "glide" n.Glide; LfoTarget = (match p.TryGetValue "lfo_target" with | true, x -> string x | _ -> n.LfoTarget)
+                          LfoRate = lire "lfo_rate" n.LfoRate; LfoDepth = lire "lfo_depth" n.LfoDepth; LfoRamp = lire "lfo_ramp" n.LfoRamp; Movement = lire "movement" n.Movement
+                          Tremolo = lire "tremolo" n.Tremolo; Speaker = lire "speaker" n.Speaker; Amp = lire "amp" n.Amp; Correction = lire "correction" n.Correction }
+                | true, x -> failwithf "%s: voice %s: synth %O, expected { %s } on a plugin sound" (Path.GetFileName descriptif) piste x (String.concat "?, " clesTone + "?")
+                | _ -> None
             let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
-            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume; Place = place; Solo = None; Partie = None }
+            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume; Place = place; Gain = gain; Tone = tone; Solo = None; Partie = None }
         [ for v in voix -> lireVoix v ]
         |> fun base' ->
             // une voix de plus par pupitre qui a des solos, sur un canal libre (le 10 reste aux percussions), après les autres
@@ -886,7 +968,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                             | true, x -> failwithf "%s: voice %s: parts %O, expected [{ bars, sound?, volume?, play? }]" nom piste x
                             | _ -> []
                         [ for e in entrees do
-                            for k in e.Keys do if not (List.contains k [ "bars"; "sound"; "volume"; "play" ]) then failwithf "%s: voice %s: parts: unknown key %s" nom piste k
+                            for k in e.Keys do if not (List.contains k [ "bars"; "sound"; "volume"; "level"; "synth"; "play" ]) then failwithf "%s: voice %s: parts: unknown key %s" nom piste k
                             match e.TryGetValue "bars" with
                             | true, (:? string as b) -> yield b, e
                             | _ -> failwithf "%s: voice %s: parts: each one needs bars = \"first-last\"" nom piste ]
@@ -904,7 +986,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                         | Some(_, e) ->
                             match e.TryGetValue "sound" with | true, (:? string as s) -> changerSon catalogue t s | true, x -> failwithf "%s: voice %s: parts: sound %O" nom piste x | _ -> ()
                             match e.TryGetValue "volume" with | true, x -> t["volume"] <- x | _ -> ()
-                            match e.TryGetValue "play" with | true, x -> t["play"] <- x | _ -> ()
+                            for k in [ "level"; "synth"; "play" ] do match e.TryGetValue k with | true, x -> t[k] <- x | _ -> ()
                         | None -> ()
                         sons.TryFind(nomPartie cle mesures) |> Option.iter (changerSon catalogue t)
                         let p = lireVoix t
@@ -919,29 +1001,13 @@ let voixAvec (sons: Map<string, string>) racineBanque midi = voixAvecParties son
 /// Voix d'un MIDI avec les sons de son descriptif.
 let voixPour racineBanque midi = voixAvec Map.empty racineBanque midi
 
-/// Réglages de son d'un synthé, en écarts autour de son preset (SynthTone.fs les applique). Brightness, Attack, Length : -100 à 100 ; Dynamics :
-/// ce que la force des notes change au volume et à la brillance, 0 à 100 ; Glide : 0 à 100. LFO : LfoTarget "pitch", "brightness" ou "volume", sa
-/// vitesse, sa force (0 : éteint) et le temps qu'il met à monter après l'attaque, 0 à 100. Movement : combien le filtre s'ouvre pendant une note longue,
-/// 0 (rien, comme avant ce réglage) à 100.
-type Tone =
-    { Brightness: int; Attack: int; Length: int; Dynamics: int; Glide: int
-      LfoTarget: string; LfoRate: int; LfoDepth: int; LfoRamp: int; Movement: int }
-let toneNeutre = { Brightness = 0; Attack = 0; Length = 0; Dynamics = 50; Glide = 0; LfoTarget = "pitch"; LfoRate = 75; LfoDepth = 0; LfoRamp = 40; Movement = 0 }
-/// Ramené dans ses bornes ; None : rien de changé.
-let toneBorne (t: Tone) =
-    let entre a b x = max a (min b x)
-    let t =
-        { Brightness = entre -100 100 t.Brightness; Attack = entre -100 100 t.Attack; Length = entre -100 100 t.Length
-          Dynamics = entre 0 100 t.Dynamics; Glide = entre 0 100 t.Glide
-          LfoTarget = (if List.contains t.LfoTarget [ "pitch"; "brightness"; "volume" ] then t.LfoTarget else toneNeutre.LfoTarget)
-          LfoRate = entre 0 100 t.LfoRate; LfoDepth = entre 0 100 t.LfoDepth; LfoRamp = entre 0 100 t.LfoRamp; Movement = entre 0 100 t.Movement }
-    if t = toneNeutre then None else Some t
-
 /// Mixage d'une voix choisi à l'écoute, en écarts autour de l'équilibre du descriptif. Level : dB ; Reverb : envoi vers la salle
 /// (sur 127) ; Pan : place (de -100 à gauche à 100 à droite). SlurOnset, SlurGap, RepeatGap : les intentions de jeu, en % de la note ; None : celles du
 /// morceau, ou du son choisi. Elles se calculent avec les notes : on les entend au départ suivant, pas pendant qu'on tire le curseur.
 type Dosage = { Level: int; Reverb: int; Pan: int; SlurOnset: int option; SlurGap: int option; RepeatGap: int option
                 Tone: Tone option }   // son d'un synthé ; None : celui du preset. Un arrangement d'avant ne l'a pas
+/// Les réglages de son qu'on entend : ceux de ce mixage, sinon ceux du morceau.
+let toneDe (d: Dosage) (v: Voix) = d.Tone |> Option.orElse v.Tone
 let dosageNeutre = { Level = 0; Reverb = 0; Pan = 0; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = None }
 /// Passages réglés à part par ce mixage, qui ont besoin de leur voix (voixAvecParties).
 let partiesReglees (mix: Map<string, Dosage>) = [ for KeyValue(k, d) in mix do if estPartie k && d <> dosageNeutre then yield k ]
@@ -968,12 +1034,12 @@ let placeAvec (d: Dosage) (v: Voix) = borner -100 100 (v.Place + d.Pan)
 let controleurPlace (place: int) = int (64.0 + System.Math.Round(float place * 0.63))
 /// Le plus grand écart de niveau utile : au-delà, le contrôleur est au bout de sa course.
 let niveauPossible (v: Voix) =
-    if v.Rendu.Vst <> "" then ecartMax elif v.Volume <= 0 then 0 else min ecartMax (int (floor (40.0 * System.Math.Log10(127.0 / float v.Volume) + 0.01)))
+    if v.Rendu.Vst <> "" then min ecartMax (curseurMax - v.Gain) elif v.Volume <= 0 then 0 else min ecartMax (int (floor (40.0 * System.Math.Log10(127.0 / float v.Volume) + 0.01)))
 /// Les écarts de niveau que le curseur du dock permet à cette voix, dont le descriptif garde déjà `garde` dB : le curseur a une
 /// plage fixe, l'écart part de ce qui est gardé. En haut, le contrôleur peut être au bout de sa course avant.
 let ecartsDuCurseur (garde: int) (v: Voix) =
     let haut =
-        if v.Rendu.Vst <> "" then curseurMax
+        if v.Rendu.Vst <> "" then curseurMax - v.Gain
         elif v.Volume <= 0 then 0
         else min (curseurMax - garde) (int (floor (40.0 * System.Math.Log10(127.0 / float v.Volume) + 0.01)))
     min 0 (curseurMin - garde), max 0 haut
@@ -1005,7 +1071,7 @@ let enregistrerReglages (midi: string) (voix: Voix list) =
     descriptif
 
 /// Écrit dans le descriptif d'un MIDI une version choisie à l'écoute (sons et mixage par voix) : elle devient le morceau. Seules les lignes `sound`,
-/// `volume`, `hall`, `place` et `play` des voix changées bougent, et les réglages que le nouveau son ne sait pas jouer partent, comme à l'écoute
+/// `volume`, `level`, `synth`, `hall`, `place` et `play` des voix changées bougent, et les réglages que le nouveau son ne sait pas jouer partent, comme à l'écoute
 /// (changerSon). Le fichier est relu : s'il ne donne pas la version entendue, il est remis comme il était et c'est une erreur.
 let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, string>) (mixage: Map<string, Dosage>) =
     let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
@@ -1014,11 +1080,11 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
     let voulues =
         voixAvecParties sons (partiesReglees mixage) racineBanque midi |> List.map (fun v ->
             let d = mixage.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre
-            if d.Level <> 0 && v.Rendu.Vst <> "" then failwithf "%s: the level of a plugin cannot be kept in the piece yet" v.Nom
-            if d.Tone.IsSome then failwithf "%s: the synth settings cannot be kept in the piece yet" v.Nom
             if d.Reverb <> 0 && v.Rendu.Rebonds |> List.exists (fun r -> r.Envoi.IsSome) then failwithf "%s: its reverb changes along the piece and cannot be kept yet" v.Nom
             let v' = regler v
-            { v' with Rendu = { v'.Rendu with Salle = salleAvec d v'.Rendu.Salle } })
+            { v' with Rendu = { v'.Rendu with Salle = salleAvec d v'.Rendu.Salle }
+                      Gain = (if v.Rendu.Vst <> "" then borner curseurMin curseurMax (v.Gain + d.Level) else 0)
+                      Tone = toneDe d v |> Option.bind (toneContre None) })
     let changees = voulues |> List.filter (fun v -> sons.ContainsKey(nomVoix v) || mixage.ContainsKey(nomVoix v))
     // une voix (pupitre ou solo, par son canal) dont un passage change réécrit sa ligne `parts`, avec tous ses passages
     let partiesChangees = changees |> List.choose (fun v -> v.Partie |> Option.map (fun p -> p.Voix)) |> set
@@ -1027,7 +1093,9 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
     let aReecrire (v: Voix) = List.contains v changees || partiesChangees.Contains v.Canal
     let ecrirePartie (x: Voix) =
         let jeu = match x.Rendu.Intentions with Some j -> sprintf ", play = { slur_onset = %g, slur_gap = %g, repeat_gap = %g }" j.Entree j.FinLiaison j.Repetition | None -> ""
-        sprintf "{ bars = \"%s\", sound = \"%s\", volume = %d%s }" x.Partie.Value.Mesures x.Son x.Volume jeu
+        // toujours écrits : un passage prend sinon ceux de sa voix
+        let synthe = if x.Rendu.Vst = "" then "" else sprintf ", level = %d, synth = %s" x.Gain (ecrireTone (defaultArg x.Tone toneNeutre))
+        sprintf "{ bars = \"%s\", sound = \"%s\", volume = %d%s%s }" x.Partie.Value.Mesures x.Son x.Volume synthe jeu
     let partiesDe (v: Voix) = voulues |> List.filter (fun x -> x.Partie |> Option.exists (fun p -> p.Voix = v.Canal))
     let modeleAvant = Toml.ToModel avant
     let catalogue = lireCatalogue racineBanque
@@ -1057,6 +1125,8 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
             [ yield sprintf "sound = \"%s\"" v.Son
               for k in [ "velocity"; "tutti_bar" ] do match s.TryGetValue k with | true, x -> yield sprintf "%s = %s" k (valeur x) | _ -> ()
               if v.Volume <> duSon.Volume then yield sprintf "volume = %d" v.Volume
+              if v.Gain <> 0 then yield sprintf "level = %d" v.Gain
+              match v.Tone with Some t -> yield "synth = " + ecrireTone t | None -> ()
               if s.ContainsKey "place" || d.Pan <> 0 then yield sprintf "place = %d" v.Place
               if s.ContainsKey "hall" || d.Reverb <> 0 then yield sprintf "hall = %d" v.Rendu.Salle
               match v.Rendu.Intentions with
@@ -1084,6 +1154,8 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
             let ecrites =
                 [ if sons.ContainsKey v.Piste then yield "sound", Some(sprintf "\"%s\"" v.Son)
                   if sons.ContainsKey v.Piste || d.Level <> 0 then yield "volume", (if v.Volume = duSon.Volume then None else Some(string v.Volume))
+                  if v.Rendu.Vst <> "" && d.Level <> 0 then yield "level", (if v.Gain = 0 then None else Some(string v.Gain))
+                  if d.Tone.IsSome then yield "synth", (v.Tone |> Option.map ecrireTone)
                   if d.Reverb <> 0 then yield "hall", Some(string v.Rendu.Salle)
                   if d.Pan <> 0 then yield "place", Some(string v.Place)
                   match v.Rendu.Intentions with

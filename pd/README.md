@@ -38,7 +38,7 @@ stream.pd                    racine
  │   │                       notes, contrôleurs (sauf 91) et pitch bend ; le reste est ignoré
  │   ├ [pd vers.voix]        envoie chaque message à la voix de son canal
  │   ├ [voix $0 1…16]        programme, coupure, nom affiché ; [pd instrument] : un else/sfz~ (son SFZ), ou une boîte VST commune ([pd vers.boite])
- │   ├ [vst $0 1…5]          boîtes VST communes aux voix : un vstplugin~ dans son processus, éteinte quand aucune voix ne la prend
+ │   ├ [vst $0 1…7]          boîtes VST communes aux voix : un vstplugin~ dans son processus, éteinte quand aucune voix ne la prend
  │   │                       ou une else/sfont~ propre à la voix ([pd sfont], ouvre la soundfont 0 / 1 de /lecteur/voix si elle change),
  │   │                       sortie sèche (throw~ $0.sec.*) et envoi vers la salle (throw~ $0.salle.*).
 │   │                       À chaque chargement : étiquette = numéro de canal, voix rétablie

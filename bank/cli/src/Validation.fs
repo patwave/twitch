@@ -18,16 +18,19 @@ let private ecrireStatut (toml: string) (statut: string) =
     if not (re.IsMatch texte) then failwithf "%s: no status line" (Path.GetFileName toml)
     File.WriteAllText(toml, re.Replace(texte, sprintf "status = \"%s\"" statut, 1))
 
-/// Déplace une œuvre (git mv si la banque est un dépôt git, pour garder l'historique) et retire les
+/// Déplace une œuvre (git mv si git la suit, pour garder l'historique ; une œuvre pas encore ajoutée se déplace simplement) et retire les
 /// dossiers de compositeur restés vides.
 let private deplacer racine (source: string) (dest: string) =
     Directory.CreateDirectory(Path.GetDirectoryName dest) |> ignore
-    if Directory.Exists(Path.Combine(racine, ".git")) then
-        let psi = Diagnostics.ProcessStartInfo("git", WorkingDirectory = racine)
-        [ "mv"; source; dest ] |> List.iter psi.ArgumentList.Add
+    let git (arguments: string list) =
+        let psi = Diagnostics.ProcessStartInfo("git", WorkingDirectory = racine, RedirectStandardOutput = true)
+        arguments |> List.iter psi.ArgumentList.Add
         use p = Diagnostics.Process.Start psi
+        let sortie = p.StandardOutput.ReadToEnd()
         p.WaitForExit()
-        if p.ExitCode <> 0 then failwithf "git mv %s %s failed" source dest
+        if p.ExitCode <> 0 then failwithf "git %s failed" (String.concat " " arguments)
+        sortie
+    if Directory.Exists(Path.Combine(racine, ".git")) && git [ "ls-files"; "--"; source ] <> "" then git [ "mv"; source; dest ] |> ignore
     else Directory.Move(source, dest)
     let hauts = set [ Path.Combine(racine, "to-validate"); Path.Combine(racine, "validated") ]
     let rec retirerVides (d: string) =

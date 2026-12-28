@@ -143,7 +143,7 @@
     <form id="say"><input type="text" id="sayText" placeholder="try a chat message" maxlength="300"><button>Try</button></form>
   </div>
   <div class="row relay" id="themerow" title="Colours of the stage page (stage.html); !theme in the chat does the same" hidden><span>Theme</span><select id="theme" style="flex:none"><option value="dark">Dark</option><option value="light">Light</option></select></div>
-  <div class="row relay" id="liverow" title="From the workshop page, viewers can adjust their own arrangement while it plays (levels, Moog, tempo). Unticking puts the piece back as it was saved. Moving a slider here also takes over, until the next piece" hidden><label class="switch"><input type="checkbox" id="livetuning"> <b>Live tuning by authors</b></label><span id="liveauthor"></span></div>
+  <div class="row relay" id="liverow" title="From the workshop page, viewers can adjust their own arrangement while it plays (levels, synths, tempo). Unticking puts the piece back as it was saved. Moving a slider here also takes over, until the next piece" hidden><label class="switch"><input type="checkbox" id="livetuning"> <b>Live tuning by authors</b></label><span id="liveauthor"></span></div>
   <div class="row relay" id="alertrow" title="Shows a made-up alert on the stage page (stage.html)"><span>Alert test</span><button data-alert="follow" style="flex:none;padding:4px 8px">Follow</button><button data-alert="subscribe" style="flex:none;padding:4px 8px">Sub</button><button data-alert="gift" style="flex:none;padding:4px 8px">Gift</button><button data-alert="raid" style="flex:none;padding:4px 8px">Raid</button><button data-alert="tip" style="flex:none;padding:4px 8px">Tip</button></div>
   </div>
   <div data-view="practice">
@@ -273,6 +273,11 @@ function renderState() {
   if (!s) return;
   markSolo();
   renderPassages(s);
+  // lancé d'ici : dès que ce morceau commence, le panneau quitte celui qu'on réglait
+  if (launched) {
+    if (!s.movement) launched.left = true;
+    else if (launched.left || s.movement !== launched.from) { launched = null; selected = ''; version = -1; }
+  }
   if (s.movement && s.movement !== lastPlaying) {
     lastPlaying = s.movement;
     // le morceau préparé vient de partir : le panneau suit de nouveau ce qui joue
@@ -368,7 +373,11 @@ $('found').addEventListener('click', e => {
 // commence un essai, que seul « Keep this version » enregistre ; on l'entend en y passant.
 let voicesKey = '', voices = null, selected = '', version = -1, selectTimer = null, lastPlaying = '';
 let arrangements = [], trial = null, queue = [], asked = [], chain = [], conversation = { on: false, next: [], unknown: [] }, arrangementsSeen = null;
+// un morceau lancé au dock, pas encore parti : ce qui jouait alors, et s'il s'est arrêté depuis
+let launched = null;
+const launch = () => { launched = { from: state ? state.movement : '', left: !(state && state.movement) }; };
 function selectMovement(file, id = -1) {
+  launched = null;
   selected = file; version = id;
   if (state) renderPassages(state);
   loadVoices(file);
@@ -566,8 +575,8 @@ const PLAYING = [
 ].map(k => ({ ...k, playing: true, min: 0, max: v => v.play.max, text: n => n + ' %' }));
 // Son d'un synthé, en écarts autour de son preset (bank/SynthTone.fs) ; on l'entend en tirant le curseur.
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
-const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0 };
-const TONE = [
+const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0 };
+const MOOG_TONE = [
   { key: 'brightness', name: 'Brightness', min: -100, text: signed, title: 'Dark to bright: the filter' },
   { key: 'attack', name: 'Attack', min: -100, text: signed, title: 'Sharp to soft: how slowly a note comes in' },
   { key: 'length', name: 'Length', min: -100, text: signed, title: 'Short and plucked to long and held' },
@@ -578,14 +587,21 @@ const TONE = [
   { key: 'lfoRate', name: 'LFO speed', min: 0, text: n => (0.2 * 60 ** (n / 100)).toFixed(1) + ' Hz', title: 'How fast it swings' },
   { key: 'lfoRamp', name: 'LFO ramp', min: 0, text: n => (5 * (n / 100) ** 2).toFixed(1) + ' s', title: 'How long the LFO takes to come in after a new note' },
 ];
+const WURLITZER_TONE = [
+  { key: 'tremolo', name: 'Tremolo', min: 0, text: n => n ? n + ' %' : 'off', title: 'The slow swing of the real instrument, always at the same speed' },
+  { key: 'speaker', name: 'Speaker', min: -100, text: signed, title: 'Clear and direct to warm and boxy, through its own small speakers' },
+  { key: 'amp', name: 'Amp volume', min: -100, text: signed, title: 'The volume knob of the instrument itself: it changes the loudness, and high it distorts on strong notes. Volume above only changes the loudness' },
+  { key: 'correction', name: 'Correction', min: 0, max: 1, text: n => n ? 'on' : 'off', title: 'Adjusts each note to recordings of a real Wurlitzer; heard on the next notes' },
+];
+const TONES = { moog: MOOG_TONE, wurlitzer: WURLITZER_TONE };
 const LFO_TARGETS = [['pitch', 'pitch (vibrato)'], ['brightness', 'brightness (wah)'], ['volume', 'volume (tremolo)']];
-const toneOf = v => v.mix.tone || TONE_NEUTRAL;
+const toneOf = v => v.mix.tone || v.tone || TONE_NEUTRAL;   // ceux de cette version, sinon ceux que le morceau garde
 const openTones = new Set();   // voix dont les réglages de son sont dépliés
 const tonePanel = v => !v.synth ? '' :
   `<details class="tone" data-toneof="${esc(v.voice)}" ${openTones.has(v.voice) ? 'open' : ''}><summary>Synth settings${v.mix.tone ? ' <span class="next">changed</span>' : ''}</summary>` +
-  TONE.map(k => `${k.key === 'lfoDepth' ? `<div class="level"><span>LFO on</span><select data-tone="lfoTarget" data-of="${esc(v.voice)}">${LFO_TARGETS.map(([id, name]) => `<option value="${id}" ${toneOf(v).lfoTarget === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>` : ''}` +
-    `<div class="level"><span>${k.name}</span><input type="range" data-tone="${k.key}" data-of="${esc(v.voice)}" min="${k.min}" max="100" step="1" value="${toneOf(v)[k.key]}" title="${k.title}; double-click: back to the preset's own"><output>${k.text(toneOf(v)[k.key])}</output></div>`).join('') +
-  (v.mix.tone ? `<button class="remove" data-resettone="${esc(v.voice)}" title="Back to the preset">Reset</button>` : '') + '</details>';
+  TONES[v.synth].map(k => `${k.key === 'lfoDepth' ? `<div class="level"><span>LFO on</span><select data-tone="lfoTarget" data-of="${esc(v.voice)}">${LFO_TARGETS.map(([id, name]) => `<option value="${id}" ${toneOf(v).lfoTarget === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>` : ''}` +
+    `<div class="level"><span>${k.name}</span><input type="range" data-tone="${k.key}" data-of="${esc(v.voice)}" min="${k.min}" max="${k.max ?? 100}" step="1" value="${toneOf(v)[k.key]}" title="${k.title}; double-click: back to the preset's own"><output>${k.text(toneOf(v)[k.key])}</output></div>`).join('') +
+  (v.mix.tone ? `<button class="remove" data-resettone="${esc(v.voice)}" title="${v.tone ? 'Back to the settings kept in the piece' : 'Back to the preset'}">Reset</button>` : '') + '</details>';
 const knobOf = key => [...KNOBS, ...PLAYING].find(k => k.key === key);
 const valueOf = (k, v) => k.playing ? v.mix[k.key] ?? k.base(v) : k.base(v) + v.mix[k.key];
 let dragging = false, previewTimer = null, previewLast = null;
@@ -628,8 +644,8 @@ $('voices').addEventListener('input', e => {
   const i = e.target;
   if (!i.dataset.tone || i.type !== 'range') return;
   dragging = true;
-  i.nextElementSibling.textContent = TONE.find(k => k.key === i.dataset.tone).text(Number(i.value));
-  if (i.dataset.tone === 'dynamics') return;   // le synthé relit son preset, ce qui coupe la note : une seule fois, en lâchant
+  i.nextElementSibling.textContent = Object.values(TONES).flat().find(k => k.key === i.dataset.tone).text(Number(i.value));
+  if (i.dataset.tone === 'dynamics' || i.dataset.tone === 'correction') return;   // le synthé relit son preset, ce qui coupe la note : une seule fois, en lâchant
   toneLast = [i.dataset.of, mixWithTone(i.dataset.of, { [i.dataset.tone]: Number(i.value) })];
   toneTimer ??= setTimeout(() => { toneTimer = null; sendMix(...toneLast, true); }, 100);
 });
@@ -828,12 +844,12 @@ function setLoopAll(on) {
 setLoopAll(loopAll);
 // un morceau qui a un essai pas encore gardé : c'est l'essai qu'on relance, pour ne pas perdre ses réglages
 const trialOf = what => { const m = /^\s*\d+\s*$/.test(what) && bank.find(m => m.number === Number(what)); return m && trial && trial.movement === m.file ? trial.id : 0; };
-function play() { if (loopAll) go('play-engraved'); else if (trialOf($('what').value)) go('arrangements/play', { id: trialOf($('what').value) }); else go('play', { what: $('what').value, loop: $('loop').checked }); }
+function play() { launch(); if (loopAll) go('play-engraved'); else if (!$('loop').checked && trialOf($('what').value)) go('arrangements/play', { id: trialOf($('what').value) }); else go('play', { what: $('what').value, loop: $('loop').checked }); }   // en boucle, le serveur prend l'essai lui-même
 $('bank').addEventListener('dblclick', e => {
   if (e.target.closest('button, a')) return;
   const li = e.target.closest('li[data-n]');
   clearTimeout(selectTimer);
-  if (li) { setLoopAll(false); $('what').value = li.dataset.n; search(); if (trialOf(li.dataset.n)) go('arrangements/play', { id: trialOf(li.dataset.n) }); else go('play', { what: li.dataset.n }); }
+  if (li) { launch(); setLoopAll(false); $('what').value = li.dataset.n; search(); if (trialOf(li.dataset.n)) go('arrangements/play', { id: trialOf(li.dataset.n) }); else go('play', { what: li.dataset.n }); }
 });
 $('play').onclick = play;
 // écrire dans le champ, c'est revenir à la sélection

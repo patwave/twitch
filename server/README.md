@@ -11,10 +11,10 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
                                          ├─► fondu ─► Twitch  ◄── son de secours (MUSIC_RTP_PORT)
 ```
 
-- **Un seul plugin, libre : le Moog** (CA-72, GPL 3). `BANK_VST=CA-72.vst3` nomme les plugins du serveur ; tout autre son VST joue son repli
-  (`fallback` dans `instrumentation.toml` : le Ravel devient le Salamander) ; `BANK_VST=false` : aucun plugin. Il lui faut un écran, même
+- **Deux plugins, libres : le Moog** (CA-72, GPL 3) **et le Wurlitzer** (OpenWurli, GPL 3). `BANK_VST=CA-72.vst3,openwurli.vst3` nomme les plugins du serveur ; tout autre son VST joue son repli
+  (`fallback` dans `instrumentation.toml` : le Ravel devient le Salamander) ; `BANK_VST=false` : aucun plugin. Il leur faut un écran, même
   virtuel (Xvfb, lancé par `music.sh`). Mesuré sur Oracle le 2026-12-28 : quatre Moog, 42 % d'un cœur et 240 Mo ; huit, environ un cœur.
-  Il se compile sur le Mac (Docker), `server/build-moog.sh`, puis se recopie dans `~/twitch/server/vst3`.
+  Ils se compilent sur le Mac (Docker), `server/build-synth.sh moog` ou `wurlitzer`, puis se recopient dans `~/twitch/server/vst3`.
 - **Pas de gravure** (`ENGRAVE=false`) : LilyPond n'est pas installé ; la partition reste sur le Mac.
   Pour que la vue du serveur trouve les partitions : `bank scores <dossier>` sur le Mac (une dizaine de Mo pour 63 mouvements), copié dans
   `/root/.local/share/bank-score/svg` du conteneur (pas encore monté). Le serveur les reconnaît tant que sa banque a les mêmes sources.
@@ -65,7 +65,7 @@ Tunnel depuis le Mac, puis le dock comme en local : `ssh -x -N -L 3000:127.0.0.1
 arrangement signé passe juste après le morceau en cours ; une ligne l'annonce dans le chat. Un seul en attente par personne (le nouveau passe ;
 l'autre reste dans « Mes arrangements ») ; il faut suivre la chaîne. Une voix jouée au Moog a son volet « Minimoog » (brillance, attaque, durée, glissé, mouvement des notes longues ; vibration : force, vitesse, rampe, ce qui vibre),
 gardé avec l'arrangement. Le compte de la chaîne (`CHAT_CHANNEL`) retrouve aussi ceux du dock dans « Mes arrangements » ; « Modifier » y rouvre un arrangement dans l'établi, l'envoi remplace alors l'ancien, qui s'en va avec son MP3 (partir d'une version par « Partir de » en crée une autre) ; les nuances ne se règlent qu'au dock. La photo du Minimoog (`osc/page/moog.webp`, détourée) est de 1904.CC,
-CC BY 4.0, prise au SMEM : https://commons.wikimedia.org/wiki/File:Minimoog_Model_D_Synthesizer_at_SMEM_Playroom.jpg. Le dock le montre comme les autres et peut le supprimer.
+CC BY 4.0, prise au SMEM : https://commons.wikimedia.org/wiki/File:Minimoog_Model_D_Synthesizer_at_SMEM_Playroom.jpg. Celle du Wurlitzer (`wurlitzer.webp`, détourée) est de doryfour, CC BY-SA 2.0 : https://commons.wikimedia.org/wiki/File:Wurlitzer_Electronic_Piano_200A,_Museum_of_Making_Music.jpg. Le dock le montre comme les autres et peut le supprimer.
 
 ```
 Internet ──443──► conteneur page : Caddy (HTTPS) ──fichier socket──► conteneur music : page (osc/src/Page.fs)
@@ -103,7 +103,7 @@ connectée. Pd écrit la platine qui le joue (`/lecteur/record`), donc sans le m
 
 - Fichiers dans `state/downloads/`, 1 Go au plus ; rien ne s'enregistre s'il reste moins de 2 Go sur le disque. Un arrangement supprimé emporte le sien.
 - Crédits dans le fichier : compositeur, arrangeurs, saisie de la partition, sons, salle ; une partition CC BY-SA impose la même licence au MP3.
-- Refusé si tous les plugins sont permis (`BANK_VST` absent) : le rendu d'un plugin fermé ne peut pas se redistribuer. Celui du Moog, oui.
+- Refusé si tous les plugins sont permis (`BANK_VST` absent) : le rendu d'un plugin fermé ne peut pas se redistribuer. Celui du Moog et du Wurlitzer, oui.
 
 
 ### Régler son arrangement pendant qu'il passe

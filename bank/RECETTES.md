@@ -152,6 +152,7 @@ bank status               # rien ne doit rester « out of date »
 bank info <Œuvre>         # le descriptif relu : passages, mesures, intentions
 bank list <mot>           # le mot trouve-t-il le morceau et ses passages ?
 bank doctor               # diagnostic de toute la banque
+bank scores <dossier jetable> <mots> --engrave   # grave la partition : avec ENGRAVE=false, le serveur ne le fait jamais, et la vue reste vide
 ```
 
 Un `bank run` sans argument relance tout ce qui est périmé : sauvegarder d'abord les `*.played.mid` (copie dans

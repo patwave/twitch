@@ -33,8 +33,8 @@ services:
         required: false
     environment:
       CHAT_TOKEN_FILE: /srv/state/chat-token.json
-      # plugins de ce serveur : le Moog (CA-72, libre) ; les autres sons VST jouent leur repli
-      BANK_VST: CA-72.vst3
+      # plugins de ce serveur : le Moog et le Wurlitzer (libres) ; les autres sons VST jouent leur repli
+      BANK_VST: "CA-72.vst3,openwurli.vst3"
       # arrangements et suivi du chat : /srv/brain, où tourne le programme, est en lecture seule
       STATE_DIR: /srv/state
       # page des spectateurs : seulement si PAGE_HOST (son nom public) est donné, dans server/.env ; pas de port, un fichier
@@ -54,7 +54,7 @@ services:
       # le cerveau, compilé sur le Mac (dotnet publish osc -r linux-arm64 --self-contained) et recopié dans
       # server/brain : déployé sans compiler sur Oracle ; ce dossier doit exister, sinon le conteneur démarre sans cerveau
       - ./brain:/srv/brain:ro
-      # CA-72 compilé pour Linux arm64 sur le Mac (build-moog.sh), recopié ici
+      # plugins compilés pour Linux arm64 sur le Mac (build-synth.sh), recopiés ici
       - ./vst3:/usr/lib/vst3:ro
       - page-socket:/run/page
 

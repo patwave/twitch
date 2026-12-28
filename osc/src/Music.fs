@@ -106,7 +106,8 @@ type Voice =
       Kept: int        // morceau pas encore validé : ce que le descriptif a déjà gardé, en dB par rapport au son (0 sinon)
       Reverb: int      // envoi vers la salle (0-127) et place (-100 à 100) d'origine
       Pan: int
-      Synth: bool      // un synthé dont on sait régler le son (Mix.Tone)
+      Synth: string    // le synthé dont on sait régler le son (SynthTone.modele) ; "" : aucun
+      Tone: Instrumentation.Tone option   // les réglages que le morceau garde pour ce son ; None : ceux du preset
       Play: Playing option   // None : cette voix, ou ce son, n'a pas d'intentions à régler
       Mono: bool       // une seule note à la fois : un synthé monophonique peut la jouer
       Lowest: int
@@ -125,8 +126,8 @@ type Asked =
     { Id: int; Movement: string; Title: string; Rank: int; Bars: string; Label: string; By: string; Arrangement: int; Words: string; Then: Asked list; At: DateTime }
 
 /// Un son du catalogue. Kind et Group le rangent dans le dock : les synthés par synthé et catégorie, les sons échantillonnés (sfz, soundfont,
-/// piano Ravel) par famille. Mono : une seule note à la fois (le Moog). Lowest / Highest : son étendue (-1 : inconnue) ; hors de là, une note est muette.
-type Sound = { Sound: string; Family: string; Kind: string; Group: string; Tags: string list; Mono: bool; Lowest: int; Highest: int }
+/// piano Ravel) par famille. Mono : une seule note à la fois (le Moog). Synth : celui dont on sait régler le son, "" sinon. Lowest / Highest : son étendue (-1 : inconnue) ; hors de là, une note est muette.
+type Sound = { Sound: string; Family: string; Kind: string; Group: string; Tags: string list; Mono: bool; Synth: string; Lowest: int; Highest: int }
 
 /// Un arrangement est à ce compte s'il l'a envoyé ; ceux du dock (sans compte) sont à la chaîne. La signature n'entre pas en compte :
 /// au dock, c'est un texte libre.
@@ -141,7 +142,7 @@ let private dosageBorne (v: Instrumentation.Voix) (d: Instrumentation.Dosage) : 
       Pan = borner -100 100 (v.Place + borner -200 200 d.Pan) - v.Place
       SlurOnset = None; SlurGap = None; RepeatGap = None
       // un synthé seulement : ailleurs, ces réglages ne voudraient rien dire
-      Tone = (if SynthTone.supporte v.Rendu then d.Tone |> Option.bind Instrumentation.toneBorne else None) }
+      Tone = (if SynthTone.supporte v.Rendu then d.Tone |> Option.bind (Instrumentation.toneContre v.Tone) else None) }
 
 let private estASoi (compte: string) (chaine: bool) (a: Arrangements.Arrangement) =
     compte <> "" && not (Arrangements.estEssai a.Id) && (a.Owner = compte || chaine && a.Owner = "")
@@ -321,8 +322,18 @@ type Service(config: Config, racine: string) =
         if passageEnBoucle <> b then
             passageEnBoucle <- b
             changer (fun e -> { e with LoopMovement = (match b with Some b -> b.Movement | None -> ""); LoopRank = (match b with Some b -> b.Rank | None -> 0) })
+    /// Une sélection en boucle : la version choisie de chaque morceau (0 : le morceau de la banque), oubliée au lancement d'une autre.
+    let mutable versionsEnBoucle: Map<string, int> = Map.empty
+    /// La version que le prochain tour joue : celle qu'on a réglée ou choisie, sinon l'essai pas encore gardé.
+    let versionEnBoucle (movement: string) =
+        if not enBoucle || etat.Background then None
+        else
+            match versionsEnBoucle.TryFind movement with
+            | Some id -> arrangements.Find id
+            | None -> arrangements.Trial |> Option.filter (fun a -> a.Movement = movement)
     /// La version qu'on règle est celle de la boucle, si c'est le même morceau.
     let suivreBoucle (movement: string) (arrangement: int) =
+        versionsEnBoucle <- versionsEnBoucle.Add(movement, arrangement)
         match passageEnBoucle with
         | Some b when b.Movement = movement -> boucler (Some {| b with Arrangement = arrangement |})
         | _ -> ()
@@ -406,6 +417,7 @@ type Service(config: Config, racine: string) =
         fil <- []
         arretDemande <- false
         enBoucle <- boucle
+        versionsEnBoucle <- Map.empty
         commandes.Clear()
         let nommer (liste: Doctor.Mouvement list) =
             titres <- liste |> List.map (fun m -> Path.GetFileName(joue m), (m.Titre, m.Compositeur)) |> Map.ofList
@@ -630,7 +642,10 @@ type Service(config: Config, racine: string) =
                 prepare <- pris |> Option.bind fst
                 insere <- pris.IsSome
                 pris |> Option.map snd)
-              Sons = fun _ -> sonsPrepares ()
+              // demandé en premier : un morceau de la suite prend ici sa version
+              Sons = fun partition ->
+                if not insere then prepare <- versionEnBoucle (partitionDe partition)
+                sonsPrepares ()
               Dosages = fun _ -> dosagesPrepares ()
               Seule = fun partition -> if etat.SoloMovement = partitionDe partition then etat.SoloVoice else ""
               Vitesse = fun partition -> Some(tempoDe (partitionDe partition) prepare)
@@ -1151,6 +1166,7 @@ type Service(config: Config, racine: string) =
                     let hauteurs = notes.TryFind v.Piste |> Option.defaultValue [] |> List.map (fun n -> n.Hauteur)
                     let garde =
                         match depart.TryFind nom with
+                        | Some d when dansLeMorceau && d.Rendu.Vst <> "" -> d.Gain
                         | Some d when dansLeMorceau && d.Volume > 0 && d.Rendu.Vst = "" && (catalogue.TryFind d.Son |> Option.exists (fun r -> r.Volume > 0)) ->
                             int (round (40.0 * log10 (float d.Volume / float catalogue[d.Son].Volume)))
                         | _ -> 0
@@ -1170,7 +1186,8 @@ type Service(config: Config, racine: string) =
                       Kept = garde
                       Reverb = (match depart.TryFind nom with Some d -> d.Rendu.Salle | None -> 0)
                       Pan = (match depart.TryFind nom with Some d -> d.Place | None -> 0)
-                      Synth = (catalogue.TryFind(choisis.TryFind nom |> Option.defaultValue v.Son) |> Option.exists SynthTone.supporte)
+                      Synth = (catalogue.TryFind(choisis.TryFind nom |> Option.defaultValue v.Son) |> Option.map SynthTone.modele |> Option.defaultValue "")
+                      Tone = depart.TryFind nom |> Option.bind (fun d -> d.Tone)
                       Play =
                         (depart.TryFind nom |> Option.bind (fun d -> d.Rendu.Intentions)
                          |> Option.map (fun j -> { SlurOnset = int j.Entree; SlurGap = int j.FinLiaison; RepeatGap = int j.Repetition; RiseMs = int j.Montee; FallMs = int j.Extinction; Max = int Instrumentation.partMax }))
@@ -1178,16 +1195,19 @@ type Service(config: Config, racine: string) =
                       Lowest = (if hauteurs.IsEmpty then -1 else List.min hauteurs)
                       Highest = (if hauteurs.IsEmpty then -1 else List.max hauteurs) })
             let sons =
-                // un remplaçant (« -stand-in ») ne se choisit pas : il ne joue que si le plugin n'est pas prêt
-                catalogue |> Map.toList |> List.filter (fun (nom, _) -> not (nom.EndsWith "-stand-in")) |> List.map (fun (nom, r) ->
+                // un remplaçant (« -stand-in ») ne se choisit pas : il ne joue que si le plugin n'est pas prêt ; ni un son gardé pour un
+                // autre usage que les partitions, sauf si cette version l'a déjà
+                let horsPartitions = Instrumentation.lireHorsPartitions racine
+                let deja = choisis.Values |> Set.ofSeq
+                catalogue |> Map.toList |> List.filter (fun (nom, _) -> not (nom.EndsWith "-stand-in") && (deja.Contains nom || not (horsPartitions.ContainsKey nom))) |> List.map (fun (nom, r) ->
                     let bas, haut =
-                        if r.Sfz = "" then -1, -1
+                        if r.Sfz = "" then SynthTone.etendueDe r |> Option.defaultValue (-1, -1)
                         else etendues.GetOrAdd(r.Sfz, fun _ -> Instrumentation.etendue racine r |> Option.defaultValue (-1, -1))
                     let categorie, tags = etiquettes.TryFind nom |> Option.defaultValue ("", [])
                     let synthe = r.Vst <> "" && r.Famille = "synths"
                     { Sound = nom; Family = r.Famille; Kind = (if synthe then "Synths" else "Samples")
                       Group = (if synthe then (nomsPlugins.TryFind r.Vst |> Option.defaultWith (fun () -> IO.Path.GetFileNameWithoutExtension r.Vst)) + (if categorie = "" then "" else " · " + categorie) else r.Famille)
-                      Tags = tags; Mono = SynthTone.supporte r; Lowest = bas; Highest = haut })
+                      Tags = tags; Mono = SynthTone.monophonique r; Synth = SynthTone.modele r; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
             {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages |}
 
@@ -1262,7 +1282,7 @@ type Service(config: Config, racine: string) =
         if this.Entendue(movement, arrangement) then
             dockPrendLaMain ()
             let actuels = entendu |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty
-            this.FaireEntendre(actuels.Add(voice, { dosage with Level = max (Instrumentation.curseurMin - Instrumentation.curseurMax) (min (Instrumentation.curseurMax - Instrumentation.curseurMin) dosage.Level); Tone = dosage.Tone |> Option.bind Instrumentation.toneBorne }))
+            this.FaireEntendre(actuels.Add(voice, { dosage with Level = max (Instrumentation.curseurMin - Instrumentation.curseurMax) (min (Instrumentation.curseurMax - Instrumentation.curseurMin) dosage.Level); Tone = dosage.Tone |> Option.map Instrumentation.toneDansBornes }))
 
     /// Règle le mixage d'une voix : un essai, comme un son, mais qu'on entend tout de suite si c'est la
     /// version qui joue.
@@ -1283,7 +1303,7 @@ type Service(config: Config, racine: string) =
                   SlurOnset = v.Play |> Option.bind (fun p -> dosage.SlurOnset |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.SlurOnset))
                   SlurGap = v.Play |> Option.bind (fun p -> dosage.SlurGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.SlurGap))
                   RepeatGap = v.Play |> Option.bind (fun p -> dosage.RepeatGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.RepeatGap))
-                  Tone = (if v.Synth then dosage.Tone |> Option.bind Instrumentation.toneBorne else None) }
+                  Tone = (if v.Synth <> "" then dosage.Tone |> Option.bind (Instrumentation.toneContre v.Tone) else None) }
             let resultat = arrangements.Modify(vues.movement, vues.arrangement, voice, Arrangements.Mixage voulu, author)
             suivreBoucle vues.movement (match resultat with Some a -> a.Id | None -> 0)
             if direct then
@@ -1369,8 +1389,8 @@ type Service(config: Config, racine: string) =
         if from <> 0 && not (arrangements.All() |> List.exists (fun a -> a.Id = from && a.Movement = cle m.Mid)) then raise (Arrangements.Spectateur "Cette version n'existe plus.")
         let v = this.Voices(movement, from)
         {| movement = movement; title = v.title; from = from; speed = tempoGarde (arrangements.Find from)
-           voices = v.voices |> List.map (fun x -> {| voice = x.Voice; name = x.Name; original = x.Sound; chosen = x.Chosen; mix = {| level = x.Mix.Level; reverb = x.Mix.Reverb; pan = x.Mix.Pan; tone = x.Mix.Tone |}; mono = x.Mono; lowest = x.Lowest; highest = x.Highest |})
-           sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; kind = s.Kind; group = s.Group; tags = s.Tags; mono = s.Mono; lowest = s.Lowest; highest = s.Highest |}) |}
+           voices = v.voices |> List.map (fun x -> {| voice = x.Voice; name = x.Name; original = x.Sound; chosen = x.Chosen; mix = {| level = x.Mix.Level; reverb = x.Mix.Reverb; pan = x.Mix.Pan; tone = x.Mix.Tone |}; tone = (if x.Chosen = "" then x.Tone else None); mono = x.Mono; lowest = x.Lowest; highest = x.Highest |})
+           sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; kind = s.Kind; group = s.Group; tags = s.Tags; mono = s.Mono; synth = s.Synth; lowest = s.Lowest; highest = s.Highest |}) |}
 
     /// Les arrangements à télécharger, le dernier joué d'abord. on : ce serveur en enregistre.
     member _.PageDownloads() =
@@ -1505,8 +1525,10 @@ type Service(config: Config, racine: string) =
         // le Moog ne joue qu'une note à la fois ; une version d'avant cette règle garde le sien
         let deja = arrangements.Find from |> Option.map (fun a -> a.Sounds) |> Option.defaultValue Map.empty
         let notes = lazy ((Midi.lire fichier).Pistes |> List.map (fun p -> p.Nom, fst (Midi.notes p)) |> Map.ofList)
+        let horsPartitions = Instrumentation.lireHorsPartitions racine
         for KeyValue(nom, s) in sons do
-            if SynthTone.supporte connus[s] && deja.TryFind nom <> Some s && not (notes.Value.TryFind voix[nom].Piste |> Option.forall Midi.monophonique) then
+            if horsPartitions.ContainsKey s && not (deja.Values |> Seq.contains s) then raise (Arrangements.Spectateur "Ce son n'est pas proposé pour les partitions.")
+            if SynthTone.monophonique connus[s] && deja.TryFind nom <> Some s && not (notes.Value.TryFind voix[nom].Piste |> Option.forall Midi.monophonique) then
                 raise (Arrangements.Spectateur(sprintf "Le Moog ne joue qu'une note à la fois : il ne peut pas jouer « %s », qui a des accords." voix[nom].Nom))
         let dosages = mix |> Map.map (fun nom d -> dosageBorne voix[nom] d) |> Map.filter (fun _ d -> d <> Instrumentation.dosageNeutre)
         let a, remplace = arrangements.Submit(cle m.Mid, from, swap, sons, dosages, max 50 (min 150 speed), author, owner, Arrangements.motsSurs keywords)
@@ -1584,7 +1606,7 @@ type Service(config: Config, racine: string) =
             Validation.sansRejouer racine m (fun () -> Instrumentation.enregistrerVersion racine (joue m) essai.Sounds essai.Mix)
             let ici = etat.Playing && (mouvementJoue |> Option.exists (fun x -> cle x.Mid = essai.Movement))
             let sonnait = entendu |> Option.exists (fun a -> a.Id = id)
-            if passageEnBoucle |> Option.exists (fun b -> b.Arrangement = id) then suivreBoucle essai.Movement 0
+            if passageEnBoucle |> Option.exists (fun b -> b.Arrangement = id) || versionsEnBoucle.TryFind essai.Movement = Some id then suivreBoucle essai.Movement 0
             arrangements.DropTrial id
             // ce qu'on entend est écrit dans le morceau : sa version, sans écart. Un relais le relit, pour que les curseurs repartent de là.
             if sonnait then
@@ -1601,7 +1623,7 @@ type Service(config: Config, racine: string) =
         let estLui (a: Arrangements.Arrangement option) = a |> Option.exists (fun a -> a.Id = id)
         let joue = etat.Playing && (estLui entendu || (etat.Mixing && estLui prepare) || relaisVers |> Option.exists estLui)
         let a = arrangements.Keep(id, author, joue)
-        if passageEnBoucle |> Option.exists (fun b -> b.Arrangement = id) then suivreBoucle a.Movement a.Id
+        if passageEnBoucle |> Option.exists (fun b -> b.Arrangement = id) || versionsEnBoucle.TryFind a.Movement = Some id then suivreBoucle a.Movement a.Id
         // les sons entendus ou préparés restent ceux d'avant tant qu'on n'y est pas passé
         let renomme (x: Arrangements.Arrangement option) = x |> Option.map (fun x -> if x.Id = id then { a with Sounds = x.Sounds; Mix = x.Mix } else x)
         entendu <- renomme entendu

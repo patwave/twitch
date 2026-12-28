@@ -395,6 +395,10 @@ let main args =
                 | Some e -> ctx.Response.WriteAsJsonAsync e
                 | None -> ctx.Response.WriteAsJsonAsync {| movement = "" |})) |> ignore
             app.MapGet("/api/music/clock", route (fun ctx -> ctx.Response.WriteAsJsonAsync(music.Hub.Horloges()))) |> ignore
+            // position dans la partition, comme /state de la vue, qui n'écoute que sur sa propre machine : le relais la lit ici (SCORE_URL)
+            app.MapGet("/api/music/score/state", route (fun ctx ->
+                let id, bar, fraction = View.currentPlace ()
+                ctx.Response.WriteAsJsonAsync {| id = id; bar = bar; fraction = fraction |})) |> ignore
             app.MapGet("/api/music/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync(fst (music.Snapshot())))) |> ignore
             app.MapPost("/api/music/play", route (fun ctx ->
                 task {
@@ -482,7 +486,8 @@ let main args =
                     Some({ Brightness = lire "brightness" n.Brightness; Attack = lire "attack" n.Attack; Length = lire "length" n.Length
                            Dynamics = lire "dynamics" n.Dynamics; Glide = lire "glide" n.Glide
                            LfoTarget = (match t.TryGetProperty "lfoTarget" with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> n.LfoTarget)
-                           LfoRate = lire "lfoRate" n.LfoRate; LfoDepth = lire "lfoDepth" n.LfoDepth; LfoRamp = lire "lfoRamp" n.LfoRamp; Movement = lire "movement" n.Movement }: Instrumentation.Tone)
+                           LfoRate = lire "lfoRate" n.LfoRate; LfoDepth = lire "lfoDepth" n.LfoDepth; LfoRamp = lire "lfoRamp" n.LfoRamp; Movement = lire "movement" n.Movement
+                           Tremolo = lire "tremolo" n.Tremolo; Speaker = lire "speaker" n.Speaker; Amp = lire "amp" n.Amp; Correction = lire "correction" n.Correction }: Instrumentation.Tone)
                 | _ -> None
             app.MapPost("/api/music/mix", route (fun ctx ->
                 task {
