@@ -74,6 +74,7 @@ Entrée, UDP 9000 :
 | `/lecteur/touche` | `i` canal, `i` pas de vélocité | force des notes d'une voix dans sa boîte : le niveau d'une main par rapport à l'autre |
 | `/lecteur/vstpreset` | `i` boîte, `s` fichier de preset | `program_read` : réglage du plugin, lu dès qu'il est ouvert |
 | `/lecteur/vstparam` | `i` boîte, `i` numéro du paramètre, `f` valeur 0 à 1 | `param_set` : tourne un bouton du plugin sous la note tenue, que relire un preset couperait |
+| `/lecteur/vstmouvement` | `i` boîte, `i` numéro du paramètre, `f` position, `f` ampleur | le contrôleur 27 des notes ouvre ce bouton au-dessus de sa position, de l'ampleur au plus ; ampleur 0 : rien |
 | `/lecteur/vstplugin` | `i` boîte, `s` méthode, un argument | message passé tel quel au `vstplugin~` de la boîte : `program_write <fichier>` (sauver son réglage) ; `vis 1` rouvre le plugin dans le processus de Pd, qui se fige quelques secondes, pour montrer sa fenêtre |
 | `/lecteur/salle` | `i` canal, `i` 0-127 | envoi de la voix vers la salle commune (toutes les voix : soundfont, SFZ, VST) |
 | `/lecteur/reponse` | `s` réponse impulsionnelle (chemin sous soundfonts, sans « -<fréquence>.wav ») | salle commune : charge `<chemin>-<fréquence de Pd>.wav` (stéréo) dans deux tables et la passe aux deux `[else/conv~]` ; `bank play` la tire de `halls.toml` |

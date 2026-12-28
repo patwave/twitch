@@ -62,9 +62,9 @@ Tunnel depuis le Mac, puis le dock comme en local : `ssh -x -N -L 3000:127.0.0.1
 ## La page des spectateurs
 
 « L'atelier des arrangements » : un spectateur se connecte avec Twitch, choisit un morceau, ses instruments et le mixage, puis envoie. Son
-arrangement signé passe juste après le morceau en cours ; une ligne l'annonce dans le chat. Un seul en attente par personne (un nouvel envoi
-remplace le précédent) ; il faut suivre la chaîne. Une voix jouée au Moog a son volet « Minimoog » (brillance, attaque, durée, glissé ; vibration : force, vitesse, rampe, ce qui vibre),
-gardé avec l'arrangement. Le compte de la chaîne (`CHAT_CHANNEL`) retrouve aussi ceux du dock dans « Mes arrangements » ; les nuances ne se règlent qu'au dock. La photo du Minimoog (`osc/page/moog.webp`, détourée) est de 1904.CC,
+arrangement signé passe juste après le morceau en cours ; une ligne l'annonce dans le chat. Un seul en attente par personne (le nouveau passe ;
+l'autre reste dans « Mes arrangements ») ; il faut suivre la chaîne. Une voix jouée au Moog a son volet « Minimoog » (brillance, attaque, durée, glissé, mouvement des notes longues ; vibration : force, vitesse, rampe, ce qui vibre),
+gardé avec l'arrangement. Le compte de la chaîne (`CHAT_CHANNEL`) retrouve aussi ceux du dock dans « Mes arrangements » ; « Modifier » y rouvre un arrangement dans l'établi, l'envoi remplace alors l'ancien, qui s'en va avec son MP3 (partir d'une version par « Partir de » en crée une autre) ; les nuances ne se règlent qu'au dock. La photo du Minimoog (`osc/page/moog.webp`, détourée) est de 1904.CC,
 CC BY 4.0, prise au SMEM : https://commons.wikimedia.org/wiki/File:Minimoog_Model_D_Synthesizer_at_SMEM_Playroom.jpg. Le dock le montre comme les autres et peut le supprimer.
 
 ```
@@ -111,7 +111,7 @@ connectée. Pd écrit la platine qui le joue (`/lecteur/record`), donc sans le m
 L'auteur d'un arrangement voit un encadré dans l'atelier quand son morceau passe : volume, réverbération, place, réglages du Moog et tempo
 (50 à 150 %), entendus aussitôt côté serveur, avec le retard du stream côté spectateur (la page le dit). Les instruments ne changent pas en route.
 
-- Rien n'est enregistré avant « Garder ces réglages », qui modifie son arrangement (même numéro, tempo compris) ; « Revenir à l'ancienne version »,
+- « Fermer » demande quoi faire de ce qui a changé. Rien n'est enregistré avant « Garder ces réglages », qui modifie son arrangement (même numéro, tempo compris) ; « Revenir à l'ancienne version »,
   une heure sans réponse ou un redémarrage du serveur : l'arrangement reste comme il était.
 - Seul le compte qui l'a envoyé peut le régler ; le compte de la chaîne règle ceux faits au dock.
 - La page envoie la dernière position des curseurs, dix fois par seconde au plus ; `/api/live` a son propre compteur, large, pour ne rien refuser à

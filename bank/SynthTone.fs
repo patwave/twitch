@@ -143,6 +143,56 @@ let gestes (avant: string) (apres: string) : (int * float) list option =
             else None
     with _ -> None
 
+/// Ce que Pd doit savoir pour ouvrir le filtre sous une note : numéro du bouton, sa position dans ce preset réglé, et de combien il monte au plus.
+/// À fond, deux octaves et demie.
+let mouvement (preset: string) (t: Tone) : (int * float * float) option =
+    try
+        let numero, position = boutons["cutoff"]
+        let cutoff = ((lireEtat (File.ReadAllBytes preset)).["params"].["cutoff"]).["f32"].GetValue<float>()
+        Some(numero, position cutoff, 0.25 * float t.Movement / 100.0)
+    with _ -> None
+
+/// Contrôleur qui porte la forme de l'ouverture dans les notes jouées (pd/vst.pd le lit) ; l'ampleur est à part, pour pouvoir la changer en direct.
+let controleurMouvement = 27uy
+
+/// Le filtre s'ouvre pendant une note longue et se referme avant sa fin, comme un archet ou un souffle. Rien sous 0,6 s, tout à partir de 2 s ;
+/// plus grand pour une note forte, et quand la suivante, liée ou presque, est plus forte (crescendo), moindre quand elle l'est moins.
+let respirer (canaux: Set<int>) (f: Midi.Fichier) : Midi.Fichier =
+    if canaux.IsEmpty then f else
+    let secondes = Midi.secondes f.Division (Midi.carteTempo f)
+    let doux a b x = (let u = max 0.0 (min 1.0 ((x - a) / (b - a))) in u * u * (3.0 - 2.0 * u))
+    let pistes =
+        f.Pistes |> List.map (fun p ->
+            let ns = Midi.notes p |> fst |> List.filter (fun n -> canaux.Contains n.Canal)
+            if ns.IsEmpty then p else
+            let controles =
+                [ for canal, notes in ns |> List.groupBy (fun n -> n.Canal) do
+                    let poser tick v = { Midi.Tick = tick; Midi.Ev = Midi.Canal(0xB0 ||| canal, [| controleurMouvement; byte v |]) }
+                    poser 0 0
+                    let notes = notes |> List.sortBy (fun n -> n.Debut) |> Array.ofList
+                    for i in 0 .. notes.Length - 1 do
+                        let n = notes[i]
+                        let suivante = if i + 1 < notes.Length then Some notes[i + 1] else None
+                        // le Moog ne tient qu'une note : la suivante coupe celle-ci
+                        let fin = match suivante with Some s when s.Debut > n.Debut -> min n.Fin s.Debut | _ -> n.Fin
+                        let duree = secondes fin - secondes n.Debut
+                        let elan =
+                            match suivante with
+                            | Some s when secondes s.Debut - secondes fin < 0.3 -> max 0.6 (min 1.4 (1.0 + float (s.Velocite - n.Velocite) / 40.0))
+                            | _ -> 1.0
+                        let ampleur = min 1.0 (doux 0.6 2.0 duree * (0.4 + 0.6 * float n.Velocite / 127.0) * elan)
+                        if ampleur > 0.02 && fin > n.Debut then
+                            let pas = max 2 (int (duree / 0.04))
+                            let mutable avant = 0
+                            for k in 1 .. pas do
+                                // au plus haut un peu après le milieu
+                                let v = int (round (127.0 * ampleur * sin (Math.PI * (float k / float pas) ** 1.3) ** 1.5))
+                                if v <> avant || k = pas then
+                                    avant <- v
+                                    poser (n.Debut + int (float (fin - n.Debut - 1) * float k / float pas)) (if k = pas then 0 else v) ]
+            { p with Evenements = p.Evenements @ controles |> List.sortBy (fun h -> h.Tick) })
+    { f with Pistes = pistes }
+
 /// Chemin de ce preset avec ces réglages (None : ceux du preset, avec les nuances par défaut). Un preset illisible est joué tel quel.
 let preset (chemin: string) (tone: Tone option) =
     let t = defaultArg tone toneNeutre

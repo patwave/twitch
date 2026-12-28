@@ -1405,7 +1405,7 @@ type Service(config: Config, racine: string) =
         let file = arrangements.Queue
         arrangements.All() |> List.filter (estASoi owner chaine) |> List.truncate 20
         |> List.map (fun a ->
-            {| id = a.Id; movement = a.Movement; title = titres.TryFind a.Movement |> Option.defaultValue a.Movement; plays = a.Plays; keywords = a.Keywords
+            {| id = a.Id; movement = a.Movement; title = titres.TryFind a.Movement |> Option.defaultValue a.Movement; plays = a.Plays; keywords = a.Keywords; created = a.Created
                ahead = (List.tryFindIndex ((=) a.Id) file |> Option.defaultValue -1)
                playing = (etat.Playing && (entendu |> Option.map (fun e -> e.Id)) = Some a.Id) |})
 
@@ -1489,12 +1489,14 @@ type Service(config: Config, racine: string) =
         with e -> eprintfn "live tuning: not saved: %s" e.Message
 
     /// Un arrangement entier, envoyé depuis la page. Tout est vérifié ici : la page peut envoyer n'importe quoi. Rend son titre, combien passent avant,
-    /// et s'il en remplace un qui attendait.
-    member this.Submit(movement: string, from: int, sounds: Map<string, string>, mix: Map<string, Instrumentation.Dosage>, speed: int, author: string, owner: string, keywords: string) =
+    /// et s'il en remplace un qui attendait. `swap` : il remplace sa version de départ, si elle est à lui.
+    member this.Submit(movement: string, from: int, swap: bool, chaine: bool, sounds: Map<string, string>, mix: Map<string, Instrumentation.Dosage>, speed: int, author: string, owner: string, keywords: string) =
         let m = this.Valide movement
         let fichier = joue m
         let originales = Instrumentation.voixPour racine fichier |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
         let connus = Instrumentation.lireCatalogue racine
+        if swap && not (arrangements.Find from |> Option.exists (fun a -> not (Arrangements.estEssai from) && estASoi owner chaine a)) then
+            raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
         for v in Seq.append (Map.toSeq sounds |> Seq.map fst) (Map.toSeq mix |> Seq.map fst) do
             if not (originales.ContainsKey v) then raise (Arrangements.Spectateur "Cette voix n'existe pas dans ce morceau.")
         for s in sounds.Values do if not (connus.ContainsKey s) then raise (Arrangements.Spectateur "Ce son n'existe pas.")
@@ -1507,7 +1509,8 @@ type Service(config: Config, racine: string) =
             if SynthTone.supporte connus[s] && deja.TryFind nom <> Some s && not (notes.Value.TryFind voix[nom].Piste |> Option.forall Midi.monophonique) then
                 raise (Arrangements.Spectateur(sprintf "Le Moog ne joue qu'une note à la fois : il ne peut pas jouer « %s », qui a des accords." voix[nom].Nom))
         let dosages = mix |> Map.map (fun nom d -> dosageBorne voix[nom] d) |> Map.filter (fun _ d -> d <> Instrumentation.dosageNeutre)
-        let a, remplace = arrangements.Submit(cle m.Mid, from, sons, dosages, max 50 (min 150 speed), author, owner, Arrangements.motsSurs keywords)
+        let a, remplace = arrangements.Submit(cle m.Mid, from, swap, sons, dosages, max 50 (min 150 speed), author, owner, Arrangements.motsSurs keywords)
+        if swap then enregistrements |> Option.iter (fun l -> l.Remove from)
         arrangementsChanges ()
         {| id = a.Id; title = m.Titre; ahead = (List.tryFindIndex ((=) a.Id) arrangements.Queue |> Option.defaultValue 0); replaced = remplace |}
 

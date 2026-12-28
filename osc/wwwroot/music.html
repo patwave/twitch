@@ -566,13 +566,14 @@ const PLAYING = [
 ].map(k => ({ ...k, playing: true, min: 0, max: v => v.play.max, text: n => n + ' %' }));
 // Son d'un synthé, en écarts autour de son preset (bank/SynthTone.fs) ; on l'entend en tirant le curseur.
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
-const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40 };
+const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0 };
 const TONE = [
   { key: 'brightness', name: 'Brightness', min: -100, text: signed, title: 'Dark to bright: the filter' },
   { key: 'attack', name: 'Attack', min: -100, text: signed, title: 'Sharp to soft: how slowly a note comes in' },
   { key: 'length', name: 'Length', min: -100, text: signed, title: 'Short and plucked to long and held' },
   { key: 'dynamics', name: 'Dynamics', min: 0, text: n => n + ' %', title: 'How much a stronger note is louder and brighter; 0 %: every note the same' },
   { key: 'glide', name: 'Glide', min: 0, text: n => n ? n + ' %' : 'preset', title: 'Slides from one note to the next' },
+  { key: 'movement', name: 'Movement', min: 0, text: n => n ? n + ' %' : 'off', title: 'Long notes open up, then close before they end, like a breath; short notes stay as they are' },
   { key: 'lfoDepth', name: 'LFO depth', min: 0, text: n => n ? n + ' %' : 'off', title: 'How strongly the LFO moves the sound' },
   { key: 'lfoRate', name: 'LFO speed', min: 0, text: n => (0.2 * 60 ** (n / 100)).toFixed(1) + ' Hz', title: 'How fast it swings' },
   { key: 'lfoRamp', name: 'LFO ramp', min: 0, text: n => (5 * (n / 100) ** 2).toFixed(1) + ' s', title: 'How long the LFO takes to come in after a new note' },

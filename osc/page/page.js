@@ -27,13 +27,14 @@ const nomSon = s => {
 };
 
 // Son d'un synthé, en écarts autour du son choisi (bank/SynthTone.fs). dynamics se règle au dock seulement : celui de la version de départ reste.
-const SON_NEUTRE = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40 };
+const SON_NEUTRE = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0 };
 const ecart = (moins, plus) => n => !n ? 'normale' : `${n < 0 ? moins : plus} ${Math.abs(n)}`;
 const REGLAGES = [
   ['brightness', 'Brillance', -100, ecart('sombre', 'brillante')],
   ['attack', 'Attaque', -100, ecart('nette', 'douce')],
   ['length', 'Durée', -100, ecart('courte', 'longue')],
   ['glide', 'Glissé', 0, n => n ? n + ' %' : 'normal'],
+  ['movement', 'Mouvement', 0, n => n ? n + ' %' : 'aucun', 'Les notes longues s’ouvrent, puis se referment, comme un souffle'],
 ];
 const nombre = n => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
 const VIBRATION = [   // vitesse et rampe : les formules de bank/SynthTone.fs
@@ -54,7 +55,7 @@ const propre = m => {
 
 let fichiers = null, recoit = false;
 let morceaux = [], voix = null, moi = { login: '' }, attente = 0;
-let brouillon = { movement: '', from: 0, sounds: {}, mix: {}, speed: 100, keywords: '' };
+let brouillon = { movement: '', from: 0, replace: false, sounds: {}, mix: {}, speed: 100, keywords: '' };
 try { const lu = JSON.parse(localStorage.getItem('draft')); if (lu && typeof lu.movement === 'string') brouillon = { ...brouillon, ...lu }; } catch { /* rien de gardé */ }
 const garder = () => { try { localStorage.setItem('draft', JSON.stringify(brouillon)); } catch { /* navigation privée */ } };
 
@@ -97,13 +98,14 @@ function montrerMorceaux() {
   if (!lignes.length) $('works').append(el('li', { className: 'soft' }, 'Rien trouvé.'));
 }
 
-async function ouvrir(movement, from, neuf) {
+// `replace` : ouvert par « Modifier », l'envoi remplacera cette version.
+async function ouvrir(movement, from, neuf, replace = false) {
   dire('');
   const v = await api(`voices?movement=${encodeURIComponent(movement)}&from=${from}`);
   voix = v;
   if (neuf) {
     // on part des sons et du mixage de la version choisie
-    brouillon = { movement, from, sounds: {}, mix: {}, speed: v.speed, keywords: brouillon.movement === movement ? brouillon.keywords : '' };
+    brouillon = { movement, from, replace, sounds: {}, mix: {}, speed: v.speed, keywords: brouillon.movement === movement ? brouillon.keywords : '' };
     for (const x of v.voices) {
       if (x.chosen) brouillon.sounds[x.voice] = x.chosen;
       const m = propre(x.mix);
@@ -166,7 +168,11 @@ const curseursMixage = (etabli, x, ensuite) => el('div', { className: 'sliders' 
 function voletSon(etabli, x, volet, change) {
   const regle = () => (etabli.reglages.mix[x.voice] || {}).tone, son = () => ({ ...SON_NEUTRE, ...regle() });
   const mettre = quoi => { regler(etabli, x, { tone: { ...son(), ...quoi } }); change(); origine.hidden = !regle(); };
-  const bouton = ([cle, nom, min, dit], ensuite) => curseur(nom, min, 100, son()[cle], dit, n => { mettre({ [cle]: n }); if (ensuite) ensuite(); });
+  const bouton = ([cle, nom, min, dit, aide], ensuite) => {
+    const c = curseur(nom, min, 100, son()[cle], dit, n => { mettre({ [cle]: n }); if (ensuite) ensuite(); });
+    if (aide) c.title = aide;
+    return c;
+  };
   const origine = el('button', { type: 'button', hidden: !regle() }, 'Son d’origine');
   origine.onclick = () => { regler(etabli, x, { tone: null }); change(); voletSon(etabli, x, volet, change); };
   const cible = el('select', {}, ...VIBRE.map(([v, nom]) => new Option(nom, v)));
@@ -229,6 +235,7 @@ function resumer() {
   const v = voix.voices.filter(change).length, tempo = brouillon.speed !== voix.speed, n = v + tempo;
   $('summary').textContent = [v && `${v} voix changée${v > 1 ? 's' : ''}`, tempo && 'tempo changé'].filter(Boolean).join(', ') || 'Rien de changé pour l’instant';
   $('send').disabled = !n;
+  $('send').textContent = brouillon.replace ? 'Remplacer' : 'Envoyer';
   $('edit').classList.toggle('ready', n > 0);
   if (!$('edit').hidden) etape(n ? 2 : 1);
 }
@@ -272,29 +279,48 @@ function montrerDirect() {
   // plus rien à régler : les curseurs partent ; ce qui a été réglé attend une réponse
   if (direct.id && !(libre && l.id === direct.id)) fermerDirect();
   $('live').hidden = !l || !(libre || l.changed);
+  document.querySelector('main').classList.toggle('tuning', !!direct.id);   // un seul établi à la fois : celui du brouillon se cache
   if ($('live').hidden) return;
   $('liveTitle').textContent = l.title;
   $('liveState').textContent = libre ? 'Votre arrangement passe en ce moment.' : 'Le réglage en direct est terminé. Gardez-vous ce que vous avez réglé ?';
-  $('liveOpen').hidden = !libre || !!direct.id;
+  $('liveOpen').hidden = !libre;
+  $('liveOpen').textContent = direct.id ? 'Fermer' : 'Régler en direct';
+  $('liveOpen').classList.toggle('primary', !direct.id);
   $('liveDelay').hidden = !libre;
   $('liveVoices').hidden = !direct.id;
-  $('liveEnd').hidden = !l.changed;
+  $('liveEnd').hidden = !l.changed || !!direct.id;   // curseurs ouverts : « Fermer » le demandera
 }
-const finirDirect = keep => essayer(async () => {
-  const ouvert = direct.id;
+const partiDirect = async () => { while (direct.envoi || direct.sale) await new Promise(fini => setTimeout(fini, 50)); };   // le dernier réglage est arrivé
+const finirDirect = async keep => {
   if (!keep) direct.sale = false;
-  while (direct.envoi || direct.sale) await new Promise(fini => setTimeout(fini, 50));   // le dernier réglage doit être arrivé
-  moi = await api('live/end', { id: moi.live.id, keep });
-  // les curseurs repartent de ce qu'on entend maintenant
-  if (ouvert && moi.live && moi.live.id === ouvert && moi.live.playing) await ouvrirDirect();
+  await partiDirect();
+  const id = moi.live.id;
+  moi = await api('live/end', { id, keep });
+  fermerDirect();
   montrerCompte();
+  // l'établi part de cet arrangement, sans rien de changé : il en montre les nouveaux réglages
+  if (keep && voix && brouillon.from === id && $('send').disabled) await ouvrir(brouillon.movement, id, true, brouillon.replace);
   dire(keep ? 'Gardé : votre arrangement passera comme ça la prochaine fois.' : 'Votre arrangement est comme avant.');
-});
-$('liveOpen').onclick = essayer(ouvrirDirect);
-$('liveKeep').onclick = finirDirect(true);
-$('liveBack').onclick = finirDirect(false);
+};
+// Ferme les curseurs ; s'ils ont changé quelque chose, demande d'abord quoi en faire. false : on continue à régler.
+async function rangerDirect() {
+  await partiDirect();
+  moi = await api('me');
+  if (moi.live && moi.live.changed) {
+    const d = $('closing');
+    d.returnValue = '';
+    const choix = await new Promise(fini => { d.onclose = () => fini(d.returnValue); d.showModal(); });
+    if (!choix) return false;
+    await finirDirect(choix === 'keep');
+  } else { fermerDirect(); montrerDirect(); }
+  return true;
+}
+$('liveOpen').onclick = essayer(() => direct.id ? rangerDirect() : ouvrirDirect());
+$('liveKeep').onclick = essayer(() => finirDirect(true));
+$('liveBack').onclick = essayer(() => finirDirect(false));
 
 // ---- 3. l'envoi, le compte
+const quand = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 function montrerCompte() {
   montrerDirect();
   $('login').hidden = !!moi.login || !moi.code;
@@ -326,11 +352,28 @@ function montrerCompte() {
       montrerCompte();
       await lireMorceaux();
     });
+    // rouvre l'arrangement dans l'établi ; s'il y est déjà, le travail en cours reste
+    const edite = el('button', { type: 'button', ariaLabel: 'Modifier : ' + a.title }, 'Modifier');
+    edite.onclick = essayer(async () => {
+      const la = voix && brouillon.replace && brouillon.from === a.id;
+      if (voix && !la && !$('send').disabled && edite.textContent !== 'Perdre les changements en cours ?') {
+        edite.textContent = 'Perdre les changements en cours ?'; setTimeout(() => { edite.textContent = 'Modifier'; }, 4000); return;
+      }
+      edite.textContent = 'Modifier';
+      if (direct.id && !await rangerDirect()) return;
+      if (la) { $('choose').hidden = true; $('edit').hidden = false; resumer(); }
+      else {
+        await ouvrir(a.movement, a.id, true, true);
+        $('keywords').value = brouillon.keywords = a.keywords.join(', ');
+        garder();
+      }
+      $('edit').scrollIntoView({ behavior: 'smooth' });
+    });
     const mots = el('input', { type: 'text', maxLength: 300, value: a.keywords.join(', '), placeholder: 'mots clés', ariaLabel: 'Mots clés : ' + a.title, autocomplete: 'off' });
     const garde = el('button', { type: 'button' }, 'Garder');
     garde.onclick = essayer(async () => { moi = await api('keywords', { id: a.id, keywords: mots.value }); montrerCompte(); await lireMorceaux(); dire('Mots clés gardés.'); });
     mots.onkeydown = e => { if (e.key === 'Enter') { mots.blur(); garde.click(); } };
-    return el('li', {}, el('span', {}, a.title, el('br'), el('span', { className: 'soft' }, ou), el('span', { className: 'words' }, mots, garde)), b);
+    return el('li', {}, el('span', {}, a.title, el('br'), el('span', { className: 'soft' }, `n° ${a.id}, ${quand(a.created)}, ${ou}`), el('span', { className: 'words' }, mots, garde)), el('span', { className: 'actions' }, edite, b));
   }));
 }
 
@@ -402,16 +445,19 @@ $('search').oninput = montrerMorceaux;
 $('keywords').oninput = () => { brouillon.keywords = $('keywords').value; garder(); };
 $('change').onclick = () => { $('edit').hidden = true; $('choose').hidden = false; etape(0); $('search').focus(); };
 $('from').onchange = essayer(() => ouvrir(brouillon.movement, +$('from').value, true));
-$('reset').onclick = essayer(() => ouvrir(brouillon.movement, brouillon.from, true));
+$('reset').onclick = essayer(() => ouvrir(brouillon.movement, brouillon.from, true, brouillon.replace));
 $('send').onclick = essayer(async () => {
   if (!moi.login) { if (!moi.code) await connecter(); dire('Connectez-vous avec Twitch, puis envoyez : votre travail est gardé.'); $('login').scrollIntoView({ behavior: 'smooth' }); return; }
   $('send').disabled = true;
   try {
-    const r = await api('submit', brouillon);
-    dire(r.replaced ? 'Il remplace celui qui attendait.' : r.ahead ? `Envoyé ! ${r.ahead} avant le vôtre.` : 'Envoyé ! C’est le prochain morceau.');
+    const r = await api('submit', brouillon), suite = r.ahead ? `${r.ahead} avant le vôtre.` : 'C’est le prochain morceau.';
+    const mot = brouillon.replace ? 'Remplacé ! ' + suite : r.replaced ? 'Envoyé ! Il passe à la place de celui qui attendait, resté dans « Mes arrangements ».' : r.ahead ? `Envoyé ! ${r.ahead} avant le vôtre.` : 'Envoyé ! C’est le prochain morceau.';
+    dire(mot);
     moi = await api('me');
     montrerCompte();
     await lireMorceaux();
+    // l'ancien n'existe plus : la suite se fait sur le nouveau
+    if (brouillon.replace) { const mots = brouillon.keywords; await ouvrir(brouillon.movement, r.id, true, true); $('keywords').value = brouillon.keywords = mots; garder(); dire(mot); }
   } finally { resumer(); }
 });
 

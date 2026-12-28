@@ -322,8 +322,8 @@ let main args =
                       Mine = fun qui -> box (music.PageMine(qui.Id, estLaChaine qui))
                       Downloads = fun () -> box (music.PageDownloads())
                       Download = music.PageDownload
-                      Submit = fun mouvement version sons mix tempo qui mots ->
-                        let r = music.Submit(mouvement, version, sons, mix, tempo, qui.Login, qui.Id, mots)
+                      Submit = fun mouvement version remplace sons mix tempo qui mots ->
+                        let r = music.Submit(mouvement, version, remplace, estLaChaine qui, sons, mix, tempo, qui.Login, qui.Id, mots)
                         if not r.replaced then Chat.say $"{qui.Login} a préparé un arrangement : {r.title}. On l'entend bientôt !"
                         box r
                       Live = fun qui -> music.LiveMine(qui.Id, estLaChaine qui)
@@ -482,7 +482,7 @@ let main args =
                     Some({ Brightness = lire "brightness" n.Brightness; Attack = lire "attack" n.Attack; Length = lire "length" n.Length
                            Dynamics = lire "dynamics" n.Dynamics; Glide = lire "glide" n.Glide
                            LfoTarget = (match t.TryGetProperty "lfoTarget" with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> n.LfoTarget)
-                           LfoRate = lire "lfoRate" n.LfoRate; LfoDepth = lire "lfoDepth" n.LfoDepth; LfoRamp = lire "lfoRamp" n.LfoRamp }: Instrumentation.Tone)
+                           LfoRate = lire "lfoRate" n.LfoRate; LfoDepth = lire "lfoDepth" n.LfoDepth; LfoRamp = lire "lfoRamp" n.LfoRamp; Movement = lire "movement" n.Movement }: Instrumentation.Tone)
                 | _ -> None
             app.MapPost("/api/music/mix", route (fun ctx ->
                 task {

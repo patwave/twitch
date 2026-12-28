@@ -1216,6 +1216,14 @@ type Etat =
       /// Facteur de rattrapage en cours (1 = aucun) : la position avance de Vitesse / 100 × Rattrapage
       Rattrapage: float }
 
+/// Le filtre des synthés suit leurs notes longues (SynthTone.respirer). En dernier : les notes ont alors leur durée et leur force jouées.
+let private respirerSynthes (voix: Voix[]) (chemin: string) =
+    let canaux = voix |> Array.filter (fun v -> SynthTone.supporte v.Rendu) |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1) |> Array.ofList) |> Set.ofArray
+    if canaux.IsEmpty then chemin else
+    let sortie = Path.Combine(Path.GetTempPath(), sprintf "bank-render-%s.mid" (Guid.NewGuid().ToString "N"))
+    Midi.ecrire sortie (SynthTone.respirer canaux (Midi.lire chemin))
+    sortie
+
 /// Donne une boîte à chaque plugin de ces voix. Au-delà de cinq à la fois, le reste joue dans la dernière boîte.
 let private attribuerBoites (voix: Voix[]) =
     let voulus = voix |> Array.filter (fun v -> v.Rendu.Vst <> "") |> Array.map boiteVoulue |> Array.distinct
@@ -1384,15 +1392,29 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         pd.Send("/lecteur/reponse", [ S s.Reponse ])
         printfn "   hall: %s (impulse response %s)" s.Nom s.Reponse
 
+    /// Combien le filtre du synthé s'ouvre pendant ses notes longues (0 : Pd n'y touche pas).
+    let envoyerMouvement (v: Voix) (tone: Tone option) =
+        if SynthTone.supporte v.Rendu then
+            SynthTone.mouvement (SynthTone.preset (Path.Combine(racine, v.Rendu.Preset)) tone) (defaultArg tone toneNeutre)
+            |> Option.iter (fun (numero, position, ampleur) -> pd.Send("/lecteur/vstmouvement", [ I(boiteDe v); I numero; F(float32 position); F(float32 ampleur) ]))
     /// Préréglage d'un plugin, avec les réglages de son de la voix.
     let envoyerPreset (v: Voix) (tone: Tone option) =
         let preset = Path.Combine(racine, v.Rendu.Preset)
-        if File.Exists preset then pd.Send("/lecteur/vstpreset", [ I(boiteDe v); S(if SynthTone.supporte v.Rendu then SynthTone.preset preset tone else preset) ])
+        if File.Exists preset then
+            pd.Send("/lecteur/vstpreset", [ I(boiteDe v); S(if SynthTone.supporte v.Rendu then SynthTone.preset preset tone else preset) ])
+            envoyerMouvement v tone
     /// Change les réglages de son pendant la lecture : par les boutons si c'est possible, la note tenue continue.
     let changerDeSon (v: Voix) (avant: Tone option) (apres: Tone option) =
         let preset = Path.Combine(racine, v.Rendu.Preset)
         match (if SynthTone.supporte v.Rendu then SynthTone.gestes (SynthTone.preset preset avant) (SynthTone.preset preset apres) else None) with
-        | Some gestes -> for numero, position in gestes do pd.Send("/lecteur/vstparam", [ I(boiteDe v); I numero; F(float32 position) ])
+        | Some gestes ->
+            for numero, position in gestes do pd.Send("/lecteur/vstparam", [ I(boiteDe v); I numero; F(float32 position) ])
+            envoyerMouvement v apres
+            // arrêté au milieu d'une note : le filtre revient où le preset le met
+            let ampleur (t: Tone option) = t |> Option.map (fun t -> t.Movement) |> Option.defaultValue 0
+            if ampleur avant > 0 && ampleur apres = 0 then
+                SynthTone.mouvement (SynthTone.preset preset apres) (defaultArg apres toneNeutre)
+                |> Option.iter (fun (numero, position, _) -> pd.Send("/lecteur/vstparam", [ I(boiteDe v); I numero; F(float32 position) ]))
         | None -> envoyerPreset v apres
     /// Ouvre le plugin dans sa boîte (sans effet s'il y est déjà), avec son préréglage.
     let ouvrirPlugin (v: Voix) (tone: Tone option) =
@@ -1551,7 +1573,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 extrait, start, finish
         let finTick = ref finDemandee   // aller ailleurs dans le morceau (Aller) lève la limite d'un extrait
         // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
-        let fichier = rendreTrilles voix.Value fichier |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value
+        let fichier = rendreTrilles voix.Value fichier |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value |> respirerSynthes voix.Value
         seance.Annoncer partition
         // l'autre platine (stream.pd) : le morceau précédent joue encore pendant qu'on prépare celui-ci
         let chargement = Diagnostics.Stopwatch.StartNew()
@@ -1612,7 +1634,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         let tick, mesure = vise |> Option.defaultValue (sortie, suivante)
                         let extrait = Path.Combine(Path.GetTempPath(), sprintf "bank-rejoin-%s.mid" (Guid.NewGuid().ToString "N"))
                         Midi.ecrire extrait (Excerpt.cut (separerSolos voix.Value midi fichierJoue |> separerParties voix.Value midi |> marquerLiaisons voix.Value midi |> respirerArchet voix.Value |> respirerPointsOrgue voix.Value midi |> jouerIntentions voix.Value |> tremblerAccords voix.Value |> signalerAlternances voix.Value |> rebondir voix.Value |> egaliserPrises voix.Value |> regrouperTremolos voix.Value |> animerBattements voix.Value |> jouerEnsemble voix.Value |> fixerPrises voix.Value |> resonnerCordes voix.Value |> placer (voixPlacees ())) tick finTick.Value)
-                        let rendu = rendreTrilles voix.Value extrait |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value
+                        let rendu = rendreTrilles voix.Value extrait |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value |> respirerSynthes voix.Value
                         // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts. Il efface aussi le
                         // volume et la place dans sfont~ (panic) : on les renvoie après
                         pd.Send("/lecteur/charger", [ S rendu ])

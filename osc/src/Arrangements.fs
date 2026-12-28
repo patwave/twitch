@@ -186,9 +186,9 @@ type Registre(chemin: string) =
                 essaiAttend <- false)
 
     /// Un arrangement entier, envoyé depuis la page par ce compte : ses sons et son mixage, ceux de l'origine compris. Il attend devant la playlist,
-    /// après ceux qu'on a envoyés avant lui. Un seul à la fois par compte : le nouveau prend la place de celui qui attendait encore. Rend aussi
-    /// s'il en a remplacé un.
-    member _.Submit(movement: string, base': int, sounds: Map<string, string>, mix: Map<string, Dosage>, speed: int, author: string, owner: string, keywords: string list) =
+    /// après ceux qu'on a envoyés avant lui. Un seul à la fois par compte : le nouveau prend la place de celui qui attendait encore, qui reste
+    /// à son auteur, hors de la file. Rend aussi s'il y en avait un. `swap` : il prend la place de sa version de départ, qui s'en va comme par Remove (à l'appelant de vérifier qu'elle est à lui).
+    member _.Submit(movement: string, base': int, swap: bool, sounds: Map<string, string>, mix: Map<string, Dosage>, speed: int, author: string, owner: string, keywords: string list) =
         lock verrou (fun () ->
             let origine =
                 if base' = 0 then None
@@ -212,10 +212,12 @@ type Registre(chemin: string) =
                 match ancien with
                 | Some id -> f.Queue |> List.map (fun x -> if x = id then a.Id else x)
                 | None ->
-                    let envoyes = f.Queue |> List.takeWhile (fun id -> match trouver id with Some x -> x.Owner <> "" | None -> false)
-                    envoyes @ [ a.Id ] @ List.skip envoyes.Length f.Queue
-            let items = f.Items |> List.map (fun x -> if Some x.Id = ancien then { x with Removed = true } else x)
-            ecrire { Next = f.Next + 1; Items = items @ [ a ]; Queue = file }
+                    let queue = if swap then f.Queue |> List.filter ((<>) base') else f.Queue
+                    let envoyes = queue |> List.takeWhile (fun id -> match trouver id with Some x -> x.Owner <> "" | None -> false)
+                    envoyes @ [ a.Id ] @ List.skip envoyes.Length queue
+            let part id = swap && id = base'
+            let items = f.Items |> List.map (fun x -> if part x.Id then { x with Removed = true } else x)
+            ecrire { Next = f.Next + 1; Items = items @ [ a ]; Queue = file |> List.filter (fun id -> id = a.Id || not (part id)) }
             a, ancien.IsSome)
 
     /// Son auteur l'a réglé pendant qu'il passait, et garde ces réglages : le même arrangement, avec un autre mixage et un autre tempo.

@@ -189,7 +189,8 @@ type Musique =
       Downloads: unit -> obj
       /// Le fichier d'un arrangement (son chemin) et le nom à lui donner
       Download: int -> string * string
-      Submit: string -> int -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> int -> User -> string -> obj
+      /// Le morceau, la version de départ, et si l'envoi la remplace
+      Submit: string -> int -> bool -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> int -> User -> string -> obj
       /// Son arrangement qui passe, ou dont les réglages en direct attendent sa réponse ; null : aucun
       Live: User -> obj
       LiveMix: int -> Map<string, Instrumentation.Dosage> -> int -> User -> unit
@@ -352,7 +353,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                 let n = Instrumentation.toneNeutre
                 Some { Brightness = entier t "brightness"; Attack = entier t "attack"; Length = entier t "length"; Dynamics = ou "dynamics" n.Dynamics
                        Glide = entier t "glide"; LfoTarget = texte t "lfoTarget"; LfoRate = ou "lfoRate" n.LfoRate
-                       LfoDepth = entier t "lfoDepth"; LfoRamp = ou "lfoRamp" n.LfoRamp }
+                       LfoDepth = entier t "lfoDepth"; LfoRamp = ou "lfoRamp" n.LfoRamp; Movement = entier t "movement" }
             | true, t when t.ValueKind <> JsonValueKind.Null -> raise (JsonException())
             | _ -> None
 
@@ -432,21 +433,28 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                 elif not (envois.Passe u.Id) then do! refuser ctx 429 "Six envois en dix minutes, c'est le maximum. Attendez un peu."
                 else
                     let sons = champs e "sounds" |> List.map (fun (k, v) -> k, (if v.ValueKind = JsonValueKind.String then v.GetString() else raise (JsonException()))) |> Map.ofList
-                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") sons (mixage e) (tempo e) u (motsCles e))
+                    let remplace = match e.TryGetProperty "replace" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") remplace sons (mixage e) (tempo e) u (motsCles e))
             })
         post "/api/live" (fun ctx ->
             task {
                 let u = connecte ctx
                 let! e = corps ctx
-                musique.LiveMix (entier e "id") (mixage e) (tempo e) u
-                do! repondre ctx 200 {| live = musique.Live u |}
+                // un compte banni ne suit plus la chaîne : il ne règle plus rien non plus
+                if not (suiveur u) then do! refuser ctx 403 "Il faut suivre la chaîne pour régler son arrangement en direct."
+                else
+                    musique.LiveMix (entier e "id") (mixage e) (tempo e) u
+                    do! repondre ctx 200 {| live = musique.Live u |}
             })
         post "/api/live/end" (fun ctx ->
             task {
                 let u = connecte ctx
                 let! e = corps ctx
-                musique.LiveEnd (entier e "id") (match e.TryGetProperty "keep" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false) u
-                do! repondre ctx 200 (moi u)
+                let garder = match e.TryGetProperty "keep" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                if garder && not (suiveur u) then do! refuser ctx 403 "Il faut suivre la chaîne pour garder ces réglages."
+                else
+                    musique.LiveEnd (entier e "id") garder u
+                    do! repondre ctx 200 (moi u)
             })
         post "/api/keywords" (fun ctx ->
             task {
