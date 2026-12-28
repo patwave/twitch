@@ -1,0 +1,14 @@
+/* Arborescence des morceaux (tree.js). Mêmes classes partout ; un thème donne ses couleurs par --tree-hover,
+   --tree-soft et --tree-playing. */
+ul.tree { list-style: none; margin: 0; padding: 0; }
+ul.tree li.folder { display: block; padding: 0; background: none; }
+ul.tree li.folder button { visibility: visible; display: flex; align-items: center; gap: 6px; width: 100%; min-height: 0; padding: 6px; border: 0; border-radius: 4px;
+  background: none; color: inherit; font: inherit; line-height: 1.4; font-weight: 600; text-align: left; cursor: pointer; }
+ul.tree li.folder button:hover { background: var(--tree-hover, rgba(128, 128, 128, .2)); }
+ul.tree li.folder.level1 button { font-weight: normal; }
+ul.tree li.playing .name { color: var(--tree-playing, #9ecbff); }
+ul.tree .arrow { flex: none; width: 14px; color: var(--tree-soft, #a0a0aa); }
+ul.tree .name { flex: 1; min-width: 0; }
+ul.tree .count { flex: none; color: var(--tree-soft, #a0a0aa); font-weight: normal; }
+ul.tree li.level1 { padding-left: 16px; }
+ul.tree li.level2 { padding-left: 32px; }

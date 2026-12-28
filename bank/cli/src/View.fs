@@ -27,15 +27,24 @@ let mutable private dernierAppel = DateTime.MinValue
 let private json (s: string) =
     "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n") + "\""
 
+/// L'arborescence des morceaux (tree.js, tree.css), le même fichier pour toutes les pages qui en montrent une.
+let fichierArbre (nom: string) =
+    use s = Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream nom
+    use r = new StreamReader(s, Encoding.UTF8)
+    r.ReadToEnd()
+
 let private page = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>bank play · score</title>
+<link rel="stylesheet" href="/tree.css"><script src="/tree.js"></script>
 <style>
   /* Thèmes : un jeu de couleurs chacun, choisi par ?theme=light dans l'adresse ; sans rien, clair sur noir.
      Ni blanc pur ni papier blanc : à l'écran, ils fatiguent les yeux. */
   :root { --paper: #000; --ink: #d9d3c5; --note: #a8a293; --desk: #000; --shadow: none; --bar: #161616; --bar-ink: #eee; --paused: #f0b040;
-          --highlight: rgba(255, 200, 40, .26); --cursor: #ff5a3c; }
+          --highlight: rgba(255, 200, 40, .26); --cursor: #ff5a3c;
+          --panel: #1e1f24; --panel-ink: #d9d3c5; --field: #15161a; --tree-hover: #2b2d34; --tree-soft: #a0a0aa; --tree-current: #33405f; --tree-playing: #9ecbff; }
   :root[data-theme="light"] { --paper: #d8cfbb; --ink: #1f1b14; --note: #1f1b14; --desk: #d8cfbb; --shadow: none; --bar: #222; --bar-ink: #eee;
-          --paused: #f0b040; --highlight: rgba(255, 200, 40, .28); --cursor: rgba(200, 40, 20, .8); }
+          --paused: #f0b040; --highlight: rgba(255, 200, 40, .28); --cursor: rgba(200, 40, 20, .8);
+          --panel: #cbc1ab; --panel-ink: #1f1b14; --field: #d8cfbb; --tree-hover: #bdb299; --tree-soft: #574f40; --tree-current: #b3a789; --tree-playing: #234a86; }
   body { margin: 0; font-family: system-ui, sans-serif; background: var(--desk); color: var(--ink); }
   header { position: sticky; top: 0; z-index: 2; background: var(--bar); color: var(--bar-ink); padding: 6px 14px;
            display: flex; gap: 18px; align-items: baseline; font-size: 15px; }
@@ -64,8 +73,23 @@ let private page = """<!DOCTYPE html>
   #hl { position: absolute; background: var(--highlight); border-radius: 3px; pointer-events: none;
         transition: all .12s ease-out; display: none; }
   #cursor { position: absolute; width: 2px; background: var(--cursor); pointer-events: none; display: none; }
+  /* choisir un morceau à lire ; sur la page du direct, le bouton n'apparaît que si une souris y bouge : jamais dans OBS */
+  #choose { display: none; padding: 1px 10px; border: 0; border-radius: 5px; background: #3c3f4a; color: #eee; font: inherit; cursor: pointer; }
+  :root[data-read] #choose, :root[data-mouse] #choose { display: block; }
+  :root[data-bare] #choose { display: none; }
+  #pieces { position: fixed; top: 0; left: 0; bottom: 0; z-index: 3; box-sizing: border-box; width: min(380px, 100vw); padding: 10px; overflow-y: auto;
+            background: var(--panel); color: var(--panel-ink); font-size: 14px; box-shadow: 0 0 24px rgba(0, 0, 0, .6); }
+  #pieces[hidden] { display: none; }
+  #pieces .top { display: flex; gap: 8px; margin-bottom: 8px; }
+  #pieces input { flex: 1; min-width: 0; padding: 6px; border-radius: 5px; border: 1px solid var(--tree-soft); background: var(--field); color: inherit; font: inherit; }
+  #pieces .top button { border: 0; border-radius: 5px; background: var(--tree-hover); color: inherit; cursor: pointer; }
+  #pieces a { display: block; padding: 5px 6px; border-radius: 4px; color: inherit; text-decoration: none; }
+  #pieces a:hover { background: var(--tree-hover); }
+  #pieces a[aria-current] { background: var(--tree-current); }
 </style></head>
-<body><header><span id="title">waiting for bank play…</span><span class="bar" id="bar"></span><span class="paused" id="paused"></span></header>
+<body><header><button id="choose" type="button">Pieces</button><span id="title">waiting for bank play…</span><span class="bar" id="bar"></span><span class="paused" id="paused"></span></header>
+<nav id="pieces" hidden><div class="top"><input id="filter" type="search" placeholder="Filter: title, composer" aria-label="Filter"><button id="closepieces" type="button" aria-label="Close">✕</button></div>
+<a id="playing" href="/">What is playing now</a><ul id="tree"></ul></nav>
 <div class="mask" id="above"></div><div class="mask" id="below"></div>
 <div id="pages"><div id="hl"></div><div id="cursor"></div></div>
 <script>
@@ -77,8 +101,38 @@ const bare = new URLSearchParams(location.search).has('bare');
 addEventListener('message', e => { if (bare && e.source === parent && ['dark', 'light'].includes(e.data && e.data.theme)) document.documentElement.dataset.theme = e.data.theme; });
 if (bare) { document.documentElement.dataset.bare = ''; document.getElementById('title').textContent = 'La partition arrive…'; }
 const pagesDiv = document.getElementById('pages'), hl = document.getElementById('hl'), cur = document.getElementById('cursor');
+// ?read=<fichier> : lire la partition d'un morceau, joué ou non ; s'il l'est, la page le suit
+const read = new URLSearchParams(location.search).get('read');
+if (read) document.documentElement.dataset.read = '';
+// le dock ouvre les morceaux dans cette page : elle garde son numéro d'un morceau à l'autre
+let pageId = '';
+if (read) { pageId = sessionStorage.getItem('page') || String(Math.random()).slice(2); sessionStorage.setItem('page', pageId); }
+addEventListener('mousemove', () => { document.documentElement.dataset.mouse = ''; }, { once: true });
+// choisir un morceau à lire
+const panel = document.getElementById('pieces'), filter = document.getElementById('filter'), showPieces = pieceTree(document.getElementById('tree'), 'folders');
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const address = file => { const q = new URLSearchParams(location.search); q.delete('read'); if (file) q.set('read', file); return '/' + (q.size ? '?' + q : ''); };
+let pieces = [];
+function renderPieces() {
+  const words = plain(filter.value).split(/\s+/).filter(Boolean);
+  showPieces(pieces.filter(p => words.every(w => plain(p.composer + ' ' + p.title).includes(w))).map(p => ({ composer: p.composer, group: p.group, current: p.file === read, line: () => {
+    const li = document.createElement('li'), a = document.createElement('a');
+    a.href = address(p.file); a.textContent = p.short; if (p.file === read) a.setAttribute('aria-current', 'page');
+    li.append(a); return li; } })), words.length > 0);
+}
+async function openPieces() {
+  panel.hidden = false; filter.focus();
+  document.getElementById('playing').href = address('');
+  try { pieces = await (await fetch('/pieces')).json(); } catch (e) { pieces = []; }
+  renderPieces();
+}
+document.getElementById('choose').onclick = () => { if (panel.hidden) openPieces(); else panel.hidden = true; };
+document.getElementById('closepieces').onclick = () => { panel.hidden = true; };
+filter.oninput = renderPieces;
+addEventListener('keydown', e => { if (e.key === 'Escape') panel.hidden = true; });
 let id = null, boxes = new Map(), parts = new Map(), last = null, shown = null;
 async function load(s) {
+  if (read) document.title = s.title;
   id = s.id; boxes.clear(); parts.clear(); lines.clear(); systemTop = null; shown = null;
   document.getElementById('title').textContent = s.title;
   // gravure ratée (bank play l'écrit dans le terminal) : le dire ici plutôt qu'une page blanche
@@ -202,7 +256,8 @@ function follow(n, b) {
 }
 async function poll() {
   try {
-    const s = await (await fetch('/state')).json();
+    const s = await (await fetch('/state' + (read ? '?read=' + encodeURIComponent(read) + '&page=' + pageId : ''))).json();
+    if (s.open && s.open !== read) { location.href = address(s.open); return; }
     if (s.version !== VERSION) { location.reload(); return; }
     if (s.id && s.id !== id) {
       await load(s); ajuster();
@@ -393,52 +448,6 @@ let private repondre (ctx: HttpListenerContext) (code: int) (typ: string) (corps
     ctx.Response.OutputStream.Write(corps, 0, corps.Length)
     ctx.Response.Close()
 
-let private servir (ctx: HttpListenerContext) =
-    let chemin = ctx.Request.Url.AbsolutePath
-    if chemin = "/" then repondre ctx 200 "text/html; charset=utf-8" (Encoding.UTF8.GetBytes(page.Replace("@VERSION@", version)))
-    elif chemin = "/state" then
-        dernierAppel <- DateTime.Now
-        let e = lock verrou (fun () -> etat)
-        let pages = String.Join(",", e.Pages |> List.map json)
-        let s = sprintf "{\"version\":%s,\"id\":%s,\"title\":%s,\"pages\":[%s],\"bar\":%d,\"fraction\":%s,\"paused\":%b,\"pending\":%b}"
-                    (json version) (json e.Id) (json e.Titre) pages e.Mesure (e.Fraction.ToString("0.000", Globalization.CultureInfo.InvariantCulture)) e.Pause e.Attente
-        repondre ctx 200 "application/json" (Encoding.UTF8.GetBytes s)
-    elif chemin.StartsWith "/svg/" then
-        let e = lock verrou (fun () -> etat)
-        let morceaux = chemin.Substring(5).Split('/') |> Array.map Uri.UnescapeDataString
-        // seulement une page du mouvement en cours, par son nom : rien d'autre du disque n'est servi
-        match morceaux with
-        | [| i; p |] when i = e.Id && List.contains p e.Pages ->
-            if p.EndsWith ".gz" then ctx.Response.Headers["Content-Encoding"] <- "gzip"
-            repondre ctx 200 "image/svg+xml" (File.ReadAllBytes(Path.Combine(e.Dossier, p)))
-        | _ -> repondre ctx 404 "text/plain" (Encoding.UTF8.GetBytes "not found")
-    else repondre ctx 404 "text/plain" (Encoding.UTF8.GetBytes "not found")
-
-/// Serveur déjà démarré dans ce processus (le serveur de musique enchaîne plusieurs lectures).
-let mutable private demarre = false
-
-/// Démarre le serveur (local seulement) et ouvre la page si aucune n'est déjà ouverte.
-let demarrer (ouvrir: bool) (port: int) =
-    if demarre then true else
-    let l = new HttpListener()
-    l.Prefixes.Add(sprintf "http://127.0.0.1:%d/" port)
-    try
-        l.Start()
-        let t = Threading.Thread((fun () ->
-                    while l.IsListening do
-                        try servir (l.GetContext()) with _ -> ()), IsBackground = true)
-        t.Start()
-        // une page déjà ouverte (bank play précédent) interroge /state toutes les 80 ms
-        Threading.Thread.Sleep 600
-        if ouvrir && (DateTime.Now - dernierAppel).TotalSeconds > 1.0 then
-            Diagnostics.Process.Start("open", sprintf "http://127.0.0.1:%d/" port) |> ignore
-        printfn "score view: http://127.0.0.1:%d/" port
-        demarre <- true
-        true
-    with e ->
-        eprintfn "score view unavailable (port %d): %s" port e.Message
-        false
-
 /// Empreinte des entrées de la gravure : source, corrections, score.patch, build.json, outils.
 let private empreinte (oeuvre: string) (outils: string list) =
     use sha = SHA256.Create()
@@ -602,3 +611,122 @@ let afficher (id: string) (titre: string) (dossier: string) (pages: string list)
 /// La mesure jouée et la position dans la mesure.
 let position (mesure: int) (fraction: float) (pause: bool) =
     lock verrou (fun () -> etat <- { etat with Mesure = mesure; Fraction = fraction; Pause = pause })
+
+// Lecture d'une partition sans la jouer (?read=<fichier>, le bouton Score du dock) : ni Pd ni lecteur, et la page du
+// direct, qu'OBS montre, ne change pas.
+
+/// Comment trouver un morceau par son nom de fichier : score.fsx, ses outils et la partition. Donné par le serveur de musique.
+let mutable chercher: string -> (string * string list * string) option = fun _ -> None
+
+/// Les morceaux qu'on peut lire, rangés. Donné par le serveur de musique.
+let mutable lister: unit -> Banque.Doctor.Rangement list = fun () -> []
+
+let private lus = Collections.Concurrent.ConcurrentDictionary<string, DateTime * Etat>()
+let private gravuresDemandees = Collections.Concurrent.ConcurrentDictionary<string, bool>()
+
+/// Partition demandée par une page de lecture, relue sur le disque toutes les 2 s au plus. Pas encore gravée, elle l'est à
+/// côté, une seule fois. Si c'est elle qu'on joue, la mesure en cours vient avec.
+let private aLire (fichier: string) =
+    let vide = { Id = "unknown"; Titre = "no such piece: " + fichier; Dossier = ""; Pages = []; Attente = false; Mesure = -1; Fraction = 0.0; Pause = false }
+    let trouve =
+        match lus.TryGetValue fichier with
+        | true, (quand, e) when DateTime.Now - quand < TimeSpan.FromSeconds 2.0 -> e
+        | _ ->
+            match chercher fichier with
+            | None -> vide
+            | Some(scoreFsx, outils, partition) ->
+                let dossier = dossierDe scoreFsx outils partition
+                let pages = pagesDe dossier
+                if pages.IsEmpty && gravure && gravuresDemandees.TryAdd(dossier, true) then
+                    Threading.Thread((fun () ->
+                        graverUne scoreFsx partition dossier
+                        gravuresDemandees[dossier] <- false), IsBackground = true).Start()
+                let attente = pages.IsEmpty && gravure && gravuresDemandees[dossier]
+                let e = { vide with Id = Path.GetFileName dossier + (if attente then "-pending" elif pages.IsEmpty then "-none" else "")
+                                    Titre = Banque.Doctor.enTete partition; Dossier = dossier; Pages = pages; Attente = attente }
+                lus[fichier] <- (DateTime.Now, e)
+                e
+    let joue = lock verrou (fun () -> etat)
+    if trouve.Dossier <> "" && joue.Dossier = trouve.Dossier then { trouve with Mesure = joue.Mesure; Fraction = joue.Fraction; Pause = joue.Pause }
+    else trouve
+
+// Pages de lecture ouvertes : numéro que se donne la page → première et dernière visite. Le bouton Score du dock réutilise la
+// dernière ouverte, où qu'elle soit (autre fenêtre, autre navigateur que le dock d'OBS).
+let private lecteurs = Collections.Concurrent.ConcurrentDictionary<string, DateTime * DateTime>()
+let private aOuvrir = Collections.Concurrent.ConcurrentDictionary<string, string>()
+
+/// Montre ce morceau dans la page de lecture déjà ouverte ; faux s'il n'y en a pas.
+let ouvrirDansLecteur (fichier: string) =
+    for KeyValue(page, (_, vue)) in lecteurs do
+        if (DateTime.Now - vue).TotalSeconds > 3.0 then lecteurs.TryRemove page |> ignore
+    match lecteurs |> Seq.sortByDescending (fun (KeyValue(_, (ouverte, _))) -> ouverte) |> Seq.tryHead with
+    | Some(KeyValue(page, _)) -> aOuvrir[page] <- fichier; true
+    | None -> false
+
+let private servir (ctx: HttpListenerContext) =
+    let chemin = ctx.Request.Url.AbsolutePath
+    if chemin = "/" then repondre ctx 200 "text/html; charset=utf-8" (Encoding.UTF8.GetBytes(page.Replace("@VERSION@", version)))
+    elif chemin = "/state" then
+        let lu = ctx.Request.QueryString["read"]
+        // une page de lecture ne compte pas comme la page qui suit bank play
+        if isNull lu then dernierAppel <- DateTime.Now
+        let e = if isNull lu then lock verrou (fun () -> etat) else aLire lu
+        let pages = String.Join(",", e.Pages |> List.map json)
+        // demandé par le dock pour cette page : dit une fois
+        let ouvrir =
+            match ctx.Request.QueryString["page"] with
+            | null -> ""
+            | page when page.Length > 40 -> ""
+            | page ->
+                let maintenant = DateTime.Now
+                lecteurs.AddOrUpdate(page, (maintenant, maintenant), fun _ (ouverte, _) -> ouverte, maintenant) |> ignore
+                match aOuvrir.TryRemove page with
+                | true, f -> f
+                | _ -> ""
+        let s = sprintf "{\"version\":%s,\"id\":%s,\"title\":%s,\"pages\":[%s],\"bar\":%d,\"fraction\":%s,\"paused\":%b,\"pending\":%b,\"open\":%s}"
+                    (json version) (json e.Id) (json e.Titre) pages e.Mesure (e.Fraction.ToString("0.000", Globalization.CultureInfo.InvariantCulture)) e.Pause e.Attente (json ouvrir)
+        repondre ctx 200 "application/json" (Encoding.UTF8.GetBytes s)
+    elif chemin = "/tree.js" then repondre ctx 200 "text/javascript; charset=utf-8" (Encoding.UTF8.GetBytes(fichierArbre "tree.js"))
+    elif chemin = "/tree.css" then repondre ctx 200 "text/css; charset=utf-8" (Encoding.UTF8.GetBytes(fichierArbre "tree.css"))
+    elif chemin = "/pieces" then
+        let l = lister () |> List.map (fun r -> sprintf "{\"file\":%s,\"title\":%s,\"short\":%s,\"composer\":%s,\"group\":%s}" (json (Path.GetFileName r.Mouvement.Mid)) (json r.Mouvement.Titre) (json r.Court) (json r.Compositeur) (json r.Groupe))
+        repondre ctx 200 "application/json" (Encoding.UTF8.GetBytes("[" + String.Join(",", l) + "]"))
+    elif chemin.StartsWith "/svg/" then
+        let morceaux = chemin.Substring(5).Split('/') |> Array.map Uri.UnescapeDataString
+        let montres = lock verrou (fun () -> etat) :: [ for KeyValue(_, (_, e)) in lus -> e ]
+        // seulement une page du mouvement en cours ou d'un mouvement lu, par son nom : rien d'autre du disque n'est servi
+        let trouve =
+            match morceaux with
+            | [| i; p |] -> montres |> List.tryFind (fun e -> e.Id = i && List.contains p e.Pages) |> Option.map (fun e -> Path.Combine(e.Dossier, p))
+            | _ -> None
+        match trouve with
+        | Some fichier ->
+            if fichier.EndsWith ".gz" then ctx.Response.Headers["Content-Encoding"] <- "gzip"
+            repondre ctx 200 "image/svg+xml" (File.ReadAllBytes fichier)
+        | None -> repondre ctx 404 "text/plain" (Encoding.UTF8.GetBytes "not found")
+    else repondre ctx 404 "text/plain" (Encoding.UTF8.GetBytes "not found")
+
+/// Serveur déjà démarré dans ce processus (le serveur de musique enchaîne plusieurs lectures).
+let mutable private demarre = false
+
+/// Démarre le serveur (local seulement) et ouvre la page si aucune n'est déjà ouverte.
+let demarrer (ouvrir: bool) (port: int) =
+    if demarre then true else
+    let l = new HttpListener()
+    l.Prefixes.Add(sprintf "http://127.0.0.1:%d/" port)
+    try
+        l.Start()
+        let t = Threading.Thread((fun () ->
+                    while l.IsListening do
+                        try servir (l.GetContext()) with _ -> ()), IsBackground = true)
+        t.Start()
+        // une page déjà ouverte (bank play précédent) interroge /state toutes les 80 ms
+        Threading.Thread.Sleep 600
+        if ouvrir && (DateTime.Now - dernierAppel).TotalSeconds > 1.0 then
+            Diagnostics.Process.Start("open", sprintf "http://127.0.0.1:%d/" port) |> ignore
+        printfn "score view: http://127.0.0.1:%d/" port
+        demarre <- true
+        true
+    with e ->
+        eprintfn "score view unavailable (port %d): %s" port e.Message
+        false

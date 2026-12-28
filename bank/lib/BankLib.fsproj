@@ -39,6 +39,12 @@
     <Compile Include="Player.fs" />
   </ItemGroup>
 
+  <!-- l'arborescence des morceaux, servie telle quelle au dock, à la partition et à la page des spectateurs -->
+  <ItemGroup>
+    <EmbeddedResource Include="../cli/src/tree.js" LogicalName="tree.js" />
+    <EmbeddedResource Include="../cli/src/tree.css" LogicalName="tree.css" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Tomlyn" Version="0.19.0" />
   </ItemGroup>

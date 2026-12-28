@@ -367,6 +367,7 @@ let private rattrapageMax = 0.02
 let suivre (config: Config) =
     let racine = Lieux.racine (if config.Music.Bank = "" then None else Some config.Music.Bank)
     View.demarrer false config.Music.ScorePort |> ignore
+    Player.lirePartitions racine
     View.gravure <- config.Music.Engrave
     Player.graverDavance (Doctor.mouvementsDe racine |> List.map (fun m -> m.Mid))
     if config.Music.Tunnel <> "" then

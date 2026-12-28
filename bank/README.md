@@ -29,7 +29,7 @@ bank play 1 --marker A          # seulement la partie A (jusqu'au repère suivan
 bank status                     # à jour, périmé, retouché à la main
 bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
 bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
-bank validate 1-3               # valide des mouvements ; l'œuvre passe dans validated/ quand tous le sont
+bank validate 1-3               # valide des mouvements, tels qu'on les a entendus ; l'œuvre passe dans validated/ quand tous le sont
 bank unvalidate 2               # retour à valider (l'œuvre revient dans to-validate/)
 bank info 26                    # ce que dit le descriptif : description, programme, voix, passages (repère, mesures, intention)
 bank play 17 --passage 2        # un passage de bank info (son rang ou son repère, ou 2-4) ; --bars 5-27 : des mesures
@@ -88,6 +88,20 @@ dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour éc
 | `Phrase.fs` | contre l'effet machine : mesure, notes d'appui (dissonance résolue), notes répétées (forme sur toute la série : tiré / poussé, montée vers la note qui change), liaison de deux notes (la seconde plus légère), figuration qui suit la ligne (« high loud » du KTH), ponctuation et sauts (règles du KTH : micro-respiration en fin de groupe, note détachée avant un grand intervalle), longueurs, notes répétées alternées sur un canal jumeau (11 à 16, comme tiré / poussé ; `bank play` lui donne le son, le volume et la coupure de sa voix), variation lente bornée | `[phrase]`, `[appui]` |
 | `Ornaments.fs` | trilles (départ supérieur appuyé, accélération, tour, sauf devant un silence : le trille finit sur la note écrite) et mordants, en temps réel ; chaque trille est marqué legato (contrôleur 68 et méta `trill <note>`) pour que `bank play` le rende selon le son ; arpèges (`\arpeggio`) égrenés du grave à l'aigu, à travers les deux mains quand elles sont marquées ensemble | `[ornaments.*]` |
 | `Pedal.fs` | pédale de résonance (contrôleur 64) déduite de l'harmonie pour les voix `pedal = "auto"` : syncopée, relevée avec l'attaque de chaque nouvelle harmonie, levée aux silences | `[pedal]` |
+
+Synthés : une fiche `<banque>/synths/<nom>.toml` (les boutons du Minimoog) donne le preset CA-72 `presets/<nom>.vstpreset`. Le Minimoog
+UADx ne sert que d'étalon à cet accord (l'outil en a besoin) : aucun son du catalogue ne l'utilise. `synthsheet.fsx` tire la fiche d’un preset UADx.
+
+```sh
+dotnet fsi bank/synthsheet.fsx <preset>.vstpreset <banque>/synths/<nom>.toml
+dotnet fsi bank/synthtwin.fsx <banque>/synths/<nom>.toml --listen <dossier>   # une minute environ
+```
+
+Presets d'usine de CA-72 : `synthpresets.fsx` les récupère tous, les met au même niveau et affiche leurs entrées de catalogue.
+
+```sh
+dotnet fsi bank/synthpresets.fsx <banque> <presets.toml de CA-72>   # une minute environ
+```
 
 Pour comparer à un enregistrement : `dotnet fsi bank/audioalign.fsx <mouvement>.mid <mouvement>.played.mid <audio>` aligne
 l'enregistrement sur la partition (chroma et DTW, décodage par `ffmpeg`) et donne, mesure par mesure, sa durée et son niveau

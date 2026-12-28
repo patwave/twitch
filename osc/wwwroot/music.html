@@ -6,6 +6,8 @@
   <title>Music</title>
   <!-- Dock d'OBS (Docks > Docks de navigateur personnalisés) : pilote le serveur de musique (src/Music.fs).
        Étroit et sombre comme les docks d'OBS ; aucune bibliothèque. -->
+  <link rel="stylesheet" href="tree.css">
+  <script src="tree.js"></script>
   <style>
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -35,10 +37,22 @@
     li .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     li .d { color: #a0a0aa; flex: none; }
     li.todo .t { color: #a0a0aa; }
+    #bank li.piece { flex-wrap: wrap; } #bank li.piece .t { min-width: 0; flex-basis: 0; }
+    li .refused { flex-basis: 100%; color: #ff7b72; font-size: 12px; white-space: normal; }
     li button { flex: none; padding: 0 8px; font-size: 11px; line-height: 18px; }
     li.todo button { background: #2e8b57; } li.todo button:hover { background: #267a4b; }
     /* remettre à valider : discret, seulement sous la souris */
     li:not(.todo) button { visibility: hidden; } li:not(.todo):hover button { visibility: visible; }
+    /* onglets */
+    .tabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 2px solid #3c3f4a; }
+    .tabs button { background: none; color: #a0a0aa; border-radius: 5px 5px 0 0; }
+    .tabs button:hover { background: #2b2d34; }
+    .tabs button[aria-selected=true] { background: #3c3f4a; color: #fff; font-weight: 600; }
+    #trouble { color: #ff7b72; }
+    body:not([data-tab=stream]) [data-view=stream], body:not([data-tab=practice]) [data-view=practice], body:not([data-tab=sounds]) [data-view=sounds],
+    body:not([data-tab=practice]) li a.score { display: none; }
+    li a.score { flex: none; padding: 0 8px; border-radius: 5px; background: #4f6bed; color: #fff; font-size: 11px; line-height: 18px; text-decoration: none; }
+    li a.score:hover { background: #3f5bdd; }
     .work { color: #7d7d88; font-size: 11px; padding: 8px 6px 2px; text-transform: none; }
     .relay { font-size: 12px; color: #a0a0aa; }
     .relay span { flex: 1; }
@@ -89,16 +103,16 @@
     li .arr { color: #e3b341; flex: none; font-size: 11px; }
     .voice.part { margin-left: 14px; padding-left: 8px; border-left: 2px solid #3c3f4a; }
     .voice .solo, .voice .remove { flex: none; margin-left: 6px; padding: 0 6px; font-size: 11px; }
+    .voice .pick { display: flex; gap: 4px; margin-top: 2px; } .voice .pick button { flex: none; padding: 1px 8px; font-size: 12px; }
+    .voice .pick .sound { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 6px; padding: 4px 8px; text-align: left; overflow-wrap: anywhere; }
+    .voice .findsound { width: 100%; margin-top: 4px; box-sizing: border-box; }
+    .voice .sounds { margin: 4px 0 8px; border: 1px solid #3c3f4a; border-radius: 5px; padding: 2px; }
+    .voice .sounds li.piece { padding-top: 0; padding-bottom: 0; }
+    .voice .sounds li.piece button { visibility: visible; flex: 1; padding: 4px 6px; background: none; font-size: 12px; text-align: left; }
     .voice select { width: 100%; margin-top: 2px; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
   </style>
 </head>
 <body>
-  <div class="row relay"><span id="relay">Server: …</span><button id="relaybtn" style="flex:none;padding:4px 10px" disabled>…</button></div>
-  <div class="row relay" id="delayrow" hidden><span>Server music delay at cut: <b id="delay">…</b> ms</span><button id="delaydown" style="flex:none;padding:4px 10px">−</button><button id="delayup" style="flex:none;padding:4px 10px">+</button></div>
-  <div class="row relay" id="audiorow" hidden><span title="Pd's audio buffer: larger hides the short freezes when instruments load. The score is delayed by the same amount.">Pd audio delay: <b id="audiodelay">…</b> ms <span id="audionote"></span></span><button id="audiodown" style="flex:none;padding:4px 10px">−</button><button id="audioup" style="flex:none;padding:4px 10px">+</button></div>
-  <div class="row relay" id="chatrow" hidden><span id="chat">Chat: …</span><button id="chatbtn" style="flex:none;padding:4px 10px">Connect</button></div>
-  <div class="load" id="load" hidden></div>
-  <div class="load" id="clock" hidden></div>
   <div class="now" id="now"><div class="meta">Connecting…</div></div>
 
   <div class="row">
@@ -113,11 +127,19 @@
     <span class="vol" id="volval">85</span>
     <label title="Output limiter of the Pd on this computer (-3 dB, ratio 20). Off: no compression, for comparing by ear; only the safety clip at full scale stays."><input type="checkbox" id="limiter" checked disabled> Limiter</label>
   </div>
-  <div class="row" id="temporow" title="Tempo of the piece being played, for listening or practising: nothing is saved, and the next piece is back at 100 %. Double-click: 100 %" hidden>
-    <span>Tempo</span>
-    <input type="range" id="tempo" min="50" max="150" step="1" value="100" disabled>
-    <span class="vol" id="tempoval" style="width:6.5em">100 %</span>
+  <!-- trois vues : ce qui sert au direct, au travail d'un morceau, aux sons ; le lecteur au-dessus et la liste dessous ne bougent pas -->
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="stream">Stream<span id="trouble" title="The chat or the server needs a look" hidden> ●</span></button>
+    <button role="tab" data-tab="practice">Practice</button>
+    <button role="tab" data-tab="sounds">Sounds</button>
   </div>
+  <div data-view="stream">
+  <div class="row relay"><span id="relay">Server: …</span><button id="relaybtn" style="flex:none;padding:4px 10px" disabled>…</button></div>
+  <div class="row relay" id="delayrow" hidden><span>Server music delay at cut: <b id="delay">…</b> ms</span><button id="delaydown" style="flex:none;padding:4px 10px">−</button><button id="delayup" style="flex:none;padding:4px 10px">+</button></div>
+  <div class="row relay" id="audiorow" hidden><span title="Pd's audio buffer: larger hides the short freezes when instruments load. The score is delayed by the same amount.">Pd audio delay: <b id="audiodelay">…</b> ms <span id="audionote"></span></span><button id="audiodown" style="flex:none;padding:4px 10px">−</button><button id="audioup" style="flex:none;padding:4px 10px">+</button></div>
+  <div class="row relay" id="chatrow" hidden><span id="chat">Chat: …</span><button id="chatbtn" style="flex:none;padding:4px 10px">Connect</button></div>
+  <div class="load" id="load" hidden></div>
+  <div class="load" id="clock" hidden></div>
   <div id="playlist" hidden></div>
   <div id="conversation">
     <label class="switch"><input type="checkbox" id="conversationOn"> <b>Follow the chat</b></label>
@@ -126,6 +148,13 @@
   </div>
   <div class="row relay" id="themerow" title="Colours of the stage page (stage.html); !theme in the chat does the same" hidden><span>Theme</span><select id="theme" style="flex:none"><option value="dark">Dark</option><option value="light">Light</option></select></div>
   <div class="row relay" id="alertrow" title="Shows a made-up alert on the stage page (stage.html)"><span>Alert test</span><button data-alert="follow" style="flex:none;padding:4px 8px">Follow</button><button data-alert="subscribe" style="flex:none;padding:4px 8px">Sub</button><button data-alert="gift" style="flex:none;padding:4px 8px">Gift</button><button data-alert="raid" style="flex:none;padding:4px 8px">Raid</button><button data-alert="tip" style="flex:none;padding:4px 8px">Tip</button></div>
+  </div>
+  <div data-view="practice">
+  <div class="row" id="temporow" title="Tempo of the piece being played, for listening or practising: nothing is saved, and the next piece is back at 100 %. Double-click: 100 %" hidden>
+    <span>Tempo</span>
+    <input type="range" id="tempo" min="50" max="150" step="1" value="100" disabled>
+    <span class="vol" id="tempoval" style="width:6.5em">100 %</span>
+  </div>
   <details class="sounds" id="passages" hidden>
     <summary>Passages: <b id="passagecount"></b></summary>
     <div id="passagelist"></div>
@@ -136,6 +165,9 @@
     <form class="mark" id="tempoadd"><span class="where">+ from bar</span><input type="number" id="tempobar" min="1" step="1" title="The new tempo starts at this bar and holds until the next marking"><input type="text" inputmode="decimal" id="tempobeat" placeholder="beat 1" title="Beat of the bar, 1 if left empty; decimals are fine: 2.5 is halfway between beats 2 and 3 (in 6/8, 9/8 and 12/8 a beat is a dotted quarter)"><span class="what"></span><input type="text" inputmode="decimal" id="tempobpm" placeholder="tempo"><button>Add</button></form>
     <div class="mark" id="temporow2" hidden><span id="temporesult" role="status"></span><button id="undotempo" title="Puts back what this bar had before">Undo</button></div>
   </details>
+    <div class="hint" id="practicehint">Score opens a piece to read, without playing it: Pd is not needed. Click a movement for its passages and tempo markings.</div>
+  </div>
+  <div data-view="sounds">
   <details class="sounds" id="sounds" open>
     <summary>Sounds and mix: <b id="soundtitle">click a movement below</b></summary>
     <div id="arranging" hidden>
@@ -156,6 +188,7 @@
       </div>
     </div>
   </details>
+  </div>
   <div class="row">
     <input type="text" id="what" placeholder="To play: 28-39 1 12, Winter, vivaldi chasse">
     <label><input type="checkbox" id="loop"> loop</label>
@@ -181,6 +214,17 @@ const post = (path, body) =>
 
 const duration = s => { const m = Math.floor(s / 60), r = Math.round(s % 60); return m + ':' + String(r).padStart(2, '0'); };
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// l'onglet choisi reste le même d'une ouverture du dock à l'autre
+function showTab(name) {
+  if (!document.querySelector(`[data-view=${name}]`)) name = 'stream';
+  document.body.dataset.tab = name; localStorage.setItem('tab', name);
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+showTab(['stream', 'practice', 'sounds'].includes(localStorage.getItem('tab')) ? localStorage.getItem('tab') : 'stream');
+// une panne se voit aussi depuis les autres onglets
+const renderTrouble = () => { $('trouble').hidden = !(relay && relay.configured && relay.broadcasting === null) && !(!$('chatrow').hidden && $('chat').querySelector('.off')); };
 
 function showError(msg) {
   const now = $('now');
@@ -474,21 +518,12 @@ function renderVoices() {
   $('version').innerHTML = `<option value="0">Original</option>` +
     (trial && trial.movement === voices.movement ? `<option value="${trial.id}" ${trial.id === voices.arrangement ? 'selected' : ''}>Trial, not saved</option>` : '') + arrangements.filter(a => a.movement === voices.movement).map(a =>
     `<option value="${a.id}" ${a.id === voices.arrangement ? 'selected' : ''}>A${a.id} · ${esc(a.signature)}</option>`).join('');
-  const missing = (v, s) => s.lowest >= 0 && v.lowest >= 0 && (v.lowest < s.lowest || v.highest > s.highest);
   // un passage réglé à part juste sous sa voix
   const ordered = voices.voices.filter(v => !v.of).flatMap(v => [v, ...voices.voices.filter(p => p.of === v.voice)]);
   const passageName = p => (p.mark ? p.mark + ' · ' : '') + 'bars ' + p.bars;
   const canSolo = !!state && state.soloVoice !== undefined;   // un serveur d'avant ce bouton ne la donne pas
   $('voices').innerHTML = ordered.map(v => {
-    // la famille de la voix d'abord
     const wanted = v.chosen || v.sound;
-    const families = [v.family, ...voices.families.filter(f => f !== v.family)];
-    const options = families.map(f => {
-      const sounds = voices.sounds.filter(s => s.family === f);
-      return sounds.length ? `<optgroup label="${esc(f)}">` + sounds.map(s =>
-        `<option value="${esc(s.sound)}" ${s.sound === wanted ? 'selected' : ''}>${esc(s.sound)}` +
-        `${s.sound === v.sound ? ' (original)' : ''}${missing(v, s) ? ' ⚠ some notes out of range' : ''}</option>`).join('') + '</optgroup>' : '';
-    }).join('');
     const state = v.playing && v.playing !== wanted ? `now playing: ${esc(v.playing)}` : v.chosen ? '<span class="next">changed</span>' : '';
     const knobs = [...KNOBS, ...(v.play ? PLAYING : [])];
     const free = v.of ? [] : (voices.passages || []).filter(p => (!v.passages || v.passages.includes(p.bars)) && !voices.voices.some(x => x.of === v.voice && x.bars === p.bars));
@@ -496,14 +531,52 @@ function renderVoices() {
       free.map(p => `<option value="${esc(p.bars)}">${esc(passageName(p))}</option>`).join('') + '</select>' : '';
     const remove = v.removable ? `<button class="remove" data-removepassage="${esc(v.voice)}" title="Remove this passage: its notes go back to the voice">✕</button>` : '';
     const solo = canSolo ? `<button class="solo" data-solo="${esc(v.voice)}" title="Hear this voice alone, until the next piece; nothing is saved">Solo</button>` : '';
-    return `<div class="voice${v.of ? ' part' : ''}">${esc(v.name)}${solo}${remove} <span class="state">${state}</span><select data-voice="${esc(v.voice)}">${options}</select>` +
+    return `<div class="voice${v.of ? ' part' : ''}">${esc(v.name)}${solo}${remove} <span class="state">${state}</span><div class="pick"><button data-step="-1" data-for="${esc(v.voice)}" title="Previous sound; heard at the next bar if this piece is playing">◀</button><button class="sound" data-pick="${esc(v.voice)}" aria-expanded="${picking === v.voice}" title="Choose a sound by type">${esc(wanted)}<span>▾</span></button><button data-step="1" data-for="${esc(v.voice)}" title="Next sound; heard at the next bar if this piece is playing">▶</button>` +
+      '</div>' + (picking === v.voice ? `<input type="search" class="findsound" placeholder="Find a sound: bass, glide, strings…" aria-label="Find a sound" value="${esc(soundSearch)}"><ul class="sounds"></ul>` : '') +
       knobs.map(k => {
         const base = k.base(v), at = valueOf(k, v);
         return `<div class="level"><span>${k.name}</span><input type="range" data-knob="${k.key}" data-of="${esc(v.voice)}" data-base="${base}" min="${typeof k.min === 'function' ? k.min(v) : k.min}" max="${k.max(v)}" step="1" value="${at}" title="${k.title}${k.playing ? `, and never more than ${k.limit(v)} ms with this sound` : ''}; double-click: back to the ${k.playing ? 'sound' : 'piece'}'s own"><output>${k.text(at)}</output></div>`;
       }).join('') + addPassage + `</div>`;
   }).join('');
+  showSounds();
   markSolo();
   if (held) $('voices').querySelector(`[data-knob="${held}"][data-of="${CSS.escape(heldVoice)}"]`)?.focus({ preventScroll: true });   // le clavier continue sur le même curseur
+}
+// Choix d'un son en arborescence, repliée à chaque ouverture (le dossier du son actuel est en couleur) : type, puis famille ou synthé, puis son. Un clic le fait entendre ; la liste reste ouverte.
+let picking = '', soundSearch = '';
+const kindOf = s => s.kind || 'Samples', groupOf = s => s.group || s.family;   // un cerveau d'avant ce rangement ne donne que la famille
+const soundNamed = name => voices.sounds.find(s => s.sound === name);
+function showSounds() {
+  const list = $('voices').querySelector('ul.sounds');
+  if (!list) return;
+  const v = voices.voices.find(v => v.voice === picking), wanted = v.chosen || v.sound;
+  const order = s => { const i = voices.families.indexOf(s.family); return i < 0 ? voices.families.length : i; };
+  const synth = s => kindOf(s) === 'Synths' ? 0 : 1;   // les synthés d'abord
+  const words = plain(soundSearch).split(/\s+/).filter(Boolean);   // dans le nom, le dossier ou les étiquettes
+  const found = voices.sounds.filter(s => { const hay = plain([s.sound, kindOf(s), groupOf(s), s.family, ...(s.tags || [])].join(' ')); return words.every(w => hay.includes(w)); });
+  pieceTree(list, 'sounds', true)([...found].sort((a, b) => synth(a) - synth(b) || order(a) - order(b) || groupOf(a).localeCompare(groupOf(b))).map(s => ({ composer: kindOf(s), group: groupOf(s), current: s.sound === wanted, line: () => {
+    const li = document.createElement('li'), b = document.createElement('button'), out = s.lowest >= 0 && v.lowest >= 0 && (v.lowest < s.lowest || v.highest > s.highest);
+    b.dataset.sound = s.sound;
+    b.title = (s.tags || []).join(', ');
+    b.textContent = s.sound + (s.sound === v.sound ? ' (original)' : '') + (out ? ' ⚠ some notes out of range' : '');
+    if (s.sound === wanted) li.className = 'current';
+    li.append(b);
+    return li;
+  } })), words.length > 0);
+  if (!found.length) list.replaceChildren(Object.assign(document.createElement('li'), { textContent: 'No sound found.' }));
+}
+$('voices').addEventListener('input', e => { if (e.target.className === 'findsound') { soundSearch = e.target.value; showSounds(); } });
+function pickSound(voice) {
+  soundSearch = '';
+  picking = picking === voice ? '' : voice;
+  try { localStorage.removeItem('sounds'); } catch { /* navigateur sans mémoire */ }
+  renderVoices();
+  $('voices').querySelector(`[data-pick="${CSS.escape(voice)}"]`)?.focus({ preventScroll: true });
+}
+// Le son d'à côté : même famille, ou même synthé
+function neighbour(sound, step) {
+  const now = soundNamed(sound), list = voices.sounds.filter(s => !now || kindOf(s) === kindOf(now) && groupOf(s) === groupOf(now)).map(s => s.sound);
+  return list[(list.indexOf(sound) + step + list.length) % list.length];
 }
 // Mixage d'une voix : niveau (dB, autour de l'équilibre du morceau), envoi vers la salle, place. On l'entend pendant qu'on tire le
 // curseur (si c'est la version qui joue), et il s'enregistre quand on le lâche. Le serveur reçoit des écarts avec l'origine.
@@ -575,6 +648,15 @@ function showMade(movement, v) {
 $('voices').addEventListener('click', e => {
   const s = e.target.closest('[data-solo]');
   if (s) { post('solo', { movement: voices.movement, voice: isSolo(s.dataset.solo) ? '' : s.dataset.solo }); return; }
+  const pick = e.target.closest('[data-pick]'), sound = e.target.closest('[data-sound]');
+  if (pick) { pickSound(pick.dataset.pick); return; }
+  if (sound) { chooseSound(picking, sound.dataset.sound); return; }
+  const step = e.target.closest('[data-step]');
+  if (step) {
+    const name = step.dataset.for, v = voices.voices.find(v => v.voice === name);
+    chooseSound(name, neighbour(v.chosen || v.sound, Number(step.dataset.step)));
+    return;
+  }
   const b = e.target.closest('[data-removepassage]');
   if (!b || !mayReplaceTrial()) return;
   const movement = voices.movement;
@@ -590,8 +672,17 @@ $('voices').addEventListener('change', e => {
     post('voice-passage', { movement, arrangement: voices.arrangement, voice, bars, author: $('author').value }).then(v => showMade(movement, v));
     return;
   }
-  const voice = e.target.dataset.voice, sound = e.target.value;
-  e.target.blur();
+});
+// Si le morceau joue, passer au son choisi dès que le lecteur est libre
+let toHear = null;
+function hearChoice() {
+  if (!toHear || !state || state.mixing) return;
+  if (performance.now() - lastGo < DOUBLE_GO_MS) { setTimeout(hearChoice, DOUBLE_GO_MS); return; }
+  const { movement, id } = toHear;
+  toHear = null;
+  if (state.playing && !state.paused && state.movement.replace('.played.mid', '.mid') === movement) go('arrangements/switch', { id });
+}
+function chooseSound(voice, sound) {
   if (!mayReplaceTrial()) { renderVoices(); return; }
   const movement = voices.movement;
   post('sound', { movement, arrangement: voices.arrangement, voice, sound, author: $('author').value }).then(v => {
@@ -599,8 +690,9 @@ $('voices').addEventListener('change', e => {
     voicesAsked++;   // une relecture partie avant cette réponse montrerait encore l'ancienne version
     selected = movement; showVoices(v);   // on reste sur la version qu'on fabrique
     loadArrangements();
+    toHear = { movement, id: v.arrangement }; hearChoice();
   });
-});
+}
 $('playsounds').onclick = () => {
   if (!voices) return;
   if (voices.arrangement) { go('arrangements/play', { id: voices.arrangement }); return; }
@@ -632,47 +724,63 @@ $('removesounds').onclick = () => {
 };
 $('voices').addEventListener('focusout', () => setTimeout(renderVoices, 0));   // ce qui a changé pendant qu'une liste était ouverte
 
+// la partition vient toujours de ce poste, même quand le dock parle au serveur
+let scorePort = 0;
+fetch('/api/stage').then(r => r.json()).then(s => { scorePort = s.scorePort; renderBank(); }).catch(() => {});
+const showBank = pieceTree($('bank'), 'folders');
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function renderBank() {
-  const words = $('filter').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = plain($('filter').value).split(/\s+/).filter(Boolean);
   const onlyValidated = $('validated').checked;
   const current = state && state.movement ? state.movement : '';
-  let html = '', work = '';
+  const pieces = [];
   for (const m of bank) {
     // le mouvement qui joue reste toujours dans la liste, même à valider sous le filtre « validated »
     const isCurrent = state && state.title && state.title.endsWith(m.title);
     if (onlyValidated && m.status !== 'validated' && !isCurrent) continue;
     // on retrouve aussi un morceau par ses arrangeurs
     const own = arrangements.filter(a => a.movement === m.file);
-    const hay = (m.work + ' ' + m.title + ' ' + m.number + ' ' + own.flatMap(a => ['a' + a.id, ...a.credits, ...a.keywords]).join(' ')).toLowerCase();
+    const hay = plain(m.work + ' ' + (m.composer || '') + ' ' + (m.group || '') + ' ' + m.title + ' ' + m.number + ' ' + own.flatMap(a => ['a' + a.id, ...a.credits, ...a.keywords]).join(' '));
     if (!words.every(w => hay.includes(w))) continue;
     const w = m.work.replace(/^(validated|to-validate)\//, '');
-    if (w !== work) { work = w; html += `<li class="work">${esc(w)}</li>`; }
-    html += `<li data-n="${m.number}" class="${m.status === 'validated' ? '' : 'todo'} ${isCurrent ? 'current' : ''}">` +
-            `<span class="num">${m.number}</span><span class="t">${esc(m.title)}</span>${own.length ? `<span class="arr" title="Click, then choose one in Version">${own.length} arranged version${own.length > 1 ? 's' : ''}</span>` : ''}<span class="d">${duration(m.duration)}</span>` +
+    const template = document.createElement('template');
+    const line = () => { template.innerHTML = `<li data-n="${m.number}" class="${m.status === 'validated' ? '' : 'todo'} ${isCurrent ? 'current' : ''}">` +
+            `<span class="num">${m.number}</span><span class="t" title="${esc(m.title)}">${esc(m.short || m.title)}</span>${own.length ? `<span class="arr" title="Click, then choose one in Version">${own.length} arranged version${own.length > 1 ? 's' : ''}</span>` : ''}<span class="d">${duration(m.duration)}</span>` +
+            (scorePort ? `<a class="score" target="_blank" rel="noopener" href="http://127.0.0.1:${scorePort}/?read=${encodeURIComponent(m.file)}" title="Read the score, without playing it, in the score page already open; Cmd-click: in another one">Score</a>` : '') +
             (!canValidate ? '' : m.status === 'validated'
               ? `<button data-to="0" ${saving ? 'disabled' : ''} title="Back to validate: out of the chat and of the background music">undo</button>`
-              : `<button data-to="1" ${saving ? 'disabled' : ''} title="Validate: the chat and the background music can play it">${saving === m.number ? '…' : 'Validate'}</button>`) + `</li>`;
+              : `<button data-to="1" ${saving ? 'disabled' : ''} title="Validate: the chat and the background music can play it">${saving === m.number ? '…' : 'Validate'}</button>`) + (refused && refused.file === m.file ? `<div class="refused" role="alert">${esc(refused.text)}</div>` : '') + `</li>`; return template.content.firstElementChild; };
+    // un cerveau d'avant ce rangement ne donne que le dossier
+    pieces.push({ composer: m.composer || w.split('/')[0], group: m.group || '', current: isCurrent, line });
   }
-  $('bank').innerHTML = html;
+  showBank(pieces, words.length > 0);
   const todo = bank.filter(m => m.status !== 'validated').length;
   $('todocount').textContent = todo ? `${todo} to validate` : '';
 }
 
 // validation : écrite dans la banque de ce poste, puis recopiée sur le serveur (quelques secondes)
-let canValidate = false, saving = 0;
+let canValidate = false, saving = 0, refused = null;   // refused : le refus, montré sous le morceau ; en haut du dock il ne se verrait pas
 const loadBank = () => fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; renderBank(); });
 fetch('/api/bank/state').then(r => r.json()).then(s => { canValidate = s.canValidate; renderBank(); }).catch(() => {});
 function setStatus(m, validated) {
   if (saving || (!validated && !confirm(`Put "${m.title}" back to validate?`))) return;
-  saving = m.number; renderBank();
+  saving = m.number; refused = null; renderBank();
   fetch('/api/bank/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ work: m.work, title: m.title, validated }) })
-    .then(r => r.json()).then(j => { if (j.error) showError(j.error);
+    .then(r => r.json()).then(j => { if (j.error) refused = { file: m.file, text: j.error };
       if (voices && voices.movement === m.file) { loadVoices(m.file); loadTempos(m.file); }   // verrouillé ou non, le morceau montré le dit tout de suite
       return loadBank(); })
-    .catch(e => showError(String(e))).finally(() => { saving = 0; renderBank(); });
+    .catch(e => { refused = { file: m.file, text: String(e) }; }).finally(() => { saving = 0; renderBank(); });
 }
 
+// Score : toujours dans la même page, là où on l'a mise ; un clic avec Cmd ou Ctrl en ouvre une autre
+function openScore(a) {
+  const another = () => window.open(a.href, 'score');
+  fetch('/api/score/open?file=' + encodeURIComponent(new URL(a.href).searchParams.get('read')), { method: 'POST' })
+    .then(r => r.json()).then(j => { if (!j.reused) another(); }).catch(another);
+}
 $('bank').addEventListener('click', e => {
+  const a = e.target.closest('a');
+  if (a) { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); openScore(a); } return; }
   const li = e.target.closest('li[data-n]');
   if (!li) return;
   const button = e.target.closest('button');
@@ -713,7 +821,7 @@ setLoopAll(loopAll);
 const trialOf = what => { const m = /^\s*\d+\s*$/.test(what) && bank.find(m => m.number === Number(what)); return m && trial && trial.movement === m.file ? trial.id : 0; };
 function play() { if (loopAll) go('play-engraved'); else if (trialOf($('what').value)) go('arrangements/play', { id: trialOf($('what').value) }); else go('play', { what: $('what').value, loop: $('loop').checked }); }
 $('bank').addEventListener('dblclick', e => {
-  if (e.target.closest('button')) return;
+  if (e.target.closest('button, a')) return;
   const li = e.target.closest('li[data-n]');
   clearTimeout(selectTimer);
   if (li) { setLoopAll(false); $('what').value = li.dataset.n; search(); if (trialOf(li.dataset.n)) go('arrangements/play', { id: trialOf(li.dataset.n) }); else go('play', { what: li.dataset.n }); }
@@ -770,7 +878,7 @@ loadBank().catch(() => showError('Music is off on the server (bank not found)'))
 // relais du stream sur le serveur : il diffuse en continu ; Stop le met hors ligne (avec confirmation)
 let relay = null;
 function renderRelay(r) {
-  relay = r; const span = $('relay'), btn = $('relaybtn');
+  relay = r; setTimeout(renderTrouble); const span = $('relay'), btn = $('relaybtn');
   if (!r || !r.configured) { span.textContent = 'Server: ' + (r ? r.error : '…'); btn.disabled = true; btn.textContent = '…'; return; }
   if (r.broadcasting === null) { span.innerHTML = 'Server: <span class="off">unreachable</span> ' + esc(r.error || ''); btn.disabled = true; return; }
   span.innerHTML = 'Server: ' + (r.broadcasting ? '<span class="on">broadcasting</span>' : '<span class="off">stopped (channel offline)</span>');
@@ -811,6 +919,7 @@ setInterval(() => relayCall('state', 'GET'), 60000);
 // chat Twitch, tenu par le cerveau : son état, et la connexion par code (à approuver sur la page de Twitch, sur
 // n'importe quel appareil, avec le compte de la chaîne)
 function renderChat(c) {
+  setTimeout(renderTrouble);
   $('chatrow').hidden = !c || !c.enabled;
   if (!c || !c.enabled) return;
   $('chat').innerHTML = c.connected && !c.code ? `Chat: <b class="on">#${esc(c.channel)}</b>` + (c.canWrite ? '' : ' (cannot reply, connect again)') + (c.canWrite && c.canReadSubscriptions === false ? ' (no subscription alerts or channel points, connect again)' : '')
@@ -906,7 +1015,7 @@ $('alertrow').onclick = e => { if (e.target.dataset.alert) post('alerts/test', {
 
 function listen() {
   const es = new EventSource('/api/music/events');
-  es.onmessage = e => { state = JSON.parse(e.data); stateAt = performance.now(); renderState(); $('themerow').hidden = !state.theme; if (state.theme && document.activeElement !== $('theme')) $('theme').value = state.theme; };
+  es.onmessage = e => { state = JSON.parse(e.data); stateAt = performance.now(); renderState(); hearChoice(); $('themerow').hidden = !state.theme; if (state.theme && document.activeElement !== $('theme')) $('theme').value = state.theme; };
   es.onerror = () => { state = null; renderState(); es.close(); setTimeout(listen, 2000); };
 }
 listen();

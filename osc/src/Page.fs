@@ -287,9 +287,12 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                         if not ctx.Response.HasStarted then do! refuser ctx 500 "Ça n'a pas marché, réessayez."
             } :> Task) |> ignore
 
-        // les trois fichiers de la page, lus une fois : aucun chemin ne vient du visiteur
-        for chemin, nom, genre in [ "/", "index.html", "text/html"; "/page.js", "page.js", "text/javascript"; "/page.css", "page.css", "text/css" ] do
-            let contenu = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
+        // les fichiers de la page, lus une fois : aucun chemin ne vient du visiteur
+        let dePage (nom: string) = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
+        let arbre (nom: string) = Text.Encoding.UTF8.GetBytes(View.fichierArbre nom)
+        for chemin, contenu, genre in
+            [ "/", dePage "index.html", "text/html"; "/page.js", dePage "page.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
+              "/tree.js", arbre "tree.js", "text/javascript"; "/tree.css", arbre "tree.css", "text/css" ] do
             app.MapGet(chemin, RequestDelegate(fun ctx ->
                 ctx.Response.ContentType <- genre + "; charset=utf-8"
                 ctx.Response.Body.WriteAsync(contenu).AsTask())) |> ignore

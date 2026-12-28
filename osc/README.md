@@ -49,6 +49,16 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 - **La musique ne s'arrête pas** : au démarrage, la musique de fond part en boucle (mouvements dont la
   partition est gravée, sinon les validés) ; une sélection jouée une fois enchaîne dessus ; une erreur de
   lecture (Pd absent…) devient un silence de `SILENCE_SECONDS`, puis le mouvement suivant. Seul Stop fait taire.
+- **Onglets du dock** : *Stream* (serveur, délais, chat, thème, alertes), *Practice* (tempo, passages, partition) et *Sounds*
+  (sons et mixage par voix). Lecture, volume et liste des morceaux restent toujours visibles ; un point rouge sur *Stream* signale un problème.
+  Les morceaux sont rangés par compositeur, puis par œuvre ; un clic ouvre ou replie, un filtre ouvre tout ce qu’il trouve.
+  La même liste sert à la partition (bouton « Pieces ») et à la page des spectateurs : un seul code, `bank/cli/src/tree.js` et `tree.css` ;
+  chaque page n'y ajoute que ses lignes et ses couleurs (`--tree-hover`, `--tree-soft`, `--tree-playing`).
+- **Lire une partition sans jouer** : bouton « Score » de la liste (onglet *Practice*), ou `http://127.0.0.1:9180/?read=<fichier .mid>`.
+  Pd n'est pas nécessaire et la vue du stream ne change pas. Les morceaux suivants s'ouvrent dans la même page, même déplacée dans une
+  autre fenêtre ; Cmd-clic en ouvre une autre.
+- **Changer de son** (onglet *Sounds*) : un clic sur le nom du son ouvre l'arborescence, repliée. *Samples* (sfz, soundfont, piano Ravel) est rangé
+  par famille, *Synths* par synthé et catégorie. Le champ au-dessus cherche dans les noms, les dossiers et les étiquettes (`category`, `tags` du catalogue). ◀ ▶ passent au voisin de la même famille ou du même synthé. Si le morceau joue, on l'entend à une mesure suivante ; l'ancien son continue pendant que le plugin s'ouvre.
 - **Validation** : dans la liste du dock, « Validate » valide un mouvement (décocher « validated » pour voir ceux qui
   restent), « undo », sous la souris, le remet à valider. Comme `bank validate` : écrit dans la banque de ce poste, puis
   recopié chez le cerveau. Le commit dans la banque reste à faire. Le bouton n'apparaît que si la banque est un dépôt git.

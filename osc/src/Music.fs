@@ -17,6 +17,9 @@ type Movement =
       File: string   // fichier de partition, sans dossier : le nom du mouvement pour Voices et ChooseSound
       Work: string
       Title: string
+      Composer: string
+      Group: string   // l'œuvre, pour l'arborescence ; "" : un seul morceau
+      Short: string   // titre sans le nom de l'œuvre
       Duration: float
       Status: string   // validated, to-validate
       Played: bool }   // une version interprétée existe
@@ -114,8 +117,9 @@ type FoundView = { Movement: string; Title: string; Rank: int; Bars: string; Sec
 type Asked =
     { Id: int; Movement: string; Title: string; Rank: int; Bars: string; Label: string; By: string; Arrangement: int; Words: string; Then: Asked list; At: DateTime }
 
-/// Un son du catalogue. Lowest / Highest : son étendue (-1 : inconnue) ; hors de là, une note est muette.
-type Sound = { Sound: string; Family: string; Lowest: int; Highest: int }
+/// Un son du catalogue. Kind et Group le rangent dans le dock : les synthés par synthé et catégorie, les sons échantillonnés (sfz, soundfont,
+/// piano Ravel) par famille. Lowest / Highest : son étendue (-1 : inconnue) ; hors de là, une note est muette.
+type Sound = { Sound: string; Family: string; Kind: string; Group: string; Tags: string list; Lowest: int; Highest: int }
 
 /// Ordre de la musique de fond : les œuvres au hasard, chacune avec ses mouvements à la suite et dans l'ordre.
 /// Les œuvres jouées le plus récemment (au plus la moitié) passent à la fin, pour ne pas revenir aussitôt quand la
@@ -651,13 +655,17 @@ type Service(config: Config, racine: string) =
 
     /// Les mouvements de la banque, dans l'ordre de bank list.
     member _.Bank() =
-        Doctor.mouvementsDe racine
-        |> List.map (fun m ->
+        Doctor.mouvementsDe racine |> Doctor.ranger
+        |> List.map (fun r ->
+            let m = r.Mouvement
             let titre = match m.Titre.LastIndexOf " — " with i when i > 0 -> m.Titre.Substring(i + 3) | _ -> m.Titre
             { Number = m.Numero
               File = cle m.Mid
               Work = m.Oeuvre.Nom
               Title = titre
+              Composer = r.Compositeur
+              Group = r.Groupe
+              Short = r.Court
               Duration = m.Duree
               Status = m.Statut
               Played = File.Exists(Lieux.joue m.Mid) })
@@ -1060,6 +1068,7 @@ type Service(config: Config, racine: string) =
                 let descriptif = Path.ChangeExtension(fichier.Replace(".played.mid", ".mid"), ".toml")
                 passagesJoues.GetOrAdd((fichier, File.GetLastWriteTimeUtc fichier, File.GetLastWriteTimeUtc descriptif), fun _ -> Player.passagesJoues racine fichier)
             let catalogue = Instrumentation.lireCatalogue racine
+            let etiquettes = Instrumentation.lireEtiquettes racine
             let voix =
                 Instrumentation.voixAvecParties Map.empty enPassages racine fichier |> List.map (fun v ->
                     let nom = Instrumentation.nomVoix v
@@ -1095,7 +1104,11 @@ type Service(config: Config, racine: string) =
                     let bas, haut =
                         if r.Sfz = "" then -1, -1
                         else etendues.GetOrAdd(r.Sfz, fun _ -> Instrumentation.etendue racine r |> Option.defaultValue (-1, -1))
-                    { Sound = nom; Family = r.Famille; Lowest = bas; Highest = haut })
+                    let categorie, tags = etiquettes.TryFind nom |> Option.defaultValue ("", [])
+                    let synthe = r.Vst <> "" && r.Famille = "synths"
+                    { Sound = nom; Family = r.Famille; Kind = (if synthe then "Synths" else "Samples")
+                      Group = (if synthe then IO.Path.GetFileNameWithoutExtension r.Vst + (if categorie = "" then "" else " · " + categorie) else r.Famille)
+                      Tags = tags; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
             {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages |}
 
@@ -1117,6 +1130,9 @@ type Service(config: Config, racine: string) =
                 | _ -> resultat
             suivreBoucle vues.movement (match resultat with Some a -> a.Id | None -> 0)
             arrangementsChanges ()
+            if not etat.Playing then
+                Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = vues.movement)
+                |> Option.iter (fun m -> Player.ouvrirDAvance racine config.OscHost config.OscPort (match resultat with Some a -> a.Sounds | None -> Map.empty) (joue m))
             this.Voices(vues.movement, (match resultat with Some a -> a.Id | None -> 0))
 
     /// Règle à part l'un des passages du morceau sur une voix : il part avec le son qu'a la voix dans cette version, puis se règle comme elle.
@@ -1257,9 +1273,10 @@ type Service(config: Config, racine: string) =
 
     member _.PageWorks() =
         let tous = arrangements.All()
-        Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
-        |> List.map (fun m ->
-            {| movement = cle m.Mid; title = m.Titre; composer = m.Compositeur; seconds = m.Duree
+        Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated") |> Doctor.ranger
+        |> List.map (fun r ->
+            let m = r.Mouvement
+            {| movement = cle m.Mid; title = m.Titre; short = r.Court; group = r.Groupe; composer = r.Compositeur; seconds = m.Duree
                versions = tous |> List.filter (fun a -> a.Movement = cle m.Mid) |> List.truncate 30 |> List.map (fun a -> {| id = a.Id; authors = arrangements.Credits a |> List.truncate 4; keywords = a.Keywords |}) |})
 
     member this.PageVoices(movement: string, from: int) =
@@ -1473,6 +1490,7 @@ let start (config: Config) =
         let service = Service(config, racine)
         // la vue de la partition, servie dès le départ pour la source Navigateur d'OBS
         View.demarrer false config.Music.ScorePort |> ignore
+        Player.lirePartitions racine
         Player.prechauffer racine config.OscHost config.OscPort
         // ENGRAVE=false : rien ne se grave (pendant un stream, LilyPond prenait le processeur à Pd)
         View.gravure <- config.Music.Engrave

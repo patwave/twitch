@@ -77,6 +77,32 @@ let mouvementsDe (racine: string) =
                                            match toml with Some t -> yield! chaines t | None -> () ]))
         { Numero = i + 1; Oeuvre = o; Mid = m; Titre = titre; Compositeur = compositeur; Statut = statut; Duree = duree; Texte = texte; Descriptif = toml })
 
+/// Place d'un mouvement dans l'arborescence des pages (tree.js). Groupe : l'œuvre, "" si elle n'a qu'un morceau dans la liste ;
+/// Court : le titre sans le nom de l'œuvre.
+type Rangement = { Mouvement: Mouvement; Compositeur: string; Groupe: string; Court: string }
+
+/// Range ces mouvements par compositeur et par œuvre, d'après leurs dossiers (validated/<compositeur>/<œuvre>/…) ; les noms
+/// montrés viennent des descriptifs : le nom le plus fréquent du compositeur, et ce que les titres d'une œuvre ont en commun.
+let ranger (ms: Mouvement list) =
+    let dossiers (m: Mouvement) =
+        match m.Oeuvre.Nom.Split('/') |> List.ofArray with
+        | _statut :: compositeur :: oeuvre :: _ -> compositeur, oeuvre
+        | l -> List.last l, ""
+    let noms =
+        ms |> List.groupBy (dossiers >> fst)
+        |> List.map (fun (d, l) -> d, l |> List.map (fun m -> m.Compositeur) |> List.filter ((<>) "") |> List.countBy id |> List.sortByDescending snd |> List.tryHead |> Option.map fst |> Option.defaultValue d)
+        |> Map.ofList
+    let commun (titres: string list) =
+        let debut = titres |> List.reduce (fun a b -> a.Substring(0, Seq.zip a b |> Seq.takeWhile (fun (x, y) -> x = y) |> Seq.length))
+        match [ " — "; ", "; " n°" ] |> List.map (fun s -> debut.LastIndexOf(s, StringComparison.Ordinal)) |> List.max with
+        | i when i > 0 -> debut.Substring(0, i).TrimEnd(' ', ',')
+        | _ -> ""
+    let groupes = ms |> List.groupBy dossiers |> List.map (fun (d, l) -> d, (if l.Length < 2 then "" else commun (l |> List.map (fun m -> m.Titre)))) |> Map.ofList
+    ms |> List.map (fun m ->
+        let groupe = groupes[dossiers m]
+        { Mouvement = m; Compositeur = noms[fst (dossiers m)]; Groupe = groupe
+          Court = if groupe = "" then m.Titre else m.Titre.Substring(groupe.Length).TrimStart(' ', '—', ',') })
+
 /// En-tête d'un mouvement d'après son descriptif (le .toml à côté du MIDI) : « Compositeur — Titre », le titre
 /// seul sans compositeur, le nom du fichier sans descriptif.
 let enTete (mid: string) =
@@ -187,7 +213,7 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
         match Etapes.etatConstruire racine o traces with
         | Empreintes.AJour -> ()
         | Empreintes.Jamais -> yield { Grave = false; Ou = o.Nom; Quoi = "build never fingerprinted: bank run " + Path.GetFileName o.Dossier }
-        | Empreintes.Perime p -> yield { Grave = true; Ou = o.Nom; Quoi = "build out of date (" + p + "): bank run" }
+        | Empreintes.Perime p -> yield { Grave = true; Ou = o.Nom; Quoi = "the score files changed since the piece was built (" + p + "): bank run" }
         | Empreintes.Retouche fs -> yield { Grave = true; Ou = o.Nom; Quoi = "edited by hand since the build: " + String.Join(", ", fs) }
       for m in ms do
         let ou = Path.GetFileNameWithoutExtension m.Mid
@@ -196,7 +222,9 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
         match Etapes.etatInterpreter racine m.Mid traces with
         | Empreintes.AJour -> ()
         | Empreintes.Jamais -> yield { Grave = false; Ou = ou; Quoi = "played version never fingerprinted: bank run" }
-        | Empreintes.Perime p -> yield { Grave = true; Ou = ou; Quoi = "played version out of date (" + p + ")" }
+        | Empreintes.Perime _ when not (File.Exists(joue m.Mid)) -> yield { Grave = true; Ou = ou; Quoi = "no played version yet: bank run" }
+        // pas grave : on valide ce qu'on a entendu, et une règle changée depuis ne doit pas obliger à recalculer puis à tout réécouter
+        | Empreintes.Perime _ -> yield { Grave = false; Ou = ou; Quoi = "computed before the score or the interpretation rules last changed; bank run would change some notes" }
         | Empreintes.Retouche fs -> yield { Grave = false; Ou = ou; Quoi = "played version edited by hand: " + String.Join(", ", fs) }
         match m.Descriptif with
         | None -> yield { Grave = true; Ou = ou; Quoi = "no description (.toml)" }

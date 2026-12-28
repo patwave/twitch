@@ -164,6 +164,11 @@ let main args =
     app.MapPost("/webhooks/twitch", route (webhook config osc)) |> ignore
 
     // la présentation (wwwroot/stage.html) affiche la partition de ce poste
+    // l'arborescence des morceaux, commune à toutes les pages
+    for nom, genre in [ "tree.js", "text/javascript"; "tree.css", "text/css" ] do
+        app.MapGet("/" + nom, route (fun ctx -> ctx.Response.ContentType <- genre + "; charset=utf-8"; ctx.Response.WriteAsync(View.fichierArbre nom))) |> ignore
+    // bouton Score du dock : dans la page de lecture déjà ouverte sur ce poste, s'il y en a une
+    app.MapPost("/api/score/open", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| reused = View.ouvrirDansLecteur (string ctx.Request.Query["file"]) |})) |> ignore
     app.MapGet("/api/stage", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| scorePort = config.Music.ScorePort |})) |> ignore
 
     // tampon audio du Pd de ce poste, jamais relayé au cerveau

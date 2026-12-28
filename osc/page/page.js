@@ -46,24 +46,26 @@ const essayer = f => async (...a) => { try { await f(...a); } catch (e) { dire(e
 const sansAccent = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // ---- 1. le morceau
+const montrerArbre = pieceTree($('works'), 'folders');
 function montrerMorceaux() {
   const mots = sansAccent($('search').value).split(/\s+/).filter(Boolean);
-  const bouton = (m, petit, version) => {
-    const b = el('button', { type: 'button' }, m.title, el('small', {}, petit));
+  const bouton = (m, petit, version) => ({ composer: m.composer, group: m.group, current: false, line: () => {
+    const b = el('button', { type: 'button', title: m.title }, m.short, ...(petit ? [el('small', {}, petit)] : []));
     b.onclick = essayer(() => ouvrir(m.movement, version, true));
     return el('li', {}, b);
-  };
+  } });
   const lignes = [];
   for (const m of morceaux) {
     const n = m.versions.length, nom = sansAccent(m.composer + ' ' + m.title);
-    if (mots.every(w => nom.includes(w))) { lignes.push(bouton(m, m.composer + (n ? ` · ${n} arrangement${n > 1 ? 's' : ''}` : ''), 0)); continue; }
+    if (mots.every(w => nom.includes(w))) { lignes.push(bouton(m, n ? `${n} arrangement${n > 1 ? 's' : ''}` : '', 0)); continue; }
     // sinon par ses arrangements : leurs auteurs, leurs mots clés ; un clic part de cette version
     for (const a of m.versions) {
       const t = nom + ' ' + sansAccent([...a.authors, ...a.keywords].join(' '));
-      if (mots.every(w => t.includes(w))) lignes.push(bouton(m, `${m.composer} · version de ${a.authors.join(', ')} (n° ${a.id})`, a.id));
+      if (mots.every(w => t.includes(w))) lignes.push(bouton(m, `version de ${a.authors.join(', ')} (n° ${a.id})`, a.id));
     }
   }
-  $('works').replaceChildren(...lignes, ...(lignes.length ? [] : [el('li', { className: 'soft' }, 'Rien trouvé.')]));
+  montrerArbre(lignes, mots.length > 0);
+  if (!lignes.length) $('works').append(el('li', { className: 'soft' }, 'Rien trouvé.'));
 }
 
 async function ouvrir(movement, from, neuf) {
