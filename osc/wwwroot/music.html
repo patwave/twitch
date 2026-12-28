@@ -105,6 +105,7 @@
     .voice .solo, .voice .remove { flex: none; margin-left: 6px; padding: 0 6px; font-size: 11px; }
     .voice .pick { display: flex; gap: 4px; margin-top: 2px; } .voice .pick button { flex: none; padding: 1px 8px; font-size: 12px; }
     .voice .pick .sound { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 6px; padding: 4px 8px; text-align: left; overflow-wrap: anywhere; }
+    .voice .tone { margin-top: 4px; } .voice .tone summary { cursor: pointer; color: #a0a0aa; } .voice .tone .remove { margin: 4px 0 0; }
     .voice .findsound { width: 100%; margin-top: 4px; box-sizing: border-box; }
     .voice .sounds { margin: 4px 0 8px; border: 1px solid #3c3f4a; border-radius: 5px; padding: 2px; }
     .voice .sounds li.piece { padding-top: 0; padding-bottom: 0; }
@@ -507,7 +508,7 @@ function renderVoices() {
   if (shown && document.activeElement !== $('keywords')) $('keywords').value = shown.keywords.join(', ');
   // le morceau montré est celui qui joue, dans une autre version ou avec des changements pas encore entendus : on y passe sans l'arrêter
   const here = !!(state && state.playing && state.movement.replace('.played.mid', '.mid') === voices.movement);
-  const unheard = voices.voices.some(v => v.playing && (v.playing !== (v.chosen || v.sound) || [...KNOBS, ...PLAYING].some(k => v.heard[k.key] !== v.mix[k.key])));
+  const unheard = voices.voices.some(v => v.playing && (v.playing !== (v.chosen || v.sound) || [...KNOBS, ...PLAYING].some(k => v.heard[k.key] !== v.mix[k.key]) || JSON.stringify(v.heard.tone || null) !== JSON.stringify(v.mix.tone || null)));
   $('switchsounds').hidden = !(here && (unheard || state.arrangement !== voices.arrangement));
   $('switchsounds').textContent = here && voices.arrangement && state.arrangement === voices.arrangement ? '⇄ Hear the changes now' : '⇄ Switch to it now';
   $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: the next one takes its place.' : !shown ? '' :
@@ -536,7 +537,7 @@ function renderVoices() {
       knobs.map(k => {
         const base = k.base(v), at = valueOf(k, v);
         return `<div class="level"><span>${k.name}</span><input type="range" data-knob="${k.key}" data-of="${esc(v.voice)}" data-base="${base}" min="${typeof k.min === 'function' ? k.min(v) : k.min}" max="${k.max(v)}" step="1" value="${at}" title="${k.title}${k.playing ? `, and never more than ${k.limit(v)} ms with this sound` : ''}; double-click: back to the ${k.playing ? 'sound' : 'piece'}'s own"><output>${k.text(at)}</output></div>`;
-      }).join('') + addPassage + `</div>`;
+      }).join('') + tonePanel(v) + addPassage + `</div>`;
   }).join('');
   showSounds();
   markSolo();
@@ -595,6 +596,27 @@ const PLAYING = [
   { key: 'slurGap', name: 'Slur gap', base: v => v.play.slurGap, limit: v => v.play.fallMs, title: 'Last note of a slur: how much of its end is cut before the next bow stroke. 0 %: it touches the next note' },
   { key: 'repeatGap', name: 'Repeat gap', base: v => v.play.repeatGap, limit: v => v.play.fallMs, title: 'A note followed by the same note: how much of its end is cut. 0 %: it touches the next note' },
 ].map(k => ({ ...k, playing: true, min: 0, max: v => v.play.max, text: n => n + ' %' }));
+// Son d'un synthé, en écarts autour de son preset (bank/SynthTone.fs) ; on l'entend en tirant le curseur.
+const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
+const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40 };
+const TONE = [
+  { key: 'brightness', name: 'Brightness', min: -100, text: signed, title: 'Dark to bright: the filter' },
+  { key: 'attack', name: 'Attack', min: -100, text: signed, title: 'Sharp to soft: how slowly a note comes in' },
+  { key: 'length', name: 'Length', min: -100, text: signed, title: 'Short and plucked to long and held' },
+  { key: 'dynamics', name: 'Dynamics', min: 0, text: n => n + ' %', title: 'How much a stronger note is louder and brighter; 0 %: every note the same' },
+  { key: 'glide', name: 'Glide', min: 0, text: n => n ? n + ' %' : 'preset', title: 'Slides from one note to the next' },
+  { key: 'lfoDepth', name: 'LFO depth', min: 0, text: n => n ? n + ' %' : 'off', title: 'How strongly the LFO moves the sound' },
+  { key: 'lfoRate', name: 'LFO speed', min: 0, text: n => (0.2 * 60 ** (n / 100)).toFixed(1) + ' Hz', title: 'How fast it swings' },
+  { key: 'lfoRamp', name: 'LFO ramp', min: 0, text: n => (5 * (n / 100) ** 2).toFixed(1) + ' s', title: 'How long the LFO takes to come in after a new note' },
+];
+const LFO_TARGETS = [['pitch', 'pitch (vibrato)'], ['brightness', 'brightness (wah)'], ['volume', 'volume (tremolo)']];
+const toneOf = v => v.mix.tone || TONE_NEUTRAL;
+const openTones = new Set();   // voix dont les réglages de son sont dépliés
+const tonePanel = v => !v.synth ? '' :
+  `<details class="tone" data-toneof="${esc(v.voice)}" ${openTones.has(v.voice) ? 'open' : ''}><summary>Synth settings${v.mix.tone ? ' <span class="next">changed</span>' : ''}</summary>` +
+  TONE.map(k => `${k.key === 'lfoDepth' ? `<div class="level"><span>LFO on</span><select data-tone="lfoTarget" data-of="${esc(v.voice)}">${LFO_TARGETS.map(([id, name]) => `<option value="${id}" ${toneOf(v).lfoTarget === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>` : ''}` +
+    `<div class="level"><span>${k.name}</span><input type="range" data-tone="${k.key}" data-of="${esc(v.voice)}" min="${k.min}" max="100" step="1" value="${toneOf(v)[k.key]}" title="${k.title}; double-click: back to the preset's own"><output>${k.text(toneOf(v)[k.key])}</output></div>`).join('') +
+  (v.mix.tone ? `<button class="remove" data-resettone="${esc(v.voice)}" title="Back to the preset">Reset</button>` : '') + '</details>';
 const knobOf = key => [...KNOBS, ...PLAYING].find(k => k.key === key);
 const valueOf = (k, v) => k.playing ? v.mix[k.key] ?? k.base(v) : k.base(v) + v.mix[k.key];
 let dragging = false, previewTimer = null, previewLast = null;
@@ -627,6 +649,34 @@ function commitMix(input, offset) {
     loadArrangements();
   });
 }
+// réglages de son : entendus pendant qu'on tire (dix fois par seconde au plus), gardés quand on lâche
+let toneTimer = null, toneLast = null;
+const mixWithTone = (voice, change) => {
+  const v = voices.voices.find(v => v.voice === voice);
+  return { ...v.mix, tone: change ? { ...toneOf(v), ...change } : null };
+};
+$('voices').addEventListener('input', e => {
+  const i = e.target;
+  if (!i.dataset.tone || i.type !== 'range') return;
+  dragging = true;
+  i.nextElementSibling.textContent = TONE.find(k => k.key === i.dataset.tone).text(Number(i.value));
+  if (i.dataset.tone === 'dynamics') return;   // le synthé relit son preset, ce qui coupe la note : une seule fois, en lâchant
+  toneLast = [i.dataset.of, mixWithTone(i.dataset.of, { [i.dataset.tone]: Number(i.value) })];
+  toneTimer ??= setTimeout(() => { toneTimer = null; sendMix(...toneLast, true); }, 100);
+});
+function commitTone(voice, change) {
+  const movement = voices.movement;
+  clearTimeout(toneTimer); toneTimer = null; dragging = false;
+  if (!mayReplaceTrial()) { renderVoices(); return; }
+  sendMix(voice, mixWithTone(voice, change), false).then(v => showMade(movement, v));
+}
+$('voices').addEventListener('change', e => {
+  const i = e.target;
+  if (i.dataset.tone) commitTone(i.dataset.of, { [i.dataset.tone]: i.type === 'range' ? Number(i.value) : i.value });
+});
+$('voices').addEventListener('dblclick', e => { const k = e.target.dataset.tone; if (k && e.target.type === 'range') commitTone(e.target.dataset.of, { [k]: TONE_NEUTRAL[k] }); });
+$('voices').addEventListener('click', e => { const b = e.target.closest('[data-resettone]'); if (b) commitTone(b.dataset.resettone, null); });
+$('voices').addEventListener('toggle', e => { const d = e.target; if (d.dataset.toneof) openTones[d.open ? 'add' : 'delete'](d.dataset.toneof); }, true);
 $('voices').addEventListener('dblclick', e => { const k = e.target.dataset.knob; if (k) commitMix(e.target, knobOf(k).playing ? Number(e.target.dataset.base) : 0); });
 // lâché là où il était : aucun « change », mais la liste peut se redessiner
 $('voices').addEventListener('pointerup', () => setTimeout(() => { if (dragging) { dragging = false; renderVoices(); } }, 0));

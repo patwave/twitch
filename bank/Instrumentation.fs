@@ -388,6 +388,12 @@ let lireReplis (racineBanque: string) : Map<string, string> =
         |> Map.ofList
     | _ -> Map.empty
 
+/// Nom affiché d'un plugin (table `[plugins]`, fichier = "nom") ; sans elle, celui de son fichier.
+let lireNomsPlugins (racineBanque: string) : Map<string, string> =
+    match Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml"))).TryGetValue "plugins" with
+    | true, (:? TomlTable as t) -> Map.ofList [ for KeyValue(fichier, nom) in t -> fichier, string nom ]
+    | _ -> Map.empty
+
 /// Catégorie et étiquettes d'un son (`category`, `tags`), pour le ranger et le chercher dans le dock ; "" et [] sans elles.
 let lireEtiquettes (racineBanque: string) : Map<string, string * string list> =
     match Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml"))).TryGetValue "sounds" with
@@ -906,11 +912,29 @@ let voixAvec (sons: Map<string, string>) racineBanque midi = voixAvecParties son
 /// Voix d'un MIDI avec les sons de son descriptif.
 let voixPour racineBanque midi = voixAvec Map.empty racineBanque midi
 
+/// Réglages de son d'un synthé, en écarts autour de son preset (SynthTone.fs les applique). Brightness, Attack, Length : -100 à 100 ; Dynamics :
+/// ce que la force des notes change au volume et à la brillance, 0 à 100 ; Glide : 0 à 100. LFO : LfoTarget "pitch", "brightness" ou "volume", sa
+/// vitesse, sa force (0 : éteint) et le temps qu'il met à monter après l'attaque, 0 à 100.
+type Tone =
+    { Brightness: int; Attack: int; Length: int; Dynamics: int; Glide: int
+      LfoTarget: string; LfoRate: int; LfoDepth: int; LfoRamp: int }
+let toneNeutre = { Brightness = 0; Attack = 0; Length = 0; Dynamics = 50; Glide = 0; LfoTarget = "pitch"; LfoRate = 75; LfoDepth = 0; LfoRamp = 40 }
+/// Ramené dans ses bornes ; None : rien de changé.
+let toneBorne (t: Tone) =
+    let entre a b x = max a (min b x)
+    let t =
+        { Brightness = entre -100 100 t.Brightness; Attack = entre -100 100 t.Attack; Length = entre -100 100 t.Length
+          Dynamics = entre 0 100 t.Dynamics; Glide = entre 0 100 t.Glide
+          LfoTarget = (if List.contains t.LfoTarget [ "pitch"; "brightness"; "volume" ] then t.LfoTarget else toneNeutre.LfoTarget)
+          LfoRate = entre 0 100 t.LfoRate; LfoDepth = entre 0 100 t.LfoDepth; LfoRamp = entre 0 100 t.LfoRamp }
+    if t = toneNeutre then None else Some t
+
 /// Mixage d'une voix choisi à l'écoute, en écarts autour de l'équilibre du descriptif. Level : dB ; Reverb : envoi vers la salle
 /// (sur 127) ; Pan : place (de -100 à gauche à 100 à droite). SlurOnset, SlurGap, RepeatGap : les intentions de jeu, en % de la note ; None : celles du
 /// morceau, ou du son choisi. Elles se calculent avec les notes : on les entend au départ suivant, pas pendant qu'on tire le curseur.
-type Dosage = { Level: int; Reverb: int; Pan: int; SlurOnset: int option; SlurGap: int option; RepeatGap: int option }
-let dosageNeutre = { Level = 0; Reverb = 0; Pan = 0; SlurOnset = None; SlurGap = None; RepeatGap = None }
+type Dosage = { Level: int; Reverb: int; Pan: int; SlurOnset: int option; SlurGap: int option; RepeatGap: int option
+                Tone: Tone option }   // son d'un synthé ; None : celui du preset. Un arrangement d'avant ne l'a pas
+let dosageNeutre = { Level = 0; Reverb = 0; Pan = 0; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = None }
 /// Passages réglés à part par ce mixage, qui ont besoin de leur voix (voixAvecParties).
 let partiesReglees (mix: Map<string, Dosage>) = [ for KeyValue(k, d) in mix do if estPartie k && d <> dosageNeutre then yield k ]
 /// Une voix avec les intentions de ce mixage ; inchangée si elle n'en a pas (`play`).
@@ -983,6 +1007,7 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
         voixAvecParties sons (partiesReglees mixage) racineBanque midi |> List.map (fun v ->
             let d = mixage.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre
             if d.Level <> 0 && v.Rendu.Vst <> "" then failwithf "%s: the level of a plugin cannot be kept in the piece yet" v.Nom
+            if d.Tone.IsSome then failwithf "%s: the synth settings cannot be kept in the piece yet" v.Nom
             if d.Reverb <> 0 && v.Rendu.Rebonds |> List.exists (fun r -> r.Envoi.IsSome) then failwithf "%s: its reverb changes along the piece and cannot be kept yet" v.Nom
             let v' = regler v
             { v' with Rendu = { v'.Rendu with Salle = salleAvec d v'.Rendu.Salle } })

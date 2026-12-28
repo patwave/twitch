@@ -1384,23 +1384,32 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         pd.Send("/lecteur/reponse", [ S s.Reponse ])
         printfn "   hall: %s (impulse response %s)" s.Nom s.Reponse
 
-    /// Ouvre le plugin dans sa boîte (sans effet s'il y est déjà), avec son préréglage.
-    let ouvrirPlugin (v: Voix) =
-        pd.Send("/lecteur/plugin", [ I(boiteDe v); S(cheminPlugin v.Rendu.Vst) ])
+    /// Préréglage d'un plugin, avec les réglages de son de la voix.
+    let envoyerPreset (v: Voix) (tone: Tone option) =
         let preset = Path.Combine(racine, v.Rendu.Preset)
-        if File.Exists preset then pd.Send("/lecteur/vstpreset", [ I(boiteDe v); S preset ])
+        if File.Exists preset then pd.Send("/lecteur/vstpreset", [ I(boiteDe v); S(if SynthTone.supporte v.Rendu then SynthTone.preset preset tone else preset) ])
+    /// Change les réglages de son pendant la lecture : par les boutons si c'est possible, la note tenue continue.
+    let changerDeSon (v: Voix) (avant: Tone option) (apres: Tone option) =
+        let preset = Path.Combine(racine, v.Rendu.Preset)
+        match (if SynthTone.supporte v.Rendu then SynthTone.gestes (SynthTone.preset preset avant) (SynthTone.preset preset apres) else None) with
+        | Some gestes -> for numero, position in gestes do pd.Send("/lecteur/vstparam", [ I(boiteDe v); I numero; F(float32 position) ])
+        | None -> envoyerPreset v apres
+    /// Ouvre le plugin dans sa boîte (sans effet s'il y est déjà), avec son préréglage.
+    let ouvrirPlugin (v: Voix) (tone: Tone option) =
+        pd.Send("/lecteur/plugin", [ I(boiteDe v); S(cheminPlugin v.Rendu.Vst) ])
+        envoyerPreset v tone
 
     let replis = lireReplis racine
     /// Un plugin met des secondes à charger ses sons (Ravel : une quinzaine la première fois). Pas prêt sur la platine qui va jouer :
     /// ce morceau, jusqu'à sa fin, joue le son libre qui le remplace, et part à l'heure ; le plugin finit de s'ouvrir pour la suite.
     /// bank play (interactif) l'attend : on y vient l'écouter.
-    let sonsPrets (sons: Map<string, string>) (parties: string list) (midi: string) =
-        let voix = voixAvecParties sons parties racine midi |> List.filter (fun v -> v.Rendu.Vst <> "") |> Array.ofList
+    let sonsPrets (sons: Map<string, string>) (dosages: Map<string, Dosage>) (midi: string) =
+        let voix = voixAvecParties sons (partiesReglees dosages) racine midi |> List.filter (fun v -> v.Rendu.Vst <> "") |> Array.ofList
         if voix.Length = 0 then sons
         else
             attribuerBoites voix
             pd.Send("/lecteur/deck", [])
-            for v in voix |> Array.distinctBy boiteDe do ouvrirPlugin v
+            for v in voix |> Array.distinctBy boiteDe do ouvrirPlugin v (dosages.TryFind(nomVoix v) |> Option.bind (fun d -> d.Tone))
             pluginsPrets.Reset() |> ignore
             pd.Send("/lecteur/plugins", [])
             pd.Send("/lecteur/deck", [])   // retour à la platine qui joue
@@ -1448,7 +1457,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let echelleEntendue = if midi = partition then None else Banque.Etapes.echelleJouee racine partition
         // réglages en cours : son et volume de chaque voix, modifiables pendant la lecture
         let sonsDemandes = seance.Sons partition
-        let sonsChoisis = sonsPrets sonsDemandes (partiesReglees (seance.Dosages partition)) midi
+        let sonsChoisis = sonsPrets sonsDemandes (seance.Dosages partition) midi
         let mutable sonsEntendus = sonsDemandes   // un changement en route les remplace
         let mutable dosages = seance.Dosages partition
         let dosageDe (v: Voix) = dosages.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre
@@ -1496,7 +1505,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let envoyerSon (v: Voix) =
             if v.Rendu.Vst <> "" then
                 attribuerBoites voix.Value
-                ouvrirPlugin v
+                ouvrirPlugin v (dosageDe v).Tone
             for c in canauxDe v do
                 if v.Rendu.Sfz <> "" then pd.Send("/lecteur/sfz", [ I c; S v.Rendu.Sfz ])
                 if v.Rendu.Vst <> "" then
@@ -1900,7 +1909,9 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         let avant = dosages
                         dosages <- voulus
                         for v in voix.Value do
-                            if avant.TryFind(nomVoix v) <> voulus.TryFind(nomVoix v) then envoyerVolume v
+                            let ancien, nouveau = avant.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre, dosageDe v
+                            if { ancien with Tone = None } <> { nouveau with Tone = None } then envoyerVolume v
+                            if v.Rendu.Vst <> "" && ancien.Tone <> nouveau.Tone then changerDeSon v ancien.Tone nouveau.Tone
                 | Some(Isoler(fichier, voulue)) ->
                     if fichier = courant && voulue <> seule then
                         seule <- voulue

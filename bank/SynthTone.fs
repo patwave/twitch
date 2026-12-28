@@ -1,0 +1,174 @@
+/// Réglages de son d'un synthé, en écarts autour de son preset : un petit nombre de gestes d'oreille au lieu des 157 paramètres de CA-72.
+/// Le preset du catalogue ne change pas : on en écrit une copie réglée dans le dossier temporaire, que Pd lit comme n'importe quel preset.
+/// Noms et plages des paramètres : CA-72 0.3.2, crates/ca72-plugin/src/params.rs et lfo.rs.
+module SynthTone
+
+open System
+open System.IO
+open System.Security.Cryptography
+open System.Text
+open System.Text.Json
+open System.Text.Json.Nodes
+open Instrumentation
+
+/// Seul synthé dont on sait lire le preset.
+let supporte (r: RenduSfont) = r.Vst = "CA-72.vst3"
+
+let private borner a b (x: float) = max a (min b x)
+let vitesseLfo (n: int) = 0.2 * 60.0 ** (float n / 100.0)   // 0,2 à 12 Hz
+let rampeLfo (n: int) = 5.0 * (float n / 100.0) ** 2.0      // 0 à 5 s
+
+/// Vélocité (0 à 1) à laquelle le son est celui du preset : au-dessous plus doux et plus sombre, au-dessus plus fort et plus brillant.
+let private forceMoyenne = 0.6
+
+/// Gain du bouton VOLUME (0 à 10) : potentiomètre logarithmique de 5 k sur une charge de 10 k (engine.rs, output_gain).
+let private gainVolume (v: float) =
+    let t = (81.0 ** (v / 10.0) - 1.0) / 80.0
+    let bas = 5e3 * t * 10e3 / (5e3 * t + 10e3)
+    bas / (5e3 * (1.0 - t) + bas)
+
+let private regler (etat: JsonObject) (t: Tone) =
+    let p = etat["params"].AsObject()
+    let lire (nom: string) = (p[nom]).["f32"].GetValue<float>()
+    let ecrire (nom: string) (v: float) = (p[nom]).["f32"] <- JsonValue.Create v
+    let choisir (nom: string) (v: string) = (p[nom]).["string"] <- JsonValue.Create v
+    let basculer (nom: string) (v: bool) = (p[nom]).["bool"] <- JsonValue.Create v
+    let part (n: int) = float n / 100.0
+
+    ecrire "cutoff" (borner -5.0 5.0 (lire "cutoff" + (if t.Brightness > 0 then 3.0 else 2.0) * part t.Brightness))   // en octaves ; plus bas, on n'entend presque plus rien
+    for nom in [ "loudness_attack"; "filter_attack" ] do
+        let v = lire nom
+        ecrire nom (if t.Attack >= 0 then borner 0.0 10.0 (v + 6.0 * part t.Attack) else v * (1.0 + part t.Attack))
+    for nom in [ "loudness_decay"; "filter_decay" ] do ecrire nom (borner 0.0 10.0 (lire nom + 4.0 * part t.Length))
+    let tenue = lire "loudness_sustain"
+    ecrire "loudness_sustain" (if t.Length >= 0 then tenue + (10.0 - tenue) * 0.5 * part t.Length else tenue * (1.0 + part t.Length))
+    if t.Glide > 0 then
+        basculer "glide_on" true
+        ecrire "glide" (7.0 * part t.Glide)
+
+    // branchements : source → boutons qu'elle bouge, avec leur profondeur (part de la course du bouton)
+    let branches = (JsonNode.Parse((etat["fields"]).["lfo"].GetValue<string>())).AsObject()
+    let sources = branches["sources"].AsArray()
+    let source (nom: string) = sources |> Seq.tryFind (fun s -> s["source"].GetValue<string>() = nom)
+    let brancher (nom: string) (cibles: (string * float) list) =
+        source nom |> Option.iter (fun s -> sources.Remove s |> ignore)
+        let vers = JsonArray()
+        for cible, profondeur in cibles do vers.Add(JsonArray(JsonValue.Create cible, JsonValue.Create(Math.Round(profondeur, 5))))
+        if cibles <> [] then
+            let s = JsonObject()
+            s["source"] <- JsonValue.Create nom
+            s["to"] <- vers
+            s["sharp"] <- JsonValue.Create false
+            sources.Add s
+
+    // un volume au bout de sa course ne monterait plus : on le baisse, et LEVEL rend exactement ce qu'il perd
+    let degagerVolume () =
+        let plein = lire "volume"
+        if plein > 7.0 then
+            ecrire "volume" 7.0
+            ecrire "level" (borner -30.0 12.0 (lire "level" + 20.0 * log10 (gainVolume plein / gainVolume 7.0)))
+
+    let nuances = part t.Dynamics
+    match source "velocity" with
+    | Some s ->
+        // le preset a déjà les siennes : 50 les garde telles quelles
+        let siennes = [ for c in s["to"].AsArray() -> c[0].GetValue<string>(), c[1].GetValue<float>() ]
+        let voulues = [ for cible, profondeur in siennes -> cible, borner -1.0 1.0 (profondeur * nuances * 2.0) ]
+        // le son d'une note de force moyenne ne bouge pas : le bouton reprend ce que la vélocité ne lui donne plus
+        for (cible, avant), (_, apres) in List.zip siennes voulues do
+            if avant <> apres && List.contains cible [ "cutoff"; "volume"; "filter_decay"; "loudness_decay" ] then
+                let bas, haut = if cible = "cutoff" then -5.0, 5.0 else 0.0, 10.0
+                ecrire cible (borner bas haut (lire cible + (avant - apres) * 10.0 * forceMoyenne))
+        brancher "velocity" (voulues |> List.filter (fun (_, p) -> p <> 0.0))
+    | None when t.Dynamics > 0 ->
+        degagerVolume ()
+        let volume = lire "volume"
+        let parVolume, parFiltre = nuances * volume / 10.0, nuances * 0.4
+        ecrire "volume" (volume - parVolume * 10.0 * forceMoyenne)
+        ecrire "cutoff" (borner -5.0 5.0 (lire "cutoff" - parFiltre * 10.0 * forceMoyenne))
+        brancher "velocity" [ "volume", parVolume; "cutoff", parFiltre ]
+    | None -> ()
+
+    if t.LfoDepth > 0 then
+        // la profondeur du branchement est fixe et la force passe par LEVEL, un bouton : elle peut bouger sous une note tenue
+        // un LFO dont le preset ne se sert pas ; tous pris : le dernier
+        let n = [ 4; 3; 2; 1 ] |> List.tryFind (fun n -> (source (sprintf "lfo%d" n)).IsNone) |> Option.defaultValue 4
+        let param s = sprintf "lfo%d_%s" n s
+        choisir (param "waveform") "triangle"
+        choisir (param "mode") "retrig"
+        choisir (param "polarity") "bi"
+        for nom, v in [ "on", true; "mono", true; "timed", false; "reverse", false ] do basculer (param nom) v
+        ecrire (param "level") (100.0 * part t.LfoDepth ** 1.5)   // plus fin près de zéro
+        ecrire (param "phase") 0.0
+        ecrire (param "rate") (vitesseLfo t.LfoRate)
+        ecrire (param "fade") (rampeLfo t.LfoRamp)
+        if t.LfoTarget = "volume" then degagerVolume ()
+        brancher (sprintf "lfo%d" n)
+            [ match t.LfoTarget with
+              | "brightness" -> "cutoff", 0.3
+              | "volume" -> "volume", 0.4
+              | _ -> "tune", 0.2 ]   // TUNE va de -2,5 à 2,5 demi-tons : un demi-ton au plus de chaque côté
+    (etat["fields"]).["lfo"] <- JsonValue.Create(branches.ToJsonString())
+
+/// Une copie faite par une version précédente de ce code ne resservira pas.
+let private versionDuCode = typeof<Tone>.Module.ModuleVersionId
+
+let private lireEtat (octets: byte[]) =
+    // offset de la liste des morceaux en 40 ; offset et taille du premier, l'état JSON, en 12 et 20 de la liste
+    let liste = int (BitConverter.ToInt64(octets, 40))
+    let debut, taille = int (BitConverter.ToInt64(octets, liste + 12)), int (BitConverter.ToInt64(octets, liste + 20))
+    (JsonNode.Parse(Encoding.UTF8.GetString(octets, debut, taille))).AsObject()
+
+/// Boutons qu'on peut tourner sous une note : numéro du paramètre dans CA-72 0.3.2 et position (0 à 1) d'une valeur.
+let private boutons =
+    let lineaire a b (v: float) = (v - a) / (b - a)
+    [ "glide", (1, lineaire 0.0 10.0); "cutoff", (29, lineaire -5.0 5.0); "filter_attack", (32, lineaire 0.0 10.0); "filter_decay", (33, lineaire 0.0 10.0)
+      "loudness_attack", (35, lineaire 0.0 10.0); "loudness_decay", (36, lineaire 0.0 10.0); "loudness_sustain", (37, lineaire 0.0 10.0)
+      for n in 1 .. 4 do
+          sprintf "lfo%d_rate" n, (84 + 10 * n, fun v -> lineaire 0.01 50.0 v ** 0.2)
+          sprintf "lfo%d_fade" n, (88 + 10 * n, fun v -> 0.5 + 0.5 * Math.Cbrt(v / 10.0))
+          sprintf "lfo%d_level" n, (148 + n, lineaire 0.0 100.0) ]
+    |> Map.ofList
+
+/// Passe d'un réglage à l'autre par les seuls boutons (numéro, position), sans couper la note tenue. None : il faut relire le preset,
+/// ce qui la coupe (branchement ou interrupteur changé).
+let gestes (avant: string) (apres: string) : (int * float) list option =
+    try
+        let a, b = lireEtat (File.ReadAllBytes avant), lireEtat (File.ReadAllBytes apres)
+        if a["fields"].ToJsonString() <> b["fields"].ToJsonString() then None
+        else
+            let changes = [ for KeyValue(nom, v) in b["params"].AsObject() do if v.ToJsonString() <> (a["params"].[nom]).ToJsonString() then nom, v ]
+            if changes |> List.forall (fun (nom, _) -> boutons.ContainsKey nom) then
+                Some [ for nom, v in changes -> let numero, position = boutons[nom] in numero, position (v["f32"].GetValue<float>()) ]
+            else None
+    with _ -> None
+
+/// Chemin de ce preset avec ces réglages (None : ceux du preset, avec les nuances par défaut). Un preset illisible est joué tel quel.
+let preset (chemin: string) (tone: Tone option) =
+    let t = defaultArg tone toneNeutre
+    try
+        let octets = File.ReadAllBytes chemin
+        let empreinte = Convert.ToHexString(SHA256.HashData(Array.append octets (Encoding.UTF8.GetBytes(sprintf "%O %A" versionDuCode t))))
+        let dossier = Path.Combine(Path.GetTempPath(), "bank-tones")
+        let sortie = Path.Combine(dossier, sprintf "%s-%s.vstpreset" (Path.GetFileNameWithoutExtension chemin) (empreinte.Substring(0, 16)))
+        if not (File.Exists sortie) then
+            let etat = lireEtat octets
+            regler etat t
+            let texte = etat.ToJsonString(JsonSerializerOptions(Encoder = Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping))
+            let donnees = Encoding.UTF8.GetBytes texte
+            Directory.CreateDirectory dossier |> ignore
+            let brouillon = sortie + "." + Guid.NewGuid().ToString "N"
+            (use w = new BinaryWriter(File.Create brouillon)
+             w.Write octets[0..39]
+             w.Write(int64 (48 + donnees.Length))
+             w.Write donnees
+             w.Write(Encoding.ASCII.GetBytes "List")
+             w.Write 1
+             w.Write(Encoding.ASCII.GetBytes "Comp")
+             w.Write 48L
+             w.Write(int64 donnees.Length))
+            File.Move(brouillon, sortie, true)
+        sortie
+    with e ->
+        eprintfn "   %s: settings not applied: %s" (Path.GetFileName chemin) e.Message
+        chemin

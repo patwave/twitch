@@ -462,6 +462,17 @@ let main args =
                     use! doc = corps ctx
                     do! voix ctx (fun () -> box (music.RemovePassage(texte doc "movement", entier doc "arrangement" 0, texte doc "voice", texte doc "author")))
                 })) |> ignore
+            // réglages de son d'un synthé ; un champ absent garde sa valeur neutre
+            let reglagesDeSon (doc: JsonDocument) =
+                match doc.RootElement.TryGetProperty "tone" with
+                | true, t when t.ValueKind = JsonValueKind.Object ->
+                    let n = Instrumentation.toneNeutre
+                    let lire (nom: string) defaut = match t.TryGetProperty nom with | true, v when v.ValueKind = JsonValueKind.Number -> v.GetInt32() | _ -> defaut
+                    Some({ Brightness = lire "brightness" n.Brightness; Attack = lire "attack" n.Attack; Length = lire "length" n.Length
+                           Dynamics = lire "dynamics" n.Dynamics; Glide = lire "glide" n.Glide
+                           LfoTarget = (match t.TryGetProperty "lfoTarget" with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> n.LfoTarget)
+                           LfoRate = lire "lfoRate" n.LfoRate; LfoDepth = lire "lfoDepth" n.LfoDepth; LfoRamp = lire "lfoRamp" n.LfoRamp }: Instrumentation.Tone)
+                | _ -> None
             app.MapPost("/api/music/mix", route (fun ctx ->
                 task {
                     use! doc = corps ctx
@@ -469,7 +480,8 @@ let main args =
                     let mouvement, version, nom = texte doc "movement", entier doc "arrangement" 0, texte doc "voice"
                     let dosage: Instrumentation.Dosage =
                         { Level = entier doc "level" 0; Reverb = entier doc "reverb" 0; Pan = entier doc "pan" 0
-                          SlurOnset = facultatif doc "slurOnset"; SlurGap = facultatif doc "slurGap"; RepeatGap = facultatif doc "repeatGap" }
+                          SlurOnset = facultatif doc "slurOnset"; SlurGap = facultatif doc "slurGap"; RepeatGap = facultatif doc "repeatGap"
+                          Tone = reglagesDeSon doc }
                     do! voix ctx (fun () ->
                         if essai then music.PreviewMix(mouvement, version, nom, dosage); box {| preview = true |}
                         else box (music.SetMix(mouvement, version, nom, dosage, texte doc "author")))

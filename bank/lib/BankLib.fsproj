@@ -17,6 +17,7 @@
     <Compile Include="../Midi.fs" />
     <Compile Include="../Excerpt.fs" />
     <Compile Include="../Instrumentation.fs" />
+    <Compile Include="../SynthTone.fs" />
     <Compile Include="../Interpretation.fs" />
     <Compile Include="../TempoMarks.fs" />
     <Compile Include="../Tempo.fs" />

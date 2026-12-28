@@ -1,6 +1,6 @@
 #N canvas 135 153 990 541 12;
 #X declare -path ../../stream-midi/soundfonts;
-#X text 10 5 lecteur : MIDI → voix → sfont~ \, sfz~ ou boite VST commune \, salle commune (convolution) — Pd 0.55-1 — v20;
+#X text 10 5 lecteur : MIDI → voix → sfont~ \, sfz~ ou boite VST commune \, salle commune (convolution) — Pd 0.55-1 — v21;
 #X obj 11 45 inlet;
 #N canvas 0 33 260 173 sequence 0;
 #X obj 10 10 r \$0.sequence;
@@ -491,7 +491,7 @@
 #X connect 18 0 19 0;
 #X connect 18 1 17 0;
 #X restore 11 68 pd control.sequence;
-#N canvas 52 589 1310 300 control.instrument 0;
+#N canvas 52 589 1400 300 control.instrument 0;
 #X obj 16 46 route volume;
 #N canvas 0 33 260 144 volume 0;
 #X obj 10 10 inlet;
@@ -565,7 +565,7 @@
 #X connect 1 0 2 0;
 #X restore 843 71 pd vstplugin;
 #X obj 15 14 inlet;
-#X obj 1240 119 outlet;
+#X obj 1347 119 outlet;
 #X obj 953 46 route place;
 #N canvas 0 33 260 144 place 0;
 #X obj 10 10 inlet;
@@ -590,6 +590,14 @@
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;
 #X restore 1160 71 pd plugin;
+#X obj 1240 46 route vstparam;
+#N canvas 0 33 300 144 vstparam 0;
+#X obj 10 10 inlet;
+#X msg 10 35 \$1 vstplugin param_set \$2 \$3;
+#X obj 10 60 s \$0.vers.vst;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X restore 1240 71 pd vstparam;
 #X connect 0 0 1 0;
 #X connect 0 1 2 0;
 #X connect 2 0 3 0;
@@ -614,7 +622,9 @@
 #X connect 22 0 23 0;
 #X connect 22 1 24 0;
 #X connect 24 0 25 0;
-#X connect 24 1 19 0;
+#X connect 24 1 26 0;
+#X connect 26 0 27 0;
+#X connect 26 1 19 0;
 #X restore 11 95 pd control.instrument;
 #X obj 11 122 route repos;
 #X obj 11 147 s \$0.attendre.repos;

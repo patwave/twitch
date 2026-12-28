@@ -101,6 +101,7 @@ type Voice =
       Kept: int        // morceau pas encore validé : ce que le descriptif a déjà gardé, en dB par rapport au son (0 sinon)
       Reverb: int      // envoi vers la salle (0-127) et place (-100 à 100) d'origine
       Pan: int
+      Synth: bool      // un synthé dont on sait régler le son (Mix.Tone)
       Play: Playing option   // None : cette voix, ou ce son, n'a pas d'intentions à régler
       Lowest: int
       Highest: int }
@@ -1069,6 +1070,7 @@ type Service(config: Config, racine: string) =
                 passagesJoues.GetOrAdd((fichier, File.GetLastWriteTimeUtc fichier, File.GetLastWriteTimeUtc descriptif), fun _ -> Player.passagesJoues racine fichier)
             let catalogue = Instrumentation.lireCatalogue racine
             let etiquettes = Instrumentation.lireEtiquettes racine
+            let nomsPlugins = Instrumentation.lireNomsPlugins racine
             let voix =
                 Instrumentation.voixAvecParties Map.empty enPassages racine fichier |> List.map (fun v ->
                     let nom = Instrumentation.nomVoix v
@@ -1094,6 +1096,7 @@ type Service(config: Config, racine: string) =
                       Kept = garde
                       Reverb = (match depart.TryFind nom with Some d -> d.Rendu.Salle | None -> 0)
                       Pan = (match depart.TryFind nom with Some d -> d.Place | None -> 0)
+                      Synth = (catalogue.TryFind(choisis.TryFind nom |> Option.defaultValue v.Son) |> Option.exists SynthTone.supporte)
                       Play =
                         (depart.TryFind nom |> Option.bind (fun d -> d.Rendu.Intentions)
                          |> Option.map (fun j -> { SlurOnset = int j.Entree; SlurGap = int j.FinLiaison; RepeatGap = int j.Repetition; RiseMs = int j.Montee; FallMs = int j.Extinction; Max = int Instrumentation.partMax }))
@@ -1107,7 +1110,7 @@ type Service(config: Config, racine: string) =
                     let categorie, tags = etiquettes.TryFind nom |> Option.defaultValue ("", [])
                     let synthe = r.Vst <> "" && r.Famille = "synths"
                     { Sound = nom; Family = r.Famille; Kind = (if synthe then "Synths" else "Samples")
-                      Group = (if synthe then IO.Path.GetFileNameWithoutExtension r.Vst + (if categorie = "" then "" else " · " + categorie) else r.Famille)
+                      Group = (if synthe then (nomsPlugins.TryFind r.Vst |> Option.defaultWith (fun () -> IO.Path.GetFileNameWithoutExtension r.Vst)) + (if categorie = "" then "" else " · " + categorie) else r.Famille)
                       Tags = tags; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
             {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages |}
@@ -1122,11 +1125,11 @@ type Service(config: Config, racine: string) =
             if sound <> "" && not (vues.sounds |> List.exists (fun s -> s.Sound = sound)) then failwithf "no sound %s in the catalog" sound
             // un passage ajouté par cette version existe par son son : il le garde même si c'est celui de sa voix
             let resultat = arrangements.Modify(vues.movement, vues.arrangement, voice, Arrangements.Son(if sound = v.Sound && not (v.Removable && sound <> "") then "" else sound), author)
-            // un autre son : ses propres intentions, pas celles réglées pour le précédent ; le volume reste
+            // un autre son : ses propres intentions et réglages, pas celles réglées pour le précédent ; le volume reste
             let resultat =
                 match resultat |> Option.bind (fun a -> a.Mix.TryFind voice |> Option.map (fun d -> a, d)) with
-                | Some(a, d) when d.SlurOnset.IsSome || d.SlurGap.IsSome || d.RepeatGap.IsSome ->
-                    arrangements.Modify(vues.movement, a.Id, voice, Arrangements.Mixage { d with SlurOnset = None; SlurGap = None; RepeatGap = None }, author)
+                | Some(a, d) when (if sound = "" then v.Sound else sound) <> (if v.Chosen = "" then v.Sound else v.Chosen) && (d.SlurOnset.IsSome || d.SlurGap.IsSome || d.RepeatGap.IsSome || d.Tone.IsSome) ->
+                    arrangements.Modify(vues.movement, a.Id, voice, Arrangements.Mixage { d with SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = None }, author)
                 | _ -> resultat
             suivreBoucle vues.movement (match resultat with Some a -> a.Id | None -> 0)
             arrangementsChanges ()
@@ -1180,7 +1183,7 @@ type Service(config: Config, racine: string) =
     member this.PreviewMix(movement: string, arrangement: int, voice: string, dosage: Instrumentation.Dosage) =
         if this.Entendue(movement, arrangement) then
             let actuels = entendu |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty
-            this.FaireEntendre(actuels.Add(voice, { dosage with Level = max (Instrumentation.curseurMin - Instrumentation.curseurMax) (min (Instrumentation.curseurMax - Instrumentation.curseurMin) dosage.Level) }))
+            this.FaireEntendre(actuels.Add(voice, { dosage with Level = max (Instrumentation.curseurMin - Instrumentation.curseurMax) (min (Instrumentation.curseurMax - Instrumentation.curseurMin) dosage.Level); Tone = dosage.Tone |> Option.bind Instrumentation.toneBorne }))
 
     /// Règle le mixage d'une voix : un essai, comme un son, mais qu'on entend tout de suite si c'est la
     /// version qui joue.
@@ -1199,7 +1202,8 @@ type Service(config: Config, racine: string) =
                   // une intention ramenée à celle du son n'est plus un changement
                   SlurOnset = v.Play |> Option.bind (fun p -> dosage.SlurOnset |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.SlurOnset))
                   SlurGap = v.Play |> Option.bind (fun p -> dosage.SlurGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.SlurGap))
-                  RepeatGap = v.Play |> Option.bind (fun p -> dosage.RepeatGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.RepeatGap)) }
+                  RepeatGap = v.Play |> Option.bind (fun p -> dosage.RepeatGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.RepeatGap))
+                  Tone = (if v.Synth then dosage.Tone |> Option.bind Instrumentation.toneBorne else None) }
             let resultat = arrangements.Modify(vues.movement, vues.arrangement, voice, Arrangements.Mixage voulu, author)
             suivreBoucle vues.movement (match resultat with Some a -> a.Id | None -> 0)
             if direct then
@@ -1343,7 +1347,7 @@ type Service(config: Config, racine: string) =
                 ({ Level = borner Instrumentation.ecartMin (Instrumentation.niveauPossible v) d.Level
                    Reverb = borner 0 127 (v.Rendu.Salle + borner -127 127 d.Reverb) - v.Rendu.Salle
                    Pan = borner -100 100 (v.Place + borner -200 200 d.Pan) - v.Place
-                   SlurOnset = None; SlurGap = None; RepeatGap = None }: Instrumentation.Dosage))
+                   SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = None }: Instrumentation.Dosage))
             |> Map.filter (fun _ d -> d <> Instrumentation.dosageNeutre)
         let a, remplace = arrangements.Submit(cle m.Mid, from, sons, dosages, author, owner, Arrangements.motsSurs keywords)
         arrangementsChanges ()
