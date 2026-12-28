@@ -1,6 +1,6 @@
 #N canvas 135 153 990 541 12;
 #X declare -path ../../stream-midi/soundfonts;
-#X text 10 5 lecteur : MIDI → voix → sfont~ \, sfz~ ou boite VST commune \, salle commune (convolution) — Pd 0.55-1 — v19;
+#X text 10 5 lecteur : MIDI → voix → sfont~ \, sfz~ ou boite VST commune \, salle commune (convolution) — Pd 0.55-1 — v20;
 #X obj 11 45 inlet;
 #N canvas 0 33 260 173 sequence 0;
 #X obj 10 10 r \$0.sequence;
@@ -442,13 +442,13 @@
 #X restore 711 69 pd ping;
 #X obj 778 131 outlet;
 #X obj 791 69 route plugins;
-#N canvas 0 33 520 270 plugins 0;
+#N canvas 0 33 660 335 plugins 0;
 #X obj 10 10 inlet;
 #X obj 10 35 t b;
 #X obj 10 60 expr ping_attend\$0 = 1;
 #X obj 10 95 t b;
 #X obj 200 60 r \$0.ouverture.change;
-#X obj 10 120 expr ping_attend\$0 && ouverture1x\$0 == 0 && ouverture2x\$0 == 0;
+#X obj 10 120 expr ping_attend\$0 && ouverture1x\$0 + ouverture2x\$0 + ouverture3x\$0 + ouverture4x\$0 + ouverture5x\$0 == 0;
 #X obj 10 145 select 1;
 #X obj 10 170 t b b;
 #X obj 38 195 expr ping_attend\$0 = 0;
@@ -457,6 +457,9 @@
 #X obj 300 170 value ping_attend\$0;
 #X obj 300 195 value ouverture1x\$0;
 #X obj 300 220 value ouverture2x\$0;
+#X obj 300 245 value ouverture3x\$0;
+#X obj 300 270 value ouverture4x\$0;
+#X obj 300 295 value ouverture5x\$0;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;
@@ -638,6 +641,9 @@
 #X connect 5 1 6 0;
 #X connect 6 0 7 0;
 #X restore 651 303 pd vers.vst;
+#X obj 311 418 vst \$0 3;
+#X obj 461 418 vst \$0 4;
+#X obj 611 418 vst \$0 5;
 #X connect 1 0 32 0;
 #X connect 4 0 5 0;
 #X connect 4 1 6 0;

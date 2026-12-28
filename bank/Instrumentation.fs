@@ -388,6 +388,20 @@ let lireReplis (racineBanque: string) : Map<string, string> =
         |> Map.ofList
     | _ -> Map.empty
 
+/// Catégorie et étiquettes d'un son (`category`, `tags`), pour le ranger et le chercher dans le dock ; "" et [] sans elles.
+let lireEtiquettes (racineBanque: string) : Map<string, string * string list> =
+    match Toml.ToModel(File.ReadAllText(Path.Combine(racineBanque, "instrumentation.toml"))).TryGetValue "sounds" with
+    | true, (:? TomlTable as sons) ->
+        [ for KeyValue(nom, s) in sons do
+            match s with
+            | :? TomlTable as s ->
+                let categorie = match s.TryGetValue "category" with | true, (:? string as c) -> c | _ -> ""
+                let etiquettes = match s.TryGetValue "tags" with | true, (:? TomlArray as t) -> [ for x in t -> string x ] | _ -> []
+                if categorie <> "" || not etiquettes.IsEmpty then yield nom, (categorie, etiquettes)
+            | _ -> () ]
+        |> Map.ofList
+    | _ -> Map.empty
+
 /// Instrument propre à la voix (SFZ ou VST), joué hors des soundfonts du lecteur.
 let instrumentPropre (r: RenduSfont) = r.Sfz <> "" || r.Vst <> ""
 

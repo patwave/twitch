@@ -1118,6 +1118,14 @@ let outilsGravure = [ Banque.Lieux.script "events.ly"; Banque.Lieux.script "lysc
 /// Grave d'avance, en arrière-plan, la partition de ces mouvements (leur MIDI de partition).
 let graverDavance (partitions: string list) = View.graverDavance scoreFsx outilsGravure partitions
 
+/// Permet à la vue d'ouvrir la partition d'un morceau de cette banque sans le jouer (?read=<fichier>).
+let lirePartitions (racine: string) =
+    View.lister <- fun () -> Banque.Doctor.ranger (Banque.Doctor.mouvementsDe racine)
+    View.chercher <- fun fichier ->
+        Banque.Doctor.mouvementsDe racine
+        |> List.tryFind (fun m -> Path.GetFileName m.Mid = fichier)
+        |> Option.map (fun m -> scoreFsx, outilsGravure, m.Mid)
+
 /// La partition de ce mouvement (son MIDI de partition) est-elle déjà gravée ?
 let estGrave (partition: string) = View.estGrave scoreFsx outilsGravure partition
 
@@ -1157,11 +1165,17 @@ type Place =
     /// ne pas partir : la lecture est annulée
     | Abandon
 
-/// Ce qui relie une lecture à la séance. Annoncer : ce morceau se prépare ; Pret : ses sons sont chargés ;
-/// Boîtes VST du lecteur (pd/vst.pd) : deux par platine, chacune commune aux voix qui jouent le même plugin (les deux mains du
-/// piano). Un plugin garde sa boîte d'un morceau à l'autre, et d'un runAvec à l'autre : il y reste ouvert.
-let private boites : (string * string) option [] = Array.create 2 None
+/// Boîtes VST du lecteur (pd/vst.pd) : cinq par platine, soit quatre synthés et le piano. Un piano est commun aux voix qui le jouent
+/// (ses deux mains) ; un synthé ne joue qu'une note à la fois, donc chaque voix a le sien. Un plugin garde sa boîte d'un morceau à
+/// l'autre, et d'un runAvec à l'autre : il y reste ouvert.
+type private Boite = { Plugin: string; Preset: string; Voix: string }   // Voix : "" si le plugin est commun
+let private boites : Boite option [] = Array.create 5 None
+let private boiteVoulue (v: Voix) =
+    let nom = nomVoix v
+    { Plugin = v.Rendu.Vst; Preset = v.Rendu.Preset
+      Voix = (if v.Rendu.Famille <> "synths" then "" elif estPartie nom then pisteDePartie nom else nom) }
 
+/// Ce qui relie une lecture à la séance. Annoncer : ce morceau se prépare ; Pret : ses sons sont chargés ;
 /// Place : où il doit en être à cet instant (UTC). Sons : les sons choisis pour cette lecture à la place de ceux du
 /// descriptif (nomVoix → son), demandés une fois, avant tout calcul : le jeu est fait pour eux comme à tout départ.
 type Seance =
@@ -1201,6 +1215,22 @@ type Etat =
       Instant: DateTime
       /// Facteur de rattrapage en cours (1 = aucun) : la position avance de Vitesse / 100 × Rattrapage
       Rattrapage: float }
+
+/// Donne une boîte à chaque plugin de ces voix. Au-delà de cinq à la fois, le reste joue dans la dernière boîte.
+let private attribuerBoites (voix: Voix[]) =
+    let voulus = voix |> Array.filter (fun v -> v.Rendu.Vst <> "") |> Array.map boiteVoulue |> Array.distinct
+    for p in voulus do
+        if not (Array.contains (Some p) boites) then
+            let libre (o: Boite) = not (Array.contains o voulus)
+            // le même plugin déjà ouvert (seul son préréglage change), puis une boîte vide, puis la dernière dont ce morceau ne se sert pas
+            let place =
+                boites |> Array.tryFindIndex (function Some o -> o.Plugin = p.Plugin && libre o | None -> false)
+                |> Option.orElse (boites |> Array.tryFindIndex Option.isNone)
+                |> Option.orElse (boites |> Array.tryFindIndexBack (function Some o -> libre o | None -> true))
+            match place with
+            | Some i -> boites[i] <- Some p
+            | None -> eprintfn "   %s: the player has %d plugin boxes, all taken in this piece; this voice shares the last one" p.Plugin boites.Length
+let private boiteDe (v: Voix) = (boites |> Array.tryFindIndex ((=) (Some(boiteVoulue v))) |> Option.defaultValue (boites.Length - 1)) + 1
 
 /// Erreur qui arrête la lecture, avec le code de sortie de bank play.
 exception ErreurLecture of message: string * code: int
@@ -1354,18 +1384,6 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         pd.Send("/lecteur/reponse", [ S s.Reponse ])
         printfn "   hall: %s (impulse response %s)" s.Nom s.Reponse
 
-    /// Donne une boîte à chaque plugin de ces voix. Au-delà de deux plugins à la fois, le reste joue dans la dernière boîte.
-    let attribuerBoites (voix: Voix[]) =
-        let voulus = voix |> Array.filter (fun v -> v.Rendu.Vst <> "") |> Array.map (fun v -> v.Rendu.Vst, v.Rendu.Preset) |> Array.distinct
-        for p in voulus do
-            if not (Array.contains (Some p) boites) then
-                match boites |> Array.tryFindIndexBack (function None -> true | Some occupant -> not (Array.contains occupant voulus)) with
-                | Some i ->
-                    // une boîte vide plutôt que d'en vider une
-                    let i = boites |> Array.tryFindIndex Option.isNone |> Option.defaultValue i
-                    boites[i] <- Some p
-                | None -> eprintfn "   %s: the player has %d plugin boxes, all taken in this piece; it plays with another plugin" (fst p) boites.Length
-    let boiteDe (v: Voix) = (boites |> Array.tryFindIndex ((=) (Some(v.Rendu.Vst, v.Rendu.Preset))) |> Option.defaultValue (boites.Length - 1)) + 1
     /// Ouvre le plugin dans sa boîte (sans effet s'il y est déjà), avec son préréglage.
     let ouvrirPlugin (v: Voix) =
         pd.Send("/lecteur/plugin", [ I(boiteDe v); S(cheminPlugin v.Rendu.Vst) ])
@@ -1704,6 +1722,33 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                     montrer (fun () -> View.position m (max 0.0 (min 1.0 fraction)) pause)
                 | None -> ()
         let mutable dernierDepart = debut   // départ du morceau, ou relais de l'autre platine
+        let remis = Collections.Generic.Queue<Commande>()   // reçus pendant l'attente d'un plugin, traités juste après
+        /// Les plugins de la platine qui prend le relais finissent de s'ouvrir (CA-72, Minimoog : quelques secondes) ; le son d'avant
+        /// joue pendant ce temps. Faux si un autre ordre arrive, si le morceau finit ou au bout de 12 s : on garde le son d'avant.
+        let attendrePlugins (avancer: unit -> unit) =
+            pluginsPrets.Reset() |> ignore
+            pd.Send("/lecteur/plugins", [])
+            let limite = DateTime.Now.AddSeconds 12.0
+            let mutable prets, renonce = false, false
+            while not prets && not renonce do
+                prets <- pluginsPrets.WaitOne 50
+                avancer ()
+                if finRecue.WaitOne 0 then
+                    finRecue.Set() |> ignore   // la boucle de lecture la traitera
+                    renonce <- true
+                if DateTime.Now > limite then
+                    printfn "   plugin still loading: the sound stays as it was"
+                    renonce <- true
+                match lire () with
+                | None -> ()
+                | Some(Volume v) ->
+                    volume <- max 0 (min 100 v)
+                    pd.Send("/sortie/volume", [ I volume ])
+                | Some(Doser _ | Isoler _ | Vitesse _ | Rattrapage _ as c) -> remis.Enqueue c
+                | Some c ->
+                    remis.Enqueue c
+                    renonce <- not prets
+            prets
         /// Relais en plein morceau : l'autre platine charge les sons des voix, puis la suite du morceau (à la prochaine mesure, ou
         /// à celle qu'on vise), et part au début d'une mesure ; celle qui jouait relâche ses notes et résonne dessous.
         /// Rend faux si le morceau est trop près de sa fin : il finit alors comme il était.
@@ -1714,6 +1759,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 dernierInstant <- m
                 suivreVue (departSecondes + joue) false
                 En(departSecondes + joue)
+            let boitesAvant = Array.copy boites
             pd.Send("/lecteur/deck", [])
             for v in voix.Value do
                 envoyerSon v
@@ -1722,7 +1768,8 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 ici () |> ignore
             envoyerSalle salle
             envois.Clear()
-            match rejoindre vise ici with
+            let pret = voix.Value |> Array.forall (fun v -> v.Rendu.Vst = "") || attendrePlugins (fun () -> ici () |> ignore)
+            match (if pret then rejoindre vise ici else None) with
             | Some(position, mesure) ->
                 joue <- position - departSecondes
                 dernierInstant <- DateTime.Now
@@ -1734,7 +1781,8 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 true
             | None ->
                 pd.Send("/lecteur/deck", [])   // retour à la platine qui joue
-                printfn "   too close to the end"
+                Array.blit boitesAvant 0 boites 0 boites.Length
+                if pret then printfn "   too close to the end"
                 false
         let mutable passe = false   // passé ou remplacé : il joue encore jusqu'au départ du suivant
         while resultat.IsNone do
@@ -1810,7 +1858,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 pd.Send("/lecteur/lecture", [ I 0 ])
                 resultat <- Some true
             else
-                match lire () with
+                match (if remis.Count > 0 then Some(remis.Dequeue()) else lire ()) with
                 | None -> ()
                 | Some Remplacer ->
                     passe <- true
@@ -2022,7 +2070,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     printfn "main volume %d · compression: threshold %d dB, ratio %d · speed %s %%" volume seuil ratio (opt "--speed" "100")
     // les plugins du programme s'ouvrent d'avance, sur les deux platines à la fois : chacun dans son processus, sans figer Pd (Ravel :
     // 5 s, puis 3 s pour ses sons). Déjà ouvert, il ne se rouvre pas.
-    let plugins = midis |> List.collect (voixPour racine) |> List.filter (fun v -> v.Rendu.Vst <> "") |> List.distinctBy (fun v -> v.Rendu.Vst, v.Rendu.Preset) |> List.truncate boites.Length
+    let plugins = midis |> List.collect (voixPour racine) |> List.filter (fun v -> v.Rendu.Vst <> "") |> List.distinctBy boiteVoulue |> List.truncate boites.Length
     if not plugins.IsEmpty then
         attribuerBoites (Array.ofList plugins)
         for v in plugins do pd.Send("/lecteur/preload", [ I(boiteDe v); S(cheminPlugin v.Rendu.Vst) ])
@@ -2046,22 +2094,39 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         printfn "\n%s: settings saved, interpreting again…" (Path.GetFileNameWithoutExtension partition)
         Banque.Etapes.interpreter racine { Banque.Lieux.Nom = ""; Banque.Lieux.Dossier = Path.GetDirectoryName partition } partition
 
-/// Ouvre d'avance le plugin du catalogue (le piano) dans la première boîte des deux platines, au lancement du serveur ; redemandé
-/// toutes les 10 s, sans effet s'il est ouvert : stream.pd peut s'ouvrir, ou se rouvrir, après le serveur.
+/// Ouvre d'avance, au lancement du serveur et sur les deux platines, le piano du catalogue (première boîte) et son synthé (les quatre
+/// autres, une par voix) : un arrangement joue ses vrais sons dès le premier départ, où seul le préréglage reste à lire. Redemandé toutes
+/// les 10 s, sans effet si c'est ouvert : stream.pd peut s'ouvrir, ou se rouvrir, après le serveur.
 let prechauffer (racine: string) (hote: string) (port: int) =
-    let plugin =
-        try lireCatalogue racine |> Map.toList |> List.tryPick (fun (_, r) -> if r.Vst <> "" then Some(r.Vst, r.Preset, cheminPlugin r.Vst) else None)
-        with e -> eprintfn "music: no plugin opened in advance: %s" e.Message; None
-    match plugin with
-    | None -> ()
-    | Some(vst, preset, chemin) ->
-        boites[0] <- Some(vst, preset)
+    let plugins =
+        try lireCatalogue racine |> Map.toList |> List.map snd |> List.filter (fun r -> r.Vst <> "")
+        with e -> eprintfn "music: no plugin opened in advance: %s" e.Message; []
+    let synthes, claviers = plugins |> List.partition (fun r -> r.Famille = "synths")
+    claviers |> List.tryHead |> Option.iter (fun r -> boites[0] <- Some { Plugin = r.Vst; Preset = r.Preset; Voix = "" })
+    // le synthé qui a le plus de sons ; sans voix : la première qui en veut un prend la boîte
+    if not synthes.IsEmpty then
+        let synthe = synthes |> List.countBy (fun r -> r.Vst) |> List.maxBy snd |> fst
+        for i in 1 .. boites.Length - 1 do boites[i] <- Some { Plugin = synthe; Preset = ""; Voix = "" }
+    let ouverts = boites |> Array.map (Option.map (fun o -> o.Plugin, cheminPlugin o.Plugin))
+    if Array.exists Option.isSome ouverts then
         let pd = Sender(hote, port)
-        printfn "music: %s opens with Pd" vst
+        printfn "music: %s open with Pd" (ouverts |> Array.choose (Option.map fst) |> Array.countBy id |> Array.map (fun (nom, n) -> if n = 1 then nom else sprintf "%s x%d" nom n) |> String.concat ", ")
         Threading.Thread((fun () ->
             while true do
-                (try pd.Send("/lecteur/preload", [ I 1; S chemin ]) with _ -> ())
+                ouverts |> Array.iteri (fun i o ->
+                    match o, boites[i] with
+                    | Some(nom, chemin), Some b when b.Plugin = nom -> (try pd.Send("/lecteur/preload", [ I(i + 1); S chemin ]) with _ -> ())
+                    | _ -> ())   // un autre plugin a pris la boîte
                 Threading.Thread.Sleep 10000), IsBackground = true, Name = "preload").Start()
+
+/// Ouvre d'avance les plugins de ce morceau avec ces sons, sur les deux platines : choisis dans le dock quand rien ne joue, ils sont
+/// prêts au départ. Un plugin déjà ouvert ne se rouvre pas.
+let ouvrirDAvance (racine: string) (hote: string) (port: int) (sons: Map<string, string>) (midi: string) =
+    let voix = voixAvec sons racine midi |> List.filter (fun v -> v.Rendu.Vst <> "") |> Array.ofList
+    if voix.Length > 0 then
+        attribuerBoites voix
+        let pd = Sender(hote, port)
+        for v in voix |> Array.distinctBy boiteDe do pd.Send("/lecteur/preload", [ I(boiteDe v); S(cheminPlugin v.Rendu.Vst) ])
 
 /// Rien ne suit : chaque platine relâche ses notes, finit de résonner, puis cesse de calculer. Sans cela, la dernière à avoir joué
 /// calculait du silence jusqu'au morceau suivant (Ravel : plus d'un cœur). `release` vise la platine que `deck` vient de quitter : deux
