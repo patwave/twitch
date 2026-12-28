@@ -10,12 +10,19 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 # même version que sur le Mac (1.0-0 rc14)
 RUN git clone --depth 1 --branch v.1.0-rc14 --recursive --shallow-submodules https://github.com/porres/pd-else.git /src
 WORKDIR /src
+# Correctif sfizz : une fin de note ne coupe que la note la plus ancienne encore tenue (même correctif que sur le Mac).
+COPY server/sfizz-note-off-oldest.patch /tmp/sfizz-note-off-oldest.patch
+RUN git apply --check /tmp/sfizz-note-off-oldest.patch && git apply /tmp/sfizz-note-off-oldest.patch && rm /tmp/sfizz-note-off-oldest.patch
 # pd.cmake cherche les en-têtes dans <PD_PATH>/src. Le ffmpeg embarqué (play.file~ et voisins) ne se construit
 # pas ici et ne sert pas : -k laisse passer ses échecs, la vérification qui suit garde ce dont les patchs ont besoin.
 RUN mkdir -p /pd && ln -s /usr/include/pd /pd/src \
     && cmake -BBuild -DPD_PATH=/pd -DCMAKE_BUILD_TYPE=Release \
     && (cmake --build Build -j2 -- -k || true) \
     && for o in else sfz~ sfont~ conv~ midi; do test -f "Build/else/$o.l_arm64" || { echo "ELSE: $o missing"; exit 1; }; done
+# Correctif sfont~ (fuite mémoire à chaque 'open') : appliqué après le build complet pour garder le cache de sfizz.
+COPY server/sfont-unload-previous.patch /tmp/sfont-unload-previous.patch
+RUN git apply --check /tmp/sfont-unload-previous.patch && git apply /tmp/sfont-unload-previous.patch && rm /tmp/sfont-unload-previous.patch \
+    && cmake --build Build --target sfont_tilde -j2
 
 # ── cerveau F# : osc/ et la bibliothèque de la banque, publiés autonomes (pas de runtime .NET à installer) ──
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS brain

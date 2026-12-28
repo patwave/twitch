@@ -1,0 +1,111 @@
+diff --git a/Source/Audio/sfz~/sfizz/library/src/sfizz/Synth.cpp b/Source/Audio/sfz~/sfizz/library/src/sfizz/Synth.cpp
+index e122877..9b723a5 100644
+--- a/Source/Audio/sfz~/sfizz/library/src/sfizz/Synth.cpp
++++ b/Source/Audio/sfz~/sfizz/library/src/sfizz/Synth.cpp
+@@ -1295,8 +1295,20 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
+ 
+     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
+ 
+-    for (auto& voice : impl.voiceManager_)
+-        voice.registerNoteOff(delay, noteNumber, replacedVelocity);
++    // A note-off only says which key: when the same key was struck again before this note-off,
++    // release the oldest note still held, not the newer one (which would never be heard).
++    uint64_t oldestHeld = 0;
++    for (auto& voice : impl.voiceManager_) {
++        const TriggerEvent& event = voice.getTriggerEvent();
++        if (!voice.isFree() && !voice.noteIsOff() && event.type == TriggerEventType::NoteOn
++            && event.number == noteNumber && (oldestHeld == 0 || event.noteOnId < oldestHeld))
++            oldestHeld = event.noteOnId;
++    }
++
++    for (auto& voice : impl.voiceManager_) {
++        if (oldestHeld == 0 || voice.getTriggerEvent().noteOnId == oldestHeld)
++            voice.registerNoteOff(delay, noteNumber, replacedVelocity);
++    }
+ 
+     impl.noteOffDispatch(delay, noteNumber, replacedVelocity);
+ }
+@@ -1353,6 +1365,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
+ {
+     const auto randValue = randNoteDistribution_(Random::randomGenerator);
+     SisterVoiceRingBuilder ring;
++    const uint64_t noteOnId = ++lastNoteOnId_;
+ 
+     if (!lastKeyswitchLists_[noteNumber].empty()) {
+         if (currentSwitch_ && *currentSwitch_ != noteNumber) {
+@@ -1375,7 +1388,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
+         if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
+             const Region& region = layer->getRegion();
+             checkOffGroups(&region, delay, noteNumber);
+-            TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity };
++            TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity, noteOnId };
+             startVoice(layer, delay, triggerEvent, ring);
+         }
+     }
+diff --git a/Source/Audio/sfz~/sfizz/library/src/sfizz/SynthPrivate.h b/Source/Audio/sfz~/sfizz/library/src/sfizz/SynthPrivate.h
+index 3b051f0..f1bfcef 100644
+--- a/Source/Audio/sfz~/sfizz/library/src/sfizz/SynthPrivate.h
++++ b/Source/Audio/sfz~/sfizz/library/src/sfizz/SynthPrivate.h
+@@ -288,6 +288,7 @@ struct Synth::Impl final: public Parser::Listener {
+ 
+     // Set as sw_default if present in the file
+     absl::optional<uint8_t> currentSwitch_;
++    uint64_t lastNoteOnId_ { 0 };
+     std::vector<std::string> unknownOpcodes_;
+     using RegionViewVector = std::vector<Region*>;
+     using LayerViewVector = std::vector<Layer*>;
+diff --git a/Source/Audio/sfz~/sfizz/library/src/sfizz/TriggerEvent.h b/Source/Audio/sfz~/sfizz/library/src/sfizz/TriggerEvent.h
+index 21108c0..8c74512 100644
+--- a/Source/Audio/sfz~/sfizz/library/src/sfizz/TriggerEvent.h
++++ b/Source/Audio/sfz~/sfizz/library/src/sfizz/TriggerEvent.h
+@@ -5,6 +5,7 @@
+ // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
+ 
+ #pragma once
++#include <cstdint>
+ 
+ namespace sfz
+ {
+@@ -19,6 +20,9 @@ struct TriggerEvent
+     TriggerEventType type;
+     int number;
+     float value;
++    /// Serial number of the note-on that started a voice (0 for other events): a note-off
++    /// for a key releases only the oldest note-on of that key still held.
++    uint64_t noteOnId { 0 };
+ };
+ 
+ }
+diff --git a/Source/Audio/sfz~/sfizz/library/src/sfizz/Voice.cpp b/Source/Audio/sfz~/sfizz/library/src/sfizz/Voice.cpp
+index 6380e26..a5a1ce7 100644
+--- a/Source/Audio/sfz~/sfizz/library/src/sfizz/Voice.cpp
++++ b/Source/Audio/sfz~/sfizz/library/src/sfizz/Voice.cpp
+@@ -1779,6 +1779,12 @@ float Voice::getAveragePower() const noexcept
+         return 0.0f;
+ }
+ 
++bool Voice::noteIsOff() const noexcept
++{
++    Impl& impl = *impl_;
++    return impl.noteIsOff_;
++}
++
+ bool Voice::offedOrFree() const noexcept
+ {
+     Impl& impl = *impl_;
+diff --git a/Source/Audio/sfz~/sfizz/library/src/sfizz/Voice.h b/Source/Audio/sfz~/sfizz/library/src/sfizz/Voice.h
+index 5877456..138f7bc 100644
+--- a/Source/Audio/sfz~/sfizz/library/src/sfizz/Voice.h
++++ b/Source/Audio/sfz~/sfizz/library/src/sfizz/Voice.h
+@@ -219,6 +219,11 @@ public:
+      * @return false
+      */
+     bool offedOrFree() const noexcept;
++
++    /**
++     * @brief Has the note that started this voice received its note-off?
++     */
++    bool noteIsOff() const noexcept;
+     /**
+      * @brief Get the event that triggered the voice
+      *

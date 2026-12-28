@@ -1,0 +1,13 @@
+server/state
+server/brain*
+server/chat.env
+server/.env
+server/*.before-*
+osc/.env
+osc/state
+**/bin
+**/obj
+pd.before-*
+pd.new
+pd.failed-*
+.git
