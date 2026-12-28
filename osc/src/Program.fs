@@ -306,6 +306,7 @@ let main args =
             echanger <- fun e -> Alerts.themeDemande (fst (music.Snapshot())).Theme e |> Option.iter music.SetTheme
             // la page où les spectateurs préparent leurs arrangements : un serveur web à part, qui n'a que ces actions
             let voixLues = Collections.Concurrent.ConcurrentDictionary<string * int, DateTime * obj>()
+            let estLaChaine (u: Page.User) = config.Chat.Channel <> "" && String.Equals(u.Login, config.Chat.Channel, StringComparison.OrdinalIgnoreCase)
             let pagePublique =
                 Page.start config
                     { Works = fun () -> box (music.PageWorks())
@@ -318,16 +319,16 @@ let main args =
                             voixLues[(mouvement, version)] <- (DateTime.UtcNow, v)
                             v
                       Now = fun () -> box (music.PageNow())
-                      Mine = fun id -> box (music.PageMine id)
+                      Mine = fun qui -> box (music.PageMine(qui.Id, estLaChaine qui))
                       Downloads = fun () -> box (music.PageDownloads())
                       Download = music.PageDownload
                       Submit = fun mouvement version sons mix qui mots ->
                         let r = music.Submit(mouvement, version, sons, mix, qui.Login, qui.Id, mots)
                         if not r.replaced then Chat.say $"{qui.Login} a préparé un arrangement : {r.title}. On l'entend bientôt !"
                         box r
-                      Keywords = fun id qui mots -> music.KeywordsMine(id, qui.Id, mots)
-                      Remove = fun id qui -> music.RemoveMine(id, qui.Id) }
-                    (fun u -> Followers.isAllowed u.Id || (config.Chat.Channel <> "" && String.Equals(u.Login, config.Chat.Channel, StringComparison.OrdinalIgnoreCase)))
+                      Keywords = fun id qui mots -> music.KeywordsMine(id, qui.Id, estLaChaine qui, mots)
+                      Remove = fun id qui -> music.RemoveMine(id, qui.Id, estLaChaine qui) }
+                    (fun u -> Followers.isAllowed u.Id || estLaChaine u)
                     (fun nom -> alertes.Add("tip", nom, 0))
             // !help donne l'adresse de la page, si elle est ouverte au public
             commandes <- Some(Commands.creer music (if pagePublique.IsSome && config.Page.Host <> "" then $"https://{config.Page.Host}" else "") config.StateDir)

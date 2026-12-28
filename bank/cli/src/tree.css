@@ -12,3 +12,13 @@ ul.tree .name { flex: 1; min-width: 0; }
 ul.tree .count { flex: none; color: var(--tree-soft, #a0a0aa); font-weight: normal; }
 ul.tree li.level1 { padding-left: 16px; }
 ul.tree li.level2 { padding-left: 32px; }
+/* Choix d'un son (soundPicker) : --tree-line, la couleur du cadre. */
+.soundpicker .pick { display: flex; gap: 4px; }
+.soundpicker .pick button { flex: none; }
+.soundpicker .pick .sound { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; text-align: left; overflow-wrap: anywhere; }
+.soundpicker .findsound { width: 100%; margin-top: 4px; box-sizing: border-box; }
+.soundpicker ul.sounds { margin: 4px 0 8px; border: 1px solid var(--tree-line, #3c3f4a); border-radius: 5px; padding: 2px; }
+.soundpicker ul.sounds li.piece { margin: 0; padding-top: 0; padding-bottom: 0; }
+.soundpicker ul.sounds li.piece button { visibility: visible; flex: 1; min-height: 0; padding: 4px 6px; border: 0; background: none; font: inherit; text-align: left; }
+.soundpicker ul.sounds li.note { padding: 4px 6px; color: var(--tree-soft, #a0a0aa); }
+.soundpicker ul.sounds li.piece.level2 { padding-left: 40px; }

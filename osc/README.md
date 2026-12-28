@@ -59,6 +59,9 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
   autre fenêtre ; Cmd-clic en ouvre une autre.
 - **Changer de son** (onglet *Sounds*) : un clic sur le nom du son ouvre l'arborescence, repliée. *Samples* (sfz, soundfont, piano Ravel) est rangé
   par famille, *Synths* par synthé et catégorie. Le champ au-dessus cherche dans les noms, les dossiers et les étiquettes (`category`, `tags` du catalogue). ◀ ▶ passent au voisin de la même famille ou du même synthé. Si le morceau joue, on l'entend à une mesure suivante ; l'ancien son continue pendant que le plugin s'ouvre.
+  La page des spectateurs a le même choix (`soundPicker`, dans `bank/cli/src/tree.js`) ; chaque page n'y met que ses mots.
+  Le Moog ne joue qu'une note à la fois : il n'est proposé qu'aux voix sans accords (5 % de notes en accord au plus, `Midi.monophonique`), et le
+  serveur le refuse ailleurs. Une version qui l'avait déjà sur une telle voix le garde.
 - **Validation** : dans la liste du dock, « Validate » valide un mouvement (décocher « validated » pour voir ceux qui
   restent), « undo », sous la souris, le remet à valider. Comme `bank validate` : écrit dans la banque de ce poste, puis
   recopié chez le cerveau. Le commit dans la banque reste à faire. Le bouton n'apparaît que si la banque est un dépôt git.

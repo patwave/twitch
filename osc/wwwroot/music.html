@@ -103,13 +103,8 @@
     li .arr { color: #e3b341; flex: none; font-size: 11px; }
     .voice.part { margin-left: 14px; padding-left: 8px; border-left: 2px solid #3c3f4a; }
     .voice .solo, .voice .remove { flex: none; margin-left: 6px; padding: 0 6px; font-size: 11px; }
-    .voice .pick { display: flex; gap: 4px; margin-top: 2px; } .voice .pick button { flex: none; padding: 1px 8px; font-size: 12px; }
-    .voice .pick .sound { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 6px; padding: 4px 8px; text-align: left; overflow-wrap: anywhere; }
+    .voice .soundpicker { margin-top: 2px; font-size: 12px; } .voice .pick button { padding: 1px 8px; font-size: 12px; } .voice .pick .sound { padding: 4px 8px; }
     .voice .tone { margin-top: 4px; } .voice .tone summary { cursor: pointer; color: #a0a0aa; } .voice .tone .remove { margin: 4px 0 0; }
-    .voice .findsound { width: 100%; margin-top: 4px; box-sizing: border-box; }
-    .voice .sounds { margin: 4px 0 8px; border: 1px solid #3c3f4a; border-radius: 5px; padding: 2px; }
-    .voice .sounds li.piece { padding-top: 0; padding-bottom: 0; }
-    .voice .sounds li.piece button { visibility: visible; flex: 1; padding: 4px 6px; background: none; font-size: 12px; text-align: left; }
     .voice select { width: 100%; margin-top: 2px; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
   </style>
 </head>
@@ -532,53 +527,25 @@ function renderVoices() {
       free.map(p => `<option value="${esc(p.bars)}">${esc(passageName(p))}</option>`).join('') + '</select>' : '';
     const remove = v.removable ? `<button class="remove" data-removepassage="${esc(v.voice)}" title="Remove this passage: its notes go back to the voice">✕</button>` : '';
     const solo = canSolo ? `<button class="solo" data-solo="${esc(v.voice)}" title="Hear this voice alone, until the next piece; nothing is saved">Solo</button>` : '';
-    return `<div class="voice${v.of ? ' part' : ''}">${esc(v.name)}${solo}${remove} <span class="state">${state}</span><div class="pick"><button data-step="-1" data-for="${esc(v.voice)}" title="Previous sound; heard at the next bar if this piece is playing">◀</button><button class="sound" data-pick="${esc(v.voice)}" aria-expanded="${picking === v.voice}" title="Choose a sound by type">${esc(wanted)}<span>▾</span></button><button data-step="1" data-for="${esc(v.voice)}" title="Next sound; heard at the next bar if this piece is playing">▶</button>` +
-      '</div>' + (picking === v.voice ? `<input type="search" class="findsound" placeholder="Find a sound: bass, glide, strings…" aria-label="Find a sound" value="${esc(soundSearch)}"><ul class="sounds"></ul>` : '') +
+    return `<div class="voice${v.of ? ' part' : ''}">${esc(v.name)}${solo}${remove} <span class="state">${state}</span><div class="picker"></div>` +
       knobs.map(k => {
         const base = k.base(v), at = valueOf(k, v);
         return `<div class="level"><span>${k.name}</span><input type="range" data-knob="${k.key}" data-of="${esc(v.voice)}" data-base="${base}" min="${typeof k.min === 'function' ? k.min(v) : k.min}" max="${k.max(v)}" step="1" value="${at}" title="${k.title}${k.playing ? `, and never more than ${k.limit(v)} ms with this sound` : ''}; double-click: back to the ${k.playing ? 'sound' : 'piece'}'s own"><output>${k.text(at)}</output></div>`;
       }).join('') + tonePanel(v) + addPassage + `</div>`;
   }).join('');
-  showSounds();
+  $('voices').querySelectorAll('.picker').forEach((box, i) => {
+    const v = ordered[i];
+    showSounds(box, { key: v.voice, sounds: voices.sounds, families: voices.families, wanted: v.chosen || v.sound, original: v.sound, mono: v.mono, lowest: v.lowest, highest: v.highest, pick: sound => chooseSound(v.voice, sound) });
+  });
   markSolo();
   if (held) $('voices').querySelector(`[data-knob="${held}"][data-of="${CSS.escape(heldVoice)}"]`)?.focus({ preventScroll: true });   // le clavier continue sur le même curseur
 }
-// Choix d'un son en arborescence, repliée à chaque ouverture (le dossier du son actuel est en couleur) : type, puis famille ou synthé, puis son. Un clic le fait entendre ; la liste reste ouverte.
-let picking = '', soundSearch = '';
-const kindOf = s => s.kind || 'Samples', groupOf = s => s.group || s.family;   // un cerveau d'avant ce rangement ne donne que la famille
-const soundNamed = name => voices.sounds.find(s => s.sound === name);
-function showSounds() {
-  const list = $('voices').querySelector('ul.sounds');
-  if (!list) return;
-  const v = voices.voices.find(v => v.voice === picking), wanted = v.chosen || v.sound;
-  const order = s => { const i = voices.families.indexOf(s.family); return i < 0 ? voices.families.length : i; };
-  const synth = s => kindOf(s) === 'Synths' ? 0 : 1;   // les synthés d'abord
-  const words = plain(soundSearch).split(/\s+/).filter(Boolean);   // dans le nom, le dossier ou les étiquettes
-  const found = voices.sounds.filter(s => { const hay = plain([s.sound, kindOf(s), groupOf(s), s.family, ...(s.tags || [])].join(' ')); return words.every(w => hay.includes(w)); });
-  pieceTree(list, 'sounds', true)([...found].sort((a, b) => synth(a) - synth(b) || order(a) - order(b) || groupOf(a).localeCompare(groupOf(b))).map(s => ({ composer: kindOf(s), group: groupOf(s), current: s.sound === wanted, line: () => {
-    const li = document.createElement('li'), b = document.createElement('button'), out = s.lowest >= 0 && v.lowest >= 0 && (v.lowest < s.lowest || v.highest > s.highest);
-    b.dataset.sound = s.sound;
-    b.title = (s.tags || []).join(', ');
-    b.textContent = s.sound + (s.sound === v.sound ? ' (original)' : '') + (out ? ' ⚠ some notes out of range' : '');
-    if (s.sound === wanted) li.className = 'current';
-    li.append(b);
-    return li;
-  } })), words.length > 0);
-  if (!found.length) list.replaceChildren(Object.assign(document.createElement('li'), { textContent: 'No sound found.' }));
-}
-$('voices').addEventListener('input', e => { if (e.target.className === 'findsound') { soundSearch = e.target.value; showSounds(); } });
-function pickSound(voice) {
-  soundSearch = '';
-  picking = picking === voice ? '' : voice;
-  try { localStorage.removeItem('sounds'); } catch { /* navigateur sans mémoire */ }
-  renderVoices();
-  $('voices').querySelector(`[data-pick="${CSS.escape(voice)}"]`)?.focus({ preventScroll: true });
-}
-// Le son d'à côté : même famille, ou même synthé
-function neighbour(sound, step) {
-  const now = soundNamed(sound), list = voices.sounds.filter(s => !now || kindOf(s) === kindOf(now) && groupOf(s) === groupOf(now)).map(s => s.sound);
-  return list[(list.indexOf(sound) + step + list.length) % list.length];
-}
+// Un clic sur un son le fait entendre ; la liste reste ouverte (soundPicker, dans tree.js).
+const showSounds = soundPicker({
+  kind: k => k, group: s => s.group || s.family, name: s => s.sound, original: 'original', outOfRange: 'some notes out of range', none: 'No sound found.',
+  find: 'Find a sound: bass, glide, strings…', choose: 'Choose a sound by type', oneNote: 'No Moog here: it plays one note at a time, and this voice plays chords.',
+  previous: 'Previous sound; heard at the next bar if this piece is playing', next: 'Next sound; heard at the next bar if this piece is playing',
+});
 // Mixage d'une voix : niveau (dB, autour de l'équilibre du morceau), envoi vers la salle, place. On l'entend pendant qu'on tire le
 // curseur (si c'est la version qui joue), et il s'enregistre quand on le lâche. Le serveur reçoit des écarts avec l'origine.
 const KNOBS = [
@@ -698,15 +665,6 @@ function showMade(movement, v) {
 $('voices').addEventListener('click', e => {
   const s = e.target.closest('[data-solo]');
   if (s) { post('solo', { movement: voices.movement, voice: isSolo(s.dataset.solo) ? '' : s.dataset.solo }); return; }
-  const pick = e.target.closest('[data-pick]'), sound = e.target.closest('[data-sound]');
-  if (pick) { pickSound(pick.dataset.pick); return; }
-  if (sound) { chooseSound(picking, sound.dataset.sound); return; }
-  const step = e.target.closest('[data-step]');
-  if (step) {
-    const name = step.dataset.for, v = voices.voices.find(v => v.voice === name);
-    chooseSound(name, neighbour(v.chosen || v.sound, Number(step.dataset.step)));
-    return;
-  }
   const b = e.target.closest('[data-removepassage]');
   if (!b || !mayReplaceTrial()) return;
   const movement = voices.movement;
@@ -778,7 +736,6 @@ $('voices').addEventListener('focusout', () => setTimeout(renderVoices, 0));   /
 let scorePort = 0;
 fetch('/api/stage').then(r => r.json()).then(s => { scorePort = s.scorePort; renderBank(); }).catch(() => {});
 const showBank = pieceTree($('bank'), 'folders');
-const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function renderBank() {
   const words = plain($('filter').value).split(/\s+/).filter(Boolean);
   const onlyValidated = $('validated').checked;

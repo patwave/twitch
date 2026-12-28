@@ -63,7 +63,9 @@ Tunnel depuis le Mac, puis le dock comme en local : `ssh -x -N -L 3000:127.0.0.1
 
 « L'atelier des arrangements » : un spectateur se connecte avec Twitch, choisit un morceau, ses instruments et le mixage, puis envoie. Son
 arrangement signé passe juste après le morceau en cours ; une ligne l'annonce dans le chat. Un seul en attente par personne (un nouvel envoi
-remplace le précédent) ; il faut suivre la chaîne. Le dock le montre comme les autres et peut le supprimer.
+remplace le précédent) ; il faut suivre la chaîne. Une voix jouée au Moog a son volet « Minimoog » (brillance, attaque, durée, glissé ; vibration : force, vitesse, rampe, ce qui vibre),
+gardé avec l'arrangement. Le compte de la chaîne (`CHAT_CHANNEL`) retrouve aussi ceux du dock dans « Mes arrangements » ; les nuances ne se règlent qu'au dock. La photo du Minimoog (`osc/page/moog.webp`, détourée) est de 1904.CC,
+CC BY 4.0, prise au SMEM : https://commons.wikimedia.org/wiki/File:Minimoog_Model_D_Synthesizer_at_SMEM_Playroom.jpg. Le dock le montre comme les autres et peut le supprimer.
 
 ```
 Internet ──443──► conteneur page : Caddy (HTTPS) ──fichier socket──► conteneur music : page (osc/src/Page.fs)

@@ -239,3 +239,13 @@ let position (division: int) (sigs: (int * int * int) list) (tick: int) =
     // avec une levée, le premier segment commence avant 0 : la levée est la mesure 0
     let premiere = match sigs with (t0, _, _) :: _ when t0 < 0 -> 0 | _ -> 1
     go premiere (List.head sigs) (List.tail sigs)
+
+/// Une seule note à la fois ? Deux notes liées se recouvrent un peu : une note n'est en accord que si une autre sonne avec elle plus
+/// de la moitié de la plus courte des deux. Quelques doubles cordes ne font pas une voix d'accords : 5 % des notes au plus.
+let monophonique (ns: Note list) =
+    let ns = ns |> List.filter (fun n -> n.Fin > n.Debut) |> List.sortBy (fun n -> n.Debut) |> Array.ofList
+    let enAccord i a =
+        Seq.initInfinite (fun j -> i + 1 + j) |> Seq.takeWhile (fun j -> j < ns.Length && ns[j].Debut < a.Fin)
+        |> Seq.exists (fun j -> let b = ns[j] in b.Hauteur <> a.Hauteur && 2 * (min a.Fin b.Fin - b.Debut) > min (a.Fin - a.Debut) (b.Fin - b.Debut))
+    let accords = ns |> Array.mapi enAccord |> Array.filter id |> Array.length
+    20 * accords <= ns.Length

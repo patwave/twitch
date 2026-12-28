@@ -185,7 +185,7 @@ type Musique =
     { Works: unit -> obj
       Voices: string -> int -> obj
       Now: unit -> obj
-      Mine: string -> obj
+      Mine: User -> obj
       Downloads: unit -> obj
       /// Le fichier d'un arrangement (son chemin) et le nom à lui donner
       Download: int -> string * string
@@ -290,6 +290,12 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         // les fichiers de la page, lus une fois : aucun chemin ne vient du visiteur
         let dePage (nom: string) = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
         let arbre (nom: string) = Text.Encoding.UTF8.GetBytes(View.fichierArbre nom)
+        app.MapGet("/moog.webp", RequestDelegate(
+            let image = dePage "moog.webp"
+            fun ctx ->
+                ctx.Response.ContentType <- "image/webp"
+                ctx.Response.Headers.CacheControl <- "max-age=86400"
+                ctx.Response.Body.WriteAsync(image).AsTask())) |> ignore
         for chemin, contenu, genre in
             [ "/", dePage "index.html", "text/html"; "/page.js", dePage "page.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
               "/tree.js", arbre "tree.js", "text/javascript"; "/tree.css", arbre "tree.css", "text/css" ] do
@@ -332,6 +338,18 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
             | true, _ -> raise (JsonException())
             | _ -> []
 
+        /// Les réglages d'un synthé (« tone ») ; un champ absent garde la valeur neutre. Submit les ramène dans leurs bornes.
+        let son (e: JsonElement) : Instrumentation.Tone option =
+            match e.TryGetProperty "tone" with
+            | true, t when t.ValueKind = JsonValueKind.Object ->
+                let ou nom neutre = match t.TryGetProperty(nom: string) with | true, _ -> entier t nom | _ -> neutre
+                let n = Instrumentation.toneNeutre
+                Some { Brightness = entier t "brightness"; Attack = entier t "attack"; Length = entier t "length"; Dynamics = ou "dynamics" n.Dynamics
+                       Glide = entier t "glide"; LfoTarget = texte t "lfoTarget"; LfoRate = ou "lfoRate" n.LfoRate
+                       LfoDepth = entier t "lfoDepth"; LfoRamp = ou "lfoRamp" n.LfoRamp }
+            | true, t when t.ValueKind <> JsonValueKind.Null -> raise (JsonException())
+            | _ -> None
+
         let get (chemin: string) (lire: HttpContext -> obj) = app.MapGet(chemin, RequestDelegate(fun ctx -> ctx.Response.WriteAsJsonAsync(lire ctx))) |> ignore
         let post (chemin: string) (agir: HttpContext -> Task) = app.MapPost(chemin, RequestDelegate agir) |> ignore
         get "/api/works" (fun _ -> musique.Works())
@@ -362,7 +380,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         get "/api/voices" (fun ctx ->
             let depart = match Int32.TryParse(string ctx.Request.Query["from"]) with | true, n when n > 0 -> n | _ -> 0
             musique.Voices (string ctx.Request.Query["movement"]) depart)
-        let moi (u: User) = box {| login = u.Login; follower = suiveur u; mine = musique.Mine u.Id |}
+        let moi (u: User) = box {| login = u.Login; follower = suiveur u; mine = musique.Mine u |}
         get "/api/me" (fun ctx ->
             let j = jeton ctx
             if j = "" then box {| login = "" |}
@@ -405,7 +423,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                     let mix =
                         champs e "mix" |> List.map (fun (k, v) ->
                             if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
-                            k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan"; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = None }: Instrumentation.Dosage)) |> Map.ofList
+                            k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan"; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = son v }: Instrumentation.Dosage)) |> Map.ofList
                     do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") sons mix u (motsCles e))
             })
         post "/api/keywords" (fun ctx ->

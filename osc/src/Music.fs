@@ -103,6 +103,7 @@ type Voice =
       Pan: int
       Synth: bool      // un synthé dont on sait régler le son (Mix.Tone)
       Play: Playing option   // None : cette voix, ou ce son, n'a pas d'intentions à régler
+      Mono: bool       // une seule note à la fois : un synthé monophonique peut la jouer
       Lowest: int
       Highest: int }
 
@@ -119,8 +120,13 @@ type Asked =
     { Id: int; Movement: string; Title: string; Rank: int; Bars: string; Label: string; By: string; Arrangement: int; Words: string; Then: Asked list; At: DateTime }
 
 /// Un son du catalogue. Kind et Group le rangent dans le dock : les synthés par synthé et catégorie, les sons échantillonnés (sfz, soundfont,
-/// piano Ravel) par famille. Lowest / Highest : son étendue (-1 : inconnue) ; hors de là, une note est muette.
-type Sound = { Sound: string; Family: string; Kind: string; Group: string; Tags: string list; Lowest: int; Highest: int }
+/// piano Ravel) par famille. Mono : une seule note à la fois (le Moog). Lowest / Highest : son étendue (-1 : inconnue) ; hors de là, une note est muette.
+type Sound = { Sound: string; Family: string; Kind: string; Group: string; Tags: string list; Mono: bool; Lowest: int; Highest: int }
+
+/// Un arrangement est à ce compte s'il l'a envoyé ; ceux du dock (sans compte) sont à la chaîne. La signature n'entre pas en compte :
+/// au dock, c'est un texte libre.
+let private estASoi (compte: string) (chaine: bool) (a: Arrangements.Arrangement) =
+    compte <> "" && not (Arrangements.estEssai a.Id) && (a.Owner = compte || chaine && a.Owner = "")
 
 /// Ordre de la musique de fond : les œuvres au hasard, chacune avec ses mouvements à la suite et dans l'ordre.
 /// Les œuvres jouées le plus récemment (au plus la moitié) passent à la fin, pour ne pas revenir aussitôt quand la
@@ -1100,6 +1106,7 @@ type Service(config: Config, racine: string) =
                       Play =
                         (depart.TryFind nom |> Option.bind (fun d -> d.Rendu.Intentions)
                          |> Option.map (fun j -> { SlurOnset = int j.Entree; SlurGap = int j.FinLiaison; RepeatGap = int j.Repetition; RiseMs = int j.Montee; FallMs = int j.Extinction; Max = int Instrumentation.partMax }))
+                      Mono = (notes.TryFind v.Piste |> Option.map Midi.monophonique |> Option.defaultValue true)
                       Lowest = (if hauteurs.IsEmpty then -1 else List.min hauteurs)
                       Highest = (if hauteurs.IsEmpty then -1 else List.max hauteurs) })
             let sons =
@@ -1112,7 +1119,7 @@ type Service(config: Config, racine: string) =
                     let synthe = r.Vst <> "" && r.Famille = "synths"
                     { Sound = nom; Family = r.Famille; Kind = (if synthe then "Synths" else "Samples")
                       Group = (if synthe then (nomsPlugins.TryFind r.Vst |> Option.defaultWith (fun () -> IO.Path.GetFileNameWithoutExtension r.Vst)) + (if categorie = "" then "" else " · " + categorie) else r.Famille)
-                      Tags = tags; Lowest = bas; Highest = haut })
+                      Tags = tags; Mono = SynthTone.supporte r; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
             {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages |}
 
@@ -1124,6 +1131,8 @@ type Service(config: Config, racine: string) =
         | None -> failwithf "no voice %s in %s" voice vues.movement
         | Some v ->
             if sound <> "" && not (vues.sounds |> List.exists (fun s -> s.Sound = sound)) then failwithf "no sound %s in the catalog" sound
+            if not v.Mono && sound <> v.Sound && sound <> v.Chosen && vues.sounds |> List.exists (fun s -> s.Sound = sound && s.Mono) then
+                failwithf "%s plays one note at a time, and %s plays chords" sound v.Name
             // un passage ajouté par cette version existe par son son : il le garde même si c'est celui de sa voix
             let resultat = arrangements.Modify(vues.movement, vues.arrangement, voice, Arrangements.Son(if sound = v.Sound && not (v.Removable && sound <> "") then "" else sound), author)
             // un autre son : ses propres intentions et réglages, pas celles réglées pour le précédent ; le volume reste
@@ -1289,8 +1298,8 @@ type Service(config: Config, racine: string) =
         if from <> 0 && not (arrangements.All() |> List.exists (fun a -> a.Id = from && a.Movement = cle m.Mid)) then raise (Arrangements.Spectateur "Cette version n'existe plus.")
         let v = this.Voices(movement, from)
         {| movement = movement; title = v.title; from = from
-           voices = v.voices |> List.map (fun x -> {| voice = x.Voice; name = x.Name; original = x.Sound; chosen = x.Chosen; mix = {| level = x.Mix.Level; reverb = x.Mix.Reverb; pan = x.Mix.Pan |}; lowest = x.Lowest; highest = x.Highest |})
-           sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; lowest = s.Lowest; highest = s.Highest |}) |}
+           voices = v.voices |> List.map (fun x -> {| voice = x.Voice; name = x.Name; original = x.Sound; chosen = x.Chosen; mix = {| level = x.Mix.Level; reverb = x.Mix.Reverb; pan = x.Mix.Pan; tone = x.Mix.Tone |}; mono = x.Mono; lowest = x.Lowest; highest = x.Highest |})
+           sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; kind = s.Kind; group = s.Group; tags = s.Tags; mono = s.Mono; lowest = s.Lowest; highest = s.Highest |}) |}
 
     /// Les arrangements à télécharger, le dernier joué d'abord. on : ce serveur en enregistre.
     member _.PageDownloads() =
@@ -1319,11 +1328,11 @@ type Service(config: Config, racine: string) =
         {| playing = joue; title = (if joue then titre else ""); composer = (if joue then compositeur else "")
            authors = (if joue then entendu |> Option.map (fun a -> if Arrangements.estEssai a.Id then [] else arrangements.Credits a) |> Option.defaultValue [] |> List.truncate 4 else []) |}
 
-    /// Les arrangements envoyés par ce compte, le dernier d'abord. ahead : combien passent avant lui ; -1 : il n'attend plus.
-    member _.PageMine(owner: string) =
+    /// Les arrangements de ce compte, le dernier d'abord. `chaine` : c'est le compte de la chaîne. ahead : combien passent avant lui ; -1 : il n'attend plus.
+    member _.PageMine(owner: string, chaine: bool) =
         let titres = Doctor.mouvementsDe racine |> List.map (fun m -> cle m.Mid, m.Titre) |> Map.ofList
         let file = arrangements.Queue
-        arrangements.All() |> List.filter (fun a -> owner <> "" && a.Owner = owner) |> List.truncate 20
+        arrangements.All() |> List.filter (estASoi owner chaine) |> List.truncate 20
         |> List.map (fun a ->
             {| id = a.Id; movement = a.Movement; title = titres.TryFind a.Movement |> Option.defaultValue a.Movement; plays = a.Plays; keywords = a.Keywords
                ahead = (List.tryFindIndex ((=) a.Id) file |> Option.defaultValue -1)
@@ -1341,6 +1350,12 @@ type Service(config: Config, racine: string) =
         for s in sounds.Values do if not (connus.ContainsKey s) then raise (Arrangements.Spectateur "Ce son n'existe pas.")
         let sons = sounds |> Map.filter (fun v s -> originales[v].Son <> s)
         let voix = Instrumentation.voixAvec sons racine fichier |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
+        // le Moog ne joue qu'une note à la fois ; une version d'avant cette règle garde le sien
+        let deja = arrangements.Find from |> Option.map (fun a -> a.Sounds) |> Option.defaultValue Map.empty
+        let notes = lazy ((Midi.lire fichier).Pistes |> List.map (fun p -> p.Nom, fst (Midi.notes p)) |> Map.ofList)
+        for KeyValue(nom, s) in sons do
+            if SynthTone.supporte connus[s] && deja.TryFind nom <> Some s && not (notes.Value.TryFind voix[nom].Piste |> Option.forall Midi.monophonique) then
+                raise (Arrangements.Spectateur(sprintf "Le Moog ne joue qu'une note à la fois : il ne peut pas jouer « %s », qui a des accords." voix[nom].Nom))
         let borner a b x = max a (min b x)
         let dosages =
             mix |> Map.map (fun nom d ->
@@ -1348,21 +1363,23 @@ type Service(config: Config, racine: string) =
                 ({ Level = borner Instrumentation.ecartMin (Instrumentation.niveauPossible v) d.Level
                    Reverb = borner 0 127 (v.Rendu.Salle + borner -127 127 d.Reverb) - v.Rendu.Salle
                    Pan = borner -100 100 (v.Place + borner -200 200 d.Pan) - v.Place
-                   SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = None }: Instrumentation.Dosage))
+                   SlurOnset = None; SlurGap = None; RepeatGap = None
+                   // un synthé seulement : ailleurs, ces réglages ne voudraient rien dire
+                   Tone = (if SynthTone.supporte v.Rendu then d.Tone |> Option.bind Instrumentation.toneBorne else None) }: Instrumentation.Dosage))
             |> Map.filter (fun _ d -> d <> Instrumentation.dosageNeutre)
         let a, remplace = arrangements.Submit(cle m.Mid, from, sons, dosages, author, owner, Arrangements.motsSurs keywords)
         arrangementsChanges ()
         {| id = a.Id; title = m.Titre; ahead = (List.tryFindIndex ((=) a.Id) arrangements.Queue |> Option.defaultValue 0); replaced = remplace |}
 
     /// Les mots clés de son propre arrangement, à tout moment.
-    member _.KeywordsMine(id: int, owner: string, keywords: string) =
+    member _.KeywordsMine(id: int, owner: string, chaine: bool, keywords: string) =
         match arrangements.Find id with
-        | Some a when owner <> "" && a.Owner = owner -> arrangements.SetKeywords(id, String.Join(" ", Arrangements.motsSurs keywords)); arrangementsChanges ()
+        | Some a when estASoi owner chaine a -> arrangements.SetKeywords(id, String.Join(" ", Arrangements.motsSurs keywords)); arrangementsChanges ()
         | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
 
-    member this.RemoveMine(id: int, owner: string) =
+    member this.RemoveMine(id: int, owner: string, chaine: bool) =
         match arrangements.Find id with
-        | Some a when owner <> "" && a.Owner = owner -> this.RemoveArrangement id
+        | Some a when estASoi owner chaine a -> this.RemoveArrangement id
         | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
 
     member _.PlayArrangement(id: int) =

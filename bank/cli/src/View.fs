@@ -110,7 +110,6 @@ if (read) { pageId = sessionStorage.getItem('page') || String(Math.random()).sli
 addEventListener('mousemove', () => { document.documentElement.dataset.mouse = ''; }, { once: true });
 // choisir un morceau à lire
 const panel = document.getElementById('pieces'), filter = document.getElementById('filter'), showPieces = pieceTree(document.getElementById('tree'), 'folders');
-const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const address = file => { const q = new URLSearchParams(location.search); q.delete('read'); if (file) q.set('read', file); return '/' + (q.size ? '?' + q : ''); };
 let pieces = [];
 function renderPieces() {
