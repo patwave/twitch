@@ -191,7 +191,7 @@ let melanger (hasard: Random) (oeuvre: 'a -> string) (dernier: 'a -> int64) (mou
     let battre l = l |> List.map snd |> Array.ofList |> (fun a -> hasard.Shuffle a; List.ofArray a)
     battre autres @ battre recentes |> List.concat
 
-type Service(config: Config, racine: string) =
+type Service(config: Config, racine: string, applause: Applause.Service) =
     let hub = Session.Hub(config, racine)
     let commandes = ConcurrentQueue<Player.Commande>()
     let verrou = obj ()
@@ -332,6 +332,8 @@ type Service(config: Config, racine: string) =
     let mutable origine, longueur = 0.0, 0.0   // position (s) où commence ce qu'on entend, et sa durée
     let mutable aVenir = 0.0, 0.0      // les mêmes, pour ce qui se prépare
     let mutable finEntendue = DateTime.MinValue   // quand le dernier morceau est allé au bout
+    let mutable aApplaudir: Doctor.Mouvement option = None   // ce morceau, joué en entier, jusqu'à ce qu'on sache ce qui le suit
+    let mutable finApplaudie = DateTime.MinValue   // quand les applaudissements se taisent
     let mutable voulu, vouluEntendu = false, false   // ce qui se prépare, et ce qu'on entend, vient d'une demande ou de la conversation
     /// Une demande par mots n'attend pas la fin de ce qu'on entend, si c'est la musique de fond ou un passage trouvé par des mots.
     let cede () = bornesEntendues.EndsWith '-' || (etat.Background && entendu.IsNone && bornesEntendues = "")
@@ -482,7 +484,10 @@ type Service(config: Config, racine: string) =
             // départ d'un morceau : l'ancien vient d'être relâché
             if p.Enchaine then
                 // allé au bout, et pas remplacé en route : on respire avant le suivant (Pret)
-                if p.Position >= origine + longueur - 1.0 && DateTime.UtcNow - finEntendue > TimeSpan.FromSeconds 10.0 then finEntendue <- DateTime.UtcNow
+                if p.Position >= origine + longueur - 1.0 && DateTime.UtcNow - finEntendue > TimeSpan.FromSeconds 10.0 then
+                    finEntendue <- DateTime.UtcNow
+                    // un passage ou une voix seule ne s'applaudissent pas
+                    aApplaudir <- if bornesEntendues = "" && etat.SoloVoice = "" then mouvementJoue else None
                 commencerFondu ()
             elif p.Mouvement <> "" && p.Mesure = -1 then
                 finirFondu resonance
@@ -712,6 +717,11 @@ type Service(config: Config, racine: string) =
               Annoncer = fun partition ->
                 // ce qu'on entend encore garde sa durée jusqu'au départ (publier)
                 let m = Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = cle partition)
+                // on applaudit à la fin d'une œuvre, pas entre ses mouvements
+                (match aApplaudir with
+                 | Some fini when m |> Option.forall (fun m -> Doctor.dossiers m <> Doctor.dossiers fini) -> finApplaudie <- applause.After finEntendue
+                 | _ -> ())
+                aApplaudir <- None
                 aVenir <-
                     match m, bornes.Split '-' with
                     | Some m, [| a; b |] ->
@@ -725,7 +735,7 @@ type Service(config: Config, racine: string) =
                 hub.Annoncer(partition, sonsPrepares (), dosagesPrepares (), bornes, fst aVenir)
               Pret = (fun _ ->
                 // la salle finit de sonner, puis un court silence ; le chargement des sons compte dedans
-                while not arretDemande && passageEnBoucle.IsNone && DateTime.UtcNow - finEntendue < TimeSpan.FromMilliseconds(float config.Music.GapMs) do Thread.Sleep 20
+                while not arretDemande && passageEnBoucle.IsNone && (DateTime.UtcNow - finEntendue < TimeSpan.FromMilliseconds(float config.Music.GapMs) || DateTime.UtcNow < finApplaudie) do Thread.Sleep 20
                 hub.Pret(fun () -> arretDemande))
               Place = (fun _ _ -> hub.Place(fun () -> arretDemande))
               Gain = fun partition signature -> niveaux.Gain(partitionDe partition, signature)
@@ -1845,6 +1855,9 @@ type Service(config: Config, racine: string) =
     // sans attendre : le lecteur s'arrête à sa prochaine lecture de commandes (après la gravure de la partition,
     // la première fois qu'un mouvement est joué)
     member _.Stop() =
+        applause.Stop()
+        aApplaudir <- None
+        finApplaudie <- DateTime.MinValue
         boucler None
         fil <- []
         match lecture with
@@ -1871,10 +1884,10 @@ type Service(config: Config, racine: string) =
     member _.Snapshot() = lock verrou (fun () -> etat, version)
 
 /// Le service, si la banque est trouvée ; sinon None (le pont marche sans musique).
-let start (config: Config) =
+let start (config: Config) (applause: Applause.Service) =
     try
         let racine = Lieux.racine (if config.Music.Bank = "" then None else Some config.Music.Bank)
-        let service = Service(config, racine)
+        let service = Service(config, racine, applause)
         // la vue de la partition, servie dès le départ pour la source Navigateur d'OBS
         View.demarrer false config.Music.ScorePort |> ignore
         Player.lirePartitions racine

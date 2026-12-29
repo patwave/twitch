@@ -81,13 +81,15 @@ let mouvementsDe (racine: string) =
 /// Court : le titre sans le nom de l'œuvre.
 type Rangement = { Mouvement: Mouvement; Compositeur: string; Groupe: string; Court: string }
 
+/// Le compositeur et l'œuvre d'un mouvement, d'après son dossier ; les pièces d'un recueil (Kinderszenen/1, /2…) sont de la même œuvre.
+let dossiers (m: Mouvement) =
+    match m.Oeuvre.Nom.Split('/') |> List.ofArray with
+    | _statut :: compositeur :: oeuvre :: _ -> compositeur, oeuvre
+    | l -> List.last l, ""
+
 /// Range ces mouvements par compositeur et par œuvre, d'après leurs dossiers (validated/<compositeur>/<œuvre>/…) ; les noms
 /// montrés viennent des descriptifs : le nom le plus fréquent du compositeur, et ce que les titres d'une œuvre ont en commun.
 let ranger (ms: Mouvement list) =
-    let dossiers (m: Mouvement) =
-        match m.Oeuvre.Nom.Split('/') |> List.ofArray with
-        | _statut :: compositeur :: oeuvre :: _ -> compositeur, oeuvre
-        | l -> List.last l, ""
     let noms =
         ms |> List.groupBy (dossiers >> fst)
         |> List.map (fun (d, l) -> d, l |> List.map (fun m -> m.Compositeur) |> List.filter ((<>) "") |> List.countBy id |> List.sortByDescending snd |> List.tryHead |> Option.map fst |> Option.defaultValue d)

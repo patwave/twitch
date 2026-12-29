@@ -145,6 +145,13 @@
   </div>
   <div class="row relay" id="themerow" title="Colours of the stage page (stage.html); !theme in the chat does the same" hidden><span>Theme</span><select id="theme" style="flex:none"><option value="dark">Dark</option><option value="light">Light</option></select></div>
   <div class="row relay" id="liverow" title="From the workshop page, viewers can adjust their own arrangement while it plays (levels, synths, tempo). Unticking puts the piece back as it was saved. Moving a slider here also takes over, until the next piece" hidden><label class="switch"><input type="checkbox" id="livetuning"> <b>Live tuning by authors</b></label><span id="liveauthor"></span></div>
+  <div class="row relay" id="applauserow" title="After a work played to its end, as many people clap as there are viewers; nobody claps off air or between the movements of a work" hidden>
+    <label class="switch"><input type="checkbox" id="applauseOn"> <b>Applause</b></label>
+    <span id="viewers"></span>
+    <input type="range" id="applauseVolume" min="0" max="100" step="1" title="Applause volume">
+    <select id="applausePeople" style="flex:none" title="How many people clap in the test"><option>1</option><option>2</option><option>5</option><option>12</option><option>40</option></select>
+    <button id="applauseTest" style="flex:none;padding:4px 8px">Test</button>
+  </div>
   <div class="row relay" id="alertrow" title="Shows a made-up alert on the stage page (stage.html)"><span>Alert test</span><button data-alert="follow" style="flex:none;padding:4px 8px">Follow</button><button data-alert="subscribe" style="flex:none;padding:4px 8px">Sub</button><button data-alert="gift" style="flex:none;padding:4px 8px">Gift</button><button data-alert="raid" style="flex:none;padding:4px 8px">Raid</button><button data-alert="tip" style="flex:none;padding:4px 8px">Tip</button></div>
   </div>
   <div data-view="practice">
@@ -1135,6 +1142,22 @@ const limiterCall = (query, method) => fetch('/api/limiter' + (query || ''), { m
 $('limiter').onchange = e => limiterCall('?on=' + e.target.checked, 'POST');
 limiterCall();
 setInterval(limiterCall, 5000);
+
+// applaudissements, joués par le Pd de ce poste
+const applauseCall = (path, method) => fetch('/api/applause' + (path || ''), { method: method || 'GET' })
+  .then(r => r.json()).then(a => {
+    if (a.error && a.on === undefined) return showError(a.error);
+    $('applauserow').hidden = !a.here;
+    $('applauseOn').checked = a.on;
+    if (document.activeElement !== $('applauseVolume')) $('applauseVolume').value = a.volume;
+    $('viewers').textContent = a.error ? 'viewers unknown' : a.viewers === 1 ? '1 viewer' : a.viewers + ' viewers';
+    $('viewers').title = a.error || 'Read from Twitch every minute; 0 off air';
+  }).catch(e => { if (method) showError(String(e)); });
+$('applauseOn').onchange = e => applauseCall('?on=' + e.target.checked, 'POST');
+$('applauseVolume').onchange = e => { e.target.blur(); applauseCall('?volume=' + e.target.value, 'POST'); };
+$('applauseTest').onclick = () => applauseCall('/test?people=' + $('applausePeople').value, 'POST');
+applauseCall();
+setInterval(applauseCall, 5000);
 
 // charge d'Oracle : machine, cœurs, Pd (un seul fil : 100 % = décrochages), décrochages datés ; toutes les 2 s
 const level = (v, warn, bad) => v >= bad ? 'bad' : v >= warn ? 'warn' : '';

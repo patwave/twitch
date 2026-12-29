@@ -106,7 +106,14 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `POST /api/relay/stop`, `/start` | arrête le relais (chaîne hors ligne) / le relance |
 | `POST /api/relay/music-delay?ms=2250` | règle le retard du son de Pd du serveur à la coupure (relais : `MUSIC_DELAY_FILE`), sans redémarrer le relais |
 | `GET /api/audio-delay`, `POST /api/audio-delay?ms=300` | tampon audio du Pd de ce poste : gardé dans `state/audio-delay-ms`, donné à Pd par le script OBS à son ouverture (`-audiobuf`), et la partition est retardée d'autant |
+| `GET /api/applause`, `POST /api/applause?on=true&volume=50`, `POST /api/applause/test?people=5` | applaudissements du Pd de ce poste (ligne « Applause » du dock) : marche, volume, nombre de viewers lu, essai |
 | `GET /api/limiter`, `POST /api/limiter?on=false` | limiteur de sortie du Pd de ce poste (case « Limiter » du dock) : coupé, le ratio passe à 1 tout de suite et le reste aux morceaux suivants, choix gardé dans `state/limiter` ; l'écrêtage à −0,2 dB de `pd/sortie.pd` ne se coupe pas |
+
+Applaudissements (`src/Applause.fs`) : après une œuvre jouée jusqu'au bout, autant de personnes qu'il y a de viewers (au plus 60), une seconde après la
+dernière note, 3 à 6 secondes ; le morceau suivant attend qu'elles se taisent. Rien hors direct, à zéro viewer, entre les mouvements d'une même œuvre, ni après
+un passage ou une voix seule. Le nombre vient de Twitch chaque minute (`/helix/streams`, avec `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` et `CHAT_CHANNEL`,
+même chat éteint). Les mains sont de vrais claps (`voices/claps` de la banque, découpés d'un enregistrement par `bank/claps.fsx`),
+mélangés à chaque fois dans `state/applause` ; sans eux, personne n'applaudit ; réglages dans `state/applause.json`. Un suiveur (`MUSIC_BRAIN`) n'en joue pas.
 
 Volume d'ensemble des morceaux (`src/Levels.fs`) : une version jouée du début à la fin, sans pause ni réglage en route, est mesurée (EBU R128, `ffmpeg`) ; à partir de
 la lecture suivante elle part à un volume fixe, de −10 à +10 dB. Moyenne visée : de −24 LUFS pour la partition la plus calme à −19 pour la plus forte, sans que ses 400 ms

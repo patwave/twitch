@@ -201,6 +201,28 @@ let main args =
                 do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
         })) |> ignore
 
+    // applaudissements par le Pd de ce poste ; un suiveur n'en joue pas (le dock cache la ligne)
+    let applause = Applause.Service(config, osc)
+    let applauseState () = {| applause.State with here = (config.Music.Brain = "") |}
+    let number (ctx: HttpContext) (name: string) =
+        match string ctx.Request.Query[name] with
+        | "" -> None
+        | s -> (match Int32.TryParse s with | true, v -> Some v | _ -> failwithf "%s is a number" name)
+    let applauseAction (action: HttpContext -> unit) =
+        route (fun ctx ->
+            task {
+                try
+                    action ctx
+                    do! ctx.Response.WriteAsJsonAsync(applauseState ())
+                with ex ->
+                    ctx.Response.StatusCode <- 400
+                    do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+            })
+    app.MapGet("/api/applause", route (fun ctx -> ctx.Response.WriteAsJsonAsync(applauseState ()))) |> ignore
+    app.MapPost("/api/applause", applauseAction (fun ctx ->
+        applause.Set((match string ctx.Request.Query["on"] with "true" -> Some true | "false" -> Some false | _ -> None), number ctx "volume"))) |> ignore
+    app.MapPost("/api/applause/test", applauseAction (fun ctx -> applause.Test(number ctx "people" |> Option.defaultValue 1 |> max 1))) |> ignore
+
     // relais du stream sur le serveur : diffuse en continu ; le dock peut l'arrêter et le relancer (par SSH)
     let relais = Relay.Service config
     let relaisJson (ctx: HttpContext) (e: Relay.State) =
@@ -297,7 +319,7 @@ let main args =
                 app.Map(chemin, route relayer) |> ignore
     else
         app.UseWebSockets(WebSocketOptions(KeepAliveInterval = TimeSpan.FromSeconds 5.0, KeepAliveTimeout = TimeSpan.FromSeconds 10.0)) |> ignore
-        match Music.start config with
+        match Music.start config applause with
         | None -> ()
         | Some music ->
             // le bot répond tout de suite au premier qui parle de quelque chose, sans commenter toute la discussion
@@ -611,6 +633,7 @@ let main args =
                 })) |> ignore
 
     app.StartAsync().Wait()
+    if config.Music.Brain = "" then applause.Watch app.Lifetime.ApplicationStopping
     printfn "Serveur HTTP sur le port %d. Webhook : POST /webhooks/twitch. OSC → %s:%d" config.Port config.OscHost config.OscPort
 
     if config.Chat.Enabled then

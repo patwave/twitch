@@ -77,6 +77,26 @@ let subscribe api clientId token (genre: string) (version: string) (condition: (
         return ()
     }
 
+/// Jeton d'application (client credentials) : lit ce qui est public, sans compte.
+let getAppToken (idUrl: string) (clientId: string) (secret: string) =
+    task {
+        use form = new FormUrlEncodedContent(dict [ "client_id", clientId; "client_secret", secret; "grant_type", "client_credentials" ])
+        use! res = http.PostAsync(Uri(Uri idUrl, "/oauth2/token"), form)
+        let! body = res.Content.ReadAsStringAsync()
+        if not res.IsSuccessStatusCode then return failwith $"application token refused (HTTP {int res.StatusCode})"
+        else
+            use doc = JsonDocument.Parse body
+            return doc.RootElement.GetProperty("access_token").GetString()
+    }
+
+/// Viewers du stream en cours ; 0 hors direct.
+let getViewers api clientId token (login: string) =
+    task {
+        let! json = getJson api clientId token $"/helix/streams?user_login={Uri.EscapeDataString login}"
+        let data = json.GetProperty "data"
+        return if data.GetArrayLength() = 0 then 0 else data[0].GetProperty("viewer_count").GetInt32()
+    }
+
 /// Tous les followers (pagination par 100). Scope requis : moderator:read:followers.
 let getAllFollowers api clientId token (broadcasterId: string) =
     task {
