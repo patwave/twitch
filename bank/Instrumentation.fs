@@ -222,16 +222,15 @@ type Partie = { Voix: int; Mesures: string; DuSolo: bool }
 /// 0 (rien, comme avant ce réglage) à 100.
 /// Ceux du Wurlitzer, les seuls qu'il a : Tremolo 0 à 100 ; Speaker (son direct ou haut-parleur) et Amp (son bouton de volume : propre ou qui sature),
 /// de -100 à 100 ; Correction : 0 ou 1.
-/// Ceux de l'orgue : Brightness, Tremolo (-100 à 100, son tremblant peut être dans le preset) et TremoloRate (sa vitesse) ; Box : boîte d'expression,
-/// 0 (ouverte) à 100 (fermée) ; Chiff (l'attaque des tuyaux) et Breath (leur souffle), -100 à 100 ; Church : l'église du plugin, 0 (sans) à 100.
+/// Knobs : ceux des synthés décrits dans bank/synths.toml (SynthKnobs.fs), par clé ; seulement ceux qui ne sont pas à 0.
 /// Tous à 0 au neutre : une version enregistrée avant eux n'a pas ces clés.
 type Tone =
     { Brightness: int; Attack: int; Length: int; Dynamics: int; Glide: int
       LfoTarget: string; LfoRate: int; LfoDepth: int; LfoRamp: int; Movement: int
       Tremolo: int; Speaker: int; Amp: int; Correction: int
-      Box: int; Chiff: int; Breath: int; TremoloRate: int; Church: int }
+      Knobs: Map<string, int> }
 let toneNeutre = { Brightness = 0; Attack = 0; Length = 0; Dynamics = 50; Glide = 0; LfoTarget = "pitch"; LfoRate = 75; LfoDepth = 0; LfoRamp = 40; Movement = 0
-                   Tremolo = 0; Speaker = 0; Amp = 0; Correction = 0; Box = 0; Chiff = 0; Breath = 0; TremoloRate = 0; Church = 0 }
+                   Tremolo = 0; Speaker = 0; Amp = 0; Correction = 0; Knobs = Map.empty }
 let toneDansBornes (t: Tone) =
     let entre a b x = max a (min b x)
     { Brightness = entre -100 100 t.Brightness; Attack = entre -100 100 t.Attack; Length = entre -100 100 t.Length
@@ -239,23 +238,23 @@ let toneDansBornes (t: Tone) =
       LfoTarget = (if List.contains t.LfoTarget [ "pitch"; "brightness"; "volume" ] then t.LfoTarget else toneNeutre.LfoTarget)
       LfoRate = entre 0 100 t.LfoRate; LfoDepth = entre 0 100 t.LfoDepth; LfoRamp = entre 0 100 t.LfoRamp; Movement = entre 0 100 t.Movement
       Tremolo = entre -100 100 t.Tremolo; Speaker = entre -100 100 t.Speaker; Amp = entre -100 100 t.Amp; Correction = entre 0 1 t.Correction
-      Box = entre 0 100 t.Box; Chiff = entre -100 100 t.Chiff; Breath = entre -100 100 t.Breath; TremoloRate = entre -100 100 t.TremoloRate; Church = entre 0 100 t.Church }
+      Knobs = SynthKnobs.propres t.Knobs }
 /// Ces réglages par rapport à ceux du morceau (None : ceux du preset) ; None : rien de changé.
 let toneContre (duMorceau: Tone option) (t: Tone) =
     let t = toneDansBornes t
     if t = defaultArg duMorceau toneNeutre then None else Some t
 /// Les clés de `synth` dans un descriptif.
 let private clesTone = [ "brightness"; "attack"; "length"; "dynamics"; "glide"; "lfo_target"; "lfo_rate"; "lfo_depth"; "lfo_ramp"; "movement"
-                         "tremolo"; "speaker"; "amp"; "correction"; "box"; "chiff"; "breath"; "tremolo_rate"; "church" ]
+                         "tremolo"; "speaker"; "amp"; "correction" ]
 /// `synth` du descriptif : seules les clés qui s'écartent du preset.
 let private ecrireTone (t: Tone) =
     let n = toneNeutre
     let nombres = [ "brightness", t.Brightness, n.Brightness; "attack", t.Attack, n.Attack; "length", t.Length, n.Length; "dynamics", t.Dynamics, n.Dynamics
                     "glide", t.Glide, n.Glide; "lfo_rate", t.LfoRate, n.LfoRate; "lfo_depth", t.LfoDepth, n.LfoDepth; "lfo_ramp", t.LfoRamp, n.LfoRamp; "movement", t.Movement, n.Movement
-                    "tremolo", t.Tremolo, n.Tremolo; "speaker", t.Speaker, n.Speaker; "amp", t.Amp, n.Amp; "correction", t.Correction, n.Correction
-                    "box", t.Box, n.Box; "chiff", t.Chiff, n.Chiff; "breath", t.Breath, n.Breath; "tremolo_rate", t.TremoloRate, n.TremoloRate; "church", t.Church, n.Church ]
+                    "tremolo", t.Tremolo, n.Tremolo; "speaker", t.Speaker, n.Speaker; "amp", t.Amp, n.Amp; "correction", t.Correction, n.Correction ]
     let l = [ if t.LfoTarget <> n.LfoTarget then yield sprintf "lfo_target = \"%s\"" t.LfoTarget
-              for cle, x, neutre in nombres do if x <> neutre then yield sprintf "%s = %d" cle x ]
+              for cle, x, neutre in nombres do if x <> neutre then yield sprintf "%s = %d" cle x
+              for KeyValue(cle, x) in t.Knobs do yield sprintf "%s = %d" cle x ]
     if l.IsEmpty then "{}" else "{ " + String.concat ", " l + " }"
 
 /// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
@@ -911,21 +910,26 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                 | true, x -> failwithf "%s: voice %s: level %O, expected -24 to 6 (dB) on a plugin sound" (Path.GetFileName descriptif) piste x
                 | _ -> 0
             let tone =
+                // un synthé décrit a ses clés à lui ; les autres se partagent celles d'ici
+                let decrit = SynthKnobs.duPlugin rendu.Vst
+                let connues = match decrit with Some s -> s.Knobs |> List.map (fun k -> k.Key) | None -> clesTone
                 match v.TryGetValue "synth" with
-                | true, (:? TomlTable as p) when rendu.Vst <> "" && p.Keys |> Seq.forall (fun k -> List.contains k clesTone) ->
+                | true, (:? TomlTable as p) when rendu.Vst <> "" && p.Keys |> Seq.forall (fun k -> List.contains k connues) ->
                     let n = toneNeutre
                     let lire (cle: string) defaut =
                         match p.TryGetValue cle with
                         | true, (:? int64 as x) when x >= -100L && x <= 100L -> int x
                         | true, x -> failwithf "%s: voice %s: synth %s %O, expected a number from -100 to 100" (Path.GetFileName descriptif) piste cle x
                         | _ -> defaut
+                    if decrit.IsSome then toneContre None { n with Knobs = connues |> List.map (fun cle -> cle, lire cle 0) |> Map.ofList }
+                    else
                     toneContre None
                         { Brightness = lire "brightness" n.Brightness; Attack = lire "attack" n.Attack; Length = lire "length" n.Length; Dynamics = lire "dynamics" n.Dynamics
                           Glide = lire "glide" n.Glide; LfoTarget = (match p.TryGetValue "lfo_target" with | true, x -> string x | _ -> n.LfoTarget)
                           LfoRate = lire "lfo_rate" n.LfoRate; LfoDepth = lire "lfo_depth" n.LfoDepth; LfoRamp = lire "lfo_ramp" n.LfoRamp; Movement = lire "movement" n.Movement
                           Tremolo = lire "tremolo" n.Tremolo; Speaker = lire "speaker" n.Speaker; Amp = lire "amp" n.Amp; Correction = lire "correction" n.Correction
-                          Box = lire "box" n.Box; Chiff = lire "chiff" n.Chiff; Breath = lire "breath" n.Breath; TremoloRate = lire "tremolo_rate" n.TremoloRate; Church = lire "church" n.Church }
-                | true, x -> failwithf "%s: voice %s: synth %O, expected { %s } on a plugin sound" (Path.GetFileName descriptif) piste x (String.concat "?, " clesTone + "?")
+                          Knobs = Map.empty }
+                | true, x -> failwithf "%s: voice %s: synth %O, expected { %s } on a plugin sound" (Path.GetFileName descriptif) piste x (String.concat "?, " connues + "?")
                 | _ -> None
             let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
             { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume; Place = place; Gain = gain; Tone = tone; Solo = None; Partie = None }

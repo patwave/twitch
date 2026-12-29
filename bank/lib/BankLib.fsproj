@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="../Midi.fs" />
     <Compile Include="../Excerpt.fs" />
+    <Compile Include="../SynthKnobs.fs" />
     <Compile Include="../Instrumentation.fs" />
     <Compile Include="../SynthTone.fs" />
     <Compile Include="../Interpretation.fs" />
@@ -44,6 +45,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../cli/src/tree.js" LogicalName="tree.js" />
     <EmbeddedResource Include="../cli/src/tree.css" LogicalName="tree.css" />
+    <EmbeddedResource Include="../synths.toml" LogicalName="synths.toml" />
   </ItemGroup>
 
   <ItemGroup>

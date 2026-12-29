@@ -13,14 +13,15 @@ const NOMS = {
   'violin-section-stroke': 'Violons, archet court', 'violin-section-stroke-2': '', 'viola-section-stroke': 'Altos, archet court', 'cello-section-stroke': 'Violoncelles, archet court',
   'harpsichord': 'Clavecin', 'organ': 'Orgue', 'piano': 'Piano', 'grand-piano': 'Piano à queue', 'ravel': 'Piano de concert',
   'moog-bass': 'Moog basse', 'moog-lead': 'Moog solo', 'moog-soft': 'Moog doux', 'wurlitzer': 'Wurlitzer',
-  'organ-flutes': 'Orgue, flûtes', 'organ-cromorne': 'Orgue, cromorne', 'organ-oboe': 'Orgue, hautbois tremblant', 'organ-principal': 'Orgue, principal', 'organ-plenum': 'Orgue, grand plein jeu', 'organ-pedal': 'Orgue, pédale de 16 pieds',
   'flute': 'Flûte', 'oboe': 'Hautbois', 'clarinet': 'Clarinette', 'bassoon': 'Basson', 'french-horn': 'Cor', 'trumpet': 'Trompette', 'timpani': 'Timbales',
 };
 const MOTS = { vibraphone: 'Vibraphone', 'vibraphone-no-trem': 'Vibraphone sans trémolo', 'bowed-glass': 'Verre frotté', 'bright-saw-stack': 'Synthé brillant', 'mystery-pad': 'Nappe mystérieuse', fiddle: 'Violon folk', 'slow-strings': 'Cordes très lentes' };
 const FAMILLES = { keyboards: 'Claviers', mallets: 'Lames', strings: 'Cordes', winds: 'Vents', percussion: 'Percussions', voices: 'Voix', synths: 'Synthés', effects: 'Effets' };
 // Catégories des synthés (« Moog · bass ») ; un son de synthé garde le nom de son auteur.
-const CATEGORIES = { bass: 'basses', lead: 'solos', pads: 'nappes', strings: 'cordes', brass: 'cuivres', woodwind: 'bois', keys: 'claviers', bells: 'cloches', arpeggios: 'arpèges', drums: 'batterie', effects: 'effets' };
-const nomGroupe = g => { const [nom, c] = g.split(' · '), synthe = nom === 'Organ' ? 'Orgue' : nom; return c ? `${synthe}, ${CATEGORIES[c] || c}` : synthe; };
+const CATEGORIES = { bass: 'basses', lead: 'solos', pads: 'nappes', strings: 'cordes', brass: 'cuivres', woodwind: 'bois', keys: 'claviers', bells: 'cloches', arpeggios: 'arpèges', drums: 'batterie', effects: 'effets', pianos: 'pianos', 'old pianos': 'pianos anciens', plucked: 'cordes pincées', struck: 'cordes frappées' };
+const GROUPES = { Organ: 'Orgue', Ensemble: 'Cordes électroniques', Keys: 'Claviers à cordes', Analog: 'Analogique' };
+const nomGroupe = g => { const nom = g.split(' · ')[0]; return GROUPES[nom] || nom; };
+const nomCategorie = g => { const c = g.split(' · ')[1]; return c ? CATEGORIES[c] || c : ''; };
 const nomSon = s => {
   if (NOMS[s] !== undefined) return NOMS[s];
   const court = s.replace(/^(fluidr3-gm|generaluser-gs)-([\d]+-)*/, '');
@@ -28,7 +29,7 @@ const nomSon = s => {
 };
 
 // Son d'un synthé, en écarts autour du son choisi (bank/SynthTone.fs). dynamics se règle au dock seulement : celui de la version de départ reste.
-const SON_NEUTRE = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0, box: 0, chiff: 0, breath: 0, tremoloRate: 0, church: 0 };
+const SON_NEUTRE = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0, knobs: {} };
 const ecart = (moins, plus) => n => !n ? 'normale' : `${n < 0 ? moins : plus} ${Math.abs(n)}`;
 // correction se règle au dock seulement, comme dynamics.
 const REGLAGES_WURLITZER = [
@@ -36,15 +37,16 @@ const REGLAGES_WURLITZER = [
   ['speaker', 'Haut-parleur', -100, n => !n ? 'normal' : n < 0 ? 'plus direct ' + -n : 'plus chaud ' + n, 'Un son direct, ou celui de ses petits haut-parleurs'],
   ['amp', 'Ampli', -100, n => !n ? 'normal' : n < 0 ? 'plus doux ' + -n : 'plus poussé ' + n, 'Son propre bouton de volume : poussé, les notes fortes saturent'],
 ];
-const REGLAGES_ORGUE = [
-  ['box', 'Boîte d’expression', 0, n => n ? 'fermée à ' + n + ' %' : 'ouverte', 'Des volets devant les tuyaux : fermés, le son est plus doux et plus sombre'],
-  ['brightness', 'Brillance', -100, ecart('ronde', 'mordante')],
-  ['chiff', 'Attaque des tuyaux', -100, ecart('lisse', 'marquée'), 'Le petit souffle au début de chaque note'],
-  ['breath', 'Souffle', -100, n => !n ? 'normal' : (n < 0 ? 'moins ' : 'plus ') + Math.abs(n), 'L’air qu’on entend dans les notes tenues'],
-  ['tremolo', 'Tremblant', -100, n => !n ? 'normal' : (n < 0 ? 'plus léger ' : 'plus fort ') + Math.abs(n), 'L’air tremble, et le son avec lui'],
-  ['tremoloRate', 'Vitesse du tremblant', -100, n => !n ? 'normale' : (n < 0 ? 'plus lente ' : 'plus rapide ') + Math.abs(n)],
-  ['church', 'Église', 0, n => n ? n + ' %' : 'aucune', 'L’écho d’une église, en plus de la salle du morceau'],
-];
+// Les synthés décrits par des données (bank/synths.toml) : le serveur donne leur fiche, leurs réglages, gardés dans « knobs », et le nom de leurs sons.
+const ditBouton = k => n => k.pickFr.length ? (n ? k.pickFr[n - 1] : k.zeroFr) : !n ? k.zeroFr || (k.min < 0 ? 'normale' : 'aucun')
+  : k.min < 0 ? `${n < 0 ? k.lessFr || 'moins' : k.moreFr || 'plus'} ${Math.abs(n)}` : k.moreFr ? `${k.moreFr} à ${n} %` : n + ' %';
+function decrire(synths) {
+  for (const s of synths || []) {
+    Object.assign(NOMS, s.soundsFr);
+    SYNTHES[s.id] ??= { image: s.image, width: s.width, height: s.height, nom: s.nameFr, dit: s.saidFr, lien: s.link, logiciel: s.software,
+      reglages: s.knobs.map(k => [k.key, k.nameFr, k.min, ditBouton(k), k.titleFr, k.max]) };
+  }
+}
 const REGLAGES = [
   ['brightness', 'Brillance', -100, ecart('sombre', 'brillante')],
   ['attack', 'Attaque', -100, ecart('nette', 'douce')],
@@ -64,6 +66,7 @@ const propre = m => {
   if (!m) return null;
   let tone = m.tone ? Object.fromEntries(Object.entries(SON_NEUTRE).map(([k, n]) => [k, m.tone[k] ?? n])) : null;
   if (tone && !tone.lfoDepth) tone = { ...tone, lfoTarget: SON_NEUTRE.lfoTarget, lfoRate: SON_NEUTRE.lfoRate, lfoRamp: SON_NEUTRE.lfoRamp };
+  if (tone) tone.knobs = Object.fromEntries(Object.entries(tone.knobs || {}).filter(([, n]) => n).sort(([a], [b]) => a < b ? -1 : 1));
   if (tone && JSON.stringify(tone) === JSON.stringify(SON_NEUTRE)) tone = null;
   const p = { level: m.level || 0, reverb: m.reverb || 0, pan: m.pan || 0, tone };
   return p.level || p.reverb || p.pan || tone ? p : null;
@@ -118,6 +121,7 @@ function montrerMorceaux() {
 async function ouvrir(movement, from, neuf, replace = false) {
   dire('');
   const v = await api(`voices?movement=${encodeURIComponent(movement)}&from=${from}`);
+  decrire(v.synths);
   voix = v;
   if (neuf) {
     // on part des sons et du mixage de la version choisie
@@ -127,8 +131,10 @@ async function ouvrir(movement, from, neuf, replace = false) {
       const m = propre(x.mix);
       if (m) brouillon.mix[x.voice] = m;
     }
-    garder();
+    brouillon.together = undefined;
   }
+  brouillon.together ??= !!pareilles(handsOf(v.voices), brouillon.sounds, brouillon.mix);
+  garder();
   const m = morceaux.find(x => x.movement === movement);
   $('pieceTitle').textContent = v.title;
   $('pieceComposer').textContent = m ? m.composer : '';
@@ -143,14 +149,23 @@ async function ouvrir(movement, from, neuf, replace = false) {
 }
 
 // ---- 2. les instruments
-const change = x => (brouillon.sounds[x.voice] || '') !== x.chosen || JSON.stringify(propre(brouillon.mix[x.voice])) !== JSON.stringify(propre(x.mix));
-const synthe = x => (voix.sounds.find(s => s.sound === (brouillon.sounds[x.voice] || x.original)) || {}).synth || '';   // 'moog', 'wurlitzer', 'organ' ou ''
+const mainsDuBloc = x => x.hands || [x];   // les mains réunies et leurs blocs : handsOf, voiceBlocks… (tree.js)
+const pareilles = (mains, sons, mix) => sameHands(mains, x => [sons[x.voice] || x.original, propre(mix[x.voice]), sons[x.voice] ? null : x.tone]);
+// Le bouton qui sépare ou réunit les mains, dans le titre de leur bloc.
+const boutonMains = (texte, action) => {
+  const b = el('button', { type: 'button', className: 'hands' }, texte);
+  b.onclick = essayer(() => { if (action() !== false) (document.querySelector((direct.id ? '#liveVoices' : '#voices') + ' .hands') || document.body).focus(); });
+  return b;
+};
+
+const change = x => mainsDuBloc(x).some(h => (brouillon.sounds[h.voice] || '') !== h.chosen || JSON.stringify(propre(brouillon.mix[h.voice])) !== JSON.stringify(propre(h.mix)));
+const synthe = x => (voix.sounds.find(s => s.sound === (brouillon.sounds[x.voice] || x.original)) || {}).synth || '';
 // Un établi : ce qu'on règle (sounds, mix, speed) et ce qu'on fait à chaque changement. L'atelier règle le brouillon ; le direct, ce qui joue.
 const atelier = { get reglages() { return brouillon; }, garder: () => garder(), deplies: new Set() };   // deplies : voix dont le volet du synthé est ouvert
 // Change le mixage d'une voix.
 const regler = (etabli, x, quoi) => {
   const mix = etabli.reglages.mix, m = propre({ ...NEUTRE, ...mix[x.voice], ...quoi });
-  if (m) mix[x.voice] = m; else delete mix[x.voice];
+  for (const h of mainsDuBloc(x)) if (m) mix[h.voice] = m; else delete mix[h.voice];
   etabli.garder();
 };
 // Remplit le rail d'un curseur entre sa valeur d'origine (0, ou data-zero) et son réglage.
@@ -184,9 +199,8 @@ const curseursMixage = (etabli, x, ensuite) => el('div', { className: 'sliders' 
 const SYNTHES = {
   moog: { image: 'moog.webp', width: 880, height: 428, nom: 'Minimoog', dit: 'Synthétiseur des années 70', lien: 'https://github.com/idlefoundry/ca-72', logiciel: 'CA-72' },
   wurlitzer: { image: 'wurlitzer.webp', width: 880, height: 313, nom: 'Wurlitzer 200A', dit: 'Piano électrique des années 70', lien: 'https://github.com/hal0zer0/openwurli', logiciel: 'OpenWurli' },
-  organ: { image: 'organ.webp', width: 339, height: 640, nom: 'Orgue', dit: 'Orgue d’église, calculé tuyau par tuyau', lien: 'https://github.com/diellirexhaj/wright-instruments', logiciel: 'Pipewright' },
 };
-// Le volet des réglages d'un synthé (modele : 'moog', 'wurlitzer', 'organ' ; '' : pas de volet), réécrit quand un choix en montre ou en cache d'autres.
+// Le volet des réglages d'un synthé (modele : une clé de SYNTHES ; '' : pas de volet), réécrit quand un choix en montre ou en cache d'autres.
 function voletSon(etabli, x, volet, change, modele) {
   volet.hidden = !modele;
   if (!modele) { volet.replaceChildren(); return; }
@@ -194,8 +208,9 @@ function voletSon(etabli, x, volet, change, modele) {
   const regle = () => (etabli.reglages.mix[x.voice] || {}).tone, gardes = () => (etabli.reglages.sounds || {})[x.voice] ? null : x.tone,   // ceux du morceau, pour son propre son
     son = () => ({ ...SON_NEUTRE, ...(regle() || gardes()) });
   const mettre = quoi => { regler(etabli, x, { tone: { ...son(), ...quoi } }); change(); origine.hidden = !regle(); };
-  const bouton = ([cle, nom, min, dit, aide], ensuite) => {
-    const c = curseur(nom, min, 100, son()[cle], dit, n => { mettre({ [cle]: n }); if (ensuite) ensuite(); });
+  const bouton = ([cle, nom, min, dit, aide, max], ensuite) => {
+    const valeur = s.reglages ? (son().knobs || {})[cle] || 0 : son()[cle];
+    const c = curseur(nom, min, max || 100, valeur, dit, n => { mettre(s.reglages ? { knobs: { ...son().knobs, [cle]: n } } : { [cle]: n }); if (ensuite) ensuite(); });
     if (aide) c.title = aide;
     return c;
   };
@@ -211,23 +226,45 @@ function voletSon(etabli, x, volet, change, modele) {
   volet.open = etabli.deplies.has(x.voice);
   volet.ontoggle = () => etabli.deplies[volet.open ? 'add' : 'delete'](x.voice);
   volet.replaceChildren(
-    el('summary', {}, el('img', { src: s.image, width: s.width, height: s.height, alt: '' }), el('span', {}, el('strong', {}, s.nom), el('span', { className: 'soft' }, s.dit))),
-    el('div', { className: 'sliders' }, ...({ wurlitzer: REGLAGES_WURLITZER, organ: REGLAGES_ORGUE }[modele] || REGLAGES).map(k => bouton(k))),
+    el('summary', {}, ...(s.image ? [el('img', { src: s.image, width: s.width, height: s.height, alt: '' })] : []), el('span', {}, el('strong', {}, s.nom), el('span', { className: 'soft' }, s.dit))),
+    el('div', { className: 'sliders' }, ...(s.reglages || { wurlitzer: REGLAGES_WURLITZER }[modele] || REGLAGES).map(k => bouton(k))),
     ...(modele === 'moog' ? [el('fieldset', {}, el('legend', {}, 'Vibration'), el('div', { className: 'sliders' }, force, ...vibre))] : []),
     el('div', { className: 'foot' }, el('p', { className: 'soft' }, 'Ici, un logiciel libre, ', el('a', { href: s.lien, target: '_blank', rel: 'noopener noreferrer' }, s.logiciel), ', imite son son.'), origine));
 }
 
 // Le même choix de son que dans le dock (soundPicker, dans tree.js), avec les mots de cette page.
 const montrerSons = soundPicker({
-  kind: k => k === 'Synths' ? 'Synthés' : 'Instruments', group: s => s.kind === 'Synths' ? nomGroupe(s.group) : FAMILLES[s.family] || s.family,
+  kind: k => k === 'Synths' ? 'Synthés' : 'Instruments', group: s => s.kind === 'Synths' ? nomGroupe(s.group) : FAMILLES[s.family] || s.family, sub: s => s.kind === 'Synths' ? nomCategorie(s.group) : '',
   name: s => nomSon(s.sound) || s.sound, original: 'd’origine', showOriginal: true, outOfRange: 'notes hors de portée', none: 'Aucun son trouvé.',
   find: 'Chercher un son : basse, flûte, cordes…', choose: 'Choisir un son', previous: 'Son précédent', next: 'Son suivant',
   oneNote: 'Pas de Moog ici : il ne joue qu’une note à la fois, et cette voix joue des accords.',
 });
 
+// La main gauche prend le son et les réglages de la droite.
+function reunir(mains) {
+  const [droite, ...autres] = mains, son = brouillon.sounds[droite.voice] || droite.original, mix = brouillon.mix[droite.voice];
+  const s = voix.sounds.find(s => s.sound === son);
+  if (s && s.mono && !mains.every(x => x.mono)) {
+    dire(`${nomSon(son) || son} ne joue qu’une note à la fois : pour réunir les mains, choisissez d’abord un autre son à la main droite.`, true);
+    return false;
+  }
+  const tone = (mix || {}).tone || (brouillon.sounds[droite.voice] ? null : droite.tone);
+  for (const x of autres) {
+    if (son === x.original) delete brouillon.sounds[x.voice]; else brouillon.sounds[x.voice] = son;
+    const m = propre({ ...NEUTRE, ...mix, tone });
+    if (m) brouillon.mix[x.voice] = m; else delete brouillon.mix[x.voice];
+  }
+}
 function montrerVoix() {
+  const mains = handsOf(voix.voices);
+  const basculer = ensemble => () => {
+    if (ensemble && reunir(mains) === false) return false;
+    brouillon.together = ensemble;
+    garder();
+    montrerVoix();
+  };
   $('tempo').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(atelier, resumer)));
-  $('voices').replaceChildren(...voix.voices.map(x => {
+  $('voices').replaceChildren(...voiceBlocks(voix.voices, brouillon.together).map(x => {
     const bloc = el('div', { className: 'voice' }), titre = el('h3', {}, x.name), alerte = el('p', { className: 'warn', hidden: true });
     const choix = el('div'), joue = () => brouillon.sounds[x.voice] || x.original;
     const volet = el('details', { className: 'tone' });
@@ -241,14 +278,15 @@ function montrerVoix() {
     const choisir = () => montrerSons(choix, { key: x.voice, families: Object.keys(FAMILLES), wanted: joue(), original: x.original, mono: x.mono, lowest: x.lowest, highest: x.highest,
       sounds: voix.sounds.filter(s => FAMILLES[s.family] && nomSon(s.sound) || s.sound === joue() || s.sound === x.original),
       pick: son => {
-        if (son === x.original) delete brouillon.sounds[x.voice]; else brouillon.sounds[x.voice] = son;
+        for (const h of mainsDuBloc(x)) if (son === h.original) delete brouillon.sounds[h.voice]; else brouillon.sounds[h.voice] = son;
         regler(atelier, x, { tone: null });   // réglés pour un autre son
         choisir(); voletSon(atelier, x, volet, verifier, synthe(x)); verifier();
       } });
     choisir();
     voletSon(atelier, x, volet, verifier, synthe(x));
     const mixage = curseursMixage(atelier, x, verifier);
-    bloc.append(el('header', {}, titre), el('div', {}, el('div', { className: 'instrument' }, choix, volet, alerte), mixage));
+    const deux = x.hands ? [boutonMains('Séparer les mains', basculer(false))] : mains && x === mains[0] ? [boutonMains('Réunir les mains', basculer(true))] : [];
+    bloc.append(el('header', {}, titre, ...deux), el('div', {}, el('div', { className: 'instrument' }, choix, volet, alerte), mixage));
     verifier();
     return bloc;
   }));
@@ -287,16 +325,27 @@ async function envoyerDirect() {
 function fermerDirect() { direct.id = 0; direct.sale = false; $('liveVoices').replaceChildren(); }
 async function ouvrirDirect() {
   const l = moi.live, v = await api(`voices?movement=${encodeURIComponent(l.movement)}&from=${l.id}`);
+  decrire(v.synths);
   const mix = {};
   for (const x of v.voices) { const m = propre(l.mix[x.voice]); if (m) mix[x.voice] = m; }
   Object.assign(direct, { id: l.id, reglages: { mix, speed: l.speed }, sale: false });
-  const rien = () => {};
-  $('liveVoices').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(direct, rien)), ...v.voices.map(x => {
+  // séparées à l'écran seulement ; un son ne se change pas en direct, donc on ne réunit que des mains pareilles
+  const mains = handsOf(v.voices), sons = Object.fromEntries(v.voices.map(x => [x.voice, x.chosen]));
+  montrerVoixDirect(v, mains, !!pareilles(mains, sons, mix));
+  montrerDirect();
+}
+function montrerVoixDirect(v, mains, ensemble) {
+  const rien = () => {}, memeSon = mains && new Set(mains.map(x => x.chosen || x.original)).size === 1;
+  const basculer = oui => () => {
+    if (oui) regler(direct, joinHands(mains), direct.reglages.mix[mains[0].voice] || NEUTRE);
+    montrerVoixDirect(v, mains, oui);
+  };
+  $('liveVoices').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(direct, rien)), ...voiceBlocks(v.voices, ensemble).map(x => {
     const volet = el('details', { className: 'tone' }), son = v.sounds.find(s => s.sound === (x.chosen || x.original));
     voletSon(direct, x, volet, rien, (son || {}).synth);
-    return el('div', { className: 'voice' }, el('header', {}, el('h3', {}, x.name), el('span', { className: 'soft' }, nomSon(x.chosen || x.original))), el('div', {}, curseursMixage(direct, x, rien), volet));
+    return el('div', { className: 'voice' }, el('header', {}, el('h3', {}, x.name), el('span', { className: 'soft' }, nomSon(x.chosen || x.original)),
+      ...(x.hands ? [boutonMains('Séparer les mains', basculer(false))] : memeSon && x === mains[0] ? [boutonMains('Réunir les mains', basculer(true))] : [])), el('div', {}, curseursMixage(direct, x, rien), volet));
   }));
-  montrerDirect();
 }
 function montrerDirect() {
   const l = moi.live, libre = !!l && l.playing && l.allowed && !l.taken;

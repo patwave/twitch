@@ -8,6 +8,7 @@ open System.Globalization
 open System.IO
 open System.Net.Sockets
 open System.Text
+open System.Text.Json.Nodes
 open System.Threading
 
 let boxes = 5
@@ -16,6 +17,33 @@ let boxes = 5
 let mixOffset = -19.0
 let sampleRate = 48000
 let private inv = CultureInfo.InvariantCulture
+
+/// L'état d'un preset (.vstpreset) d'un plugin nih-plug ou dérivé : son en-tête et son JSON.
+let readState (path: string) =
+    let bytes = File.ReadAllBytes path
+    let list = int (BitConverter.ToInt64(bytes, 40))
+    let offset, size = int (BitConverter.ToInt64(bytes, list + 12)), int (BitConverter.ToInt64(bytes, list + 20))
+    bytes[0..39], (JsonNode.Parse(Encoding.UTF8.GetString(bytes, offset, size))).AsObject()
+
+let writeState (path: string) (header: byte[]) (state: JsonObject) =
+    let options = Text.Json.JsonSerializerOptions(Encoder = Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
+    let data = Encoding.UTF8.GetBytes(state.ToJsonString options)
+    use w = new BinaryWriter(File.Create path)
+    w.Write header
+    w.Write(int64 (48 + data.Length))
+    w.Write data
+    w.Write(Encoding.ASCII.GetBytes "List")
+    w.Write 1
+    w.Write(Encoding.ASCII.GetBytes "Comp")
+    w.Write 48L
+    w.Write(int64 data.Length)
+
+/// RMS (dBFS) des 400 ms les plus forts.
+let loudest (x: float[]) =
+    let step = sampleRate / 20
+    [| for i in 0 .. x.Length / step - 1 -> Seq.averageBy (fun k -> x[i * step + k] ** 2.0) (seq { 0 .. step - 1 }) |]
+    |> Array.windowed 8 |> Array.map Array.average |> Array.max |> fun p -> 10.0 * log10 (p + 1e-12)
+let targetRms = -20.0
 
 type Rig() =
     let work = Path.Combine(Path.GetTempPath(), sprintf "synthrig-%d" Environment.ProcessId)

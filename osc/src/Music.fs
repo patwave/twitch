@@ -1227,7 +1227,7 @@ type Service(config: Config, racine: string) =
                       Group = (if synthe then (nomsPlugins.TryFind r.Vst |> Option.defaultWith (fun () -> IO.Path.GetFileNameWithoutExtension r.Vst)) + (if categorie = "" then "" else " · " + categorie) else r.Famille)
                       Tags = tags; Mono = SynthTone.monophonique r; Synth = SynthTone.modele r; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
-            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages |}
+            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous |}
 
     /// Change le son d'une voix ("" : celui du descriptif) en partant de cette version : un essai, que seul
     /// `KeepArrangement` enregistre (Arrangements.fs).
@@ -1408,7 +1408,8 @@ type Service(config: Config, racine: string) =
         let v = this.Voices(movement, from)
         {| movement = movement; title = v.title; from = from; speed = tempoGarde (arrangements.Find from)
            voices = v.voices |> List.map (fun x -> {| voice = x.Voice; name = x.Name; original = x.Sound; chosen = x.Chosen; mix = {| level = x.Mix.Level; reverb = x.Mix.Reverb; pan = x.Mix.Pan; tone = x.Mix.Tone |}; tone = (if x.Chosen = "" then x.Tone else None); mono = x.Mono; lowest = x.Lowest; highest = x.Highest |})
-           sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; kind = s.Kind; group = s.Group; tags = s.Tags; mono = s.Mono; synth = s.Synth; lowest = s.Lowest; highest = s.Highest |}) |}
+           sounds = v.sounds |> List.map (fun s -> {| sound = s.Sound; family = s.Family; kind = s.Kind; group = s.Group; tags = s.Tags; mono = s.Mono; synth = s.Synth; lowest = s.Lowest; highest = s.Highest |})
+           synths = v.synths |}
 
     /// Les arrangements à télécharger, le dernier joué d'abord. on : ce serveur en enregistre.
     member _.PageDownloads() =

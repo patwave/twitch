@@ -1,0 +1,392 @@
+# Les synthés décrits par des données : leurs réglages, au dock et dans l'atelier, et l'origine de leurs sons.
+# Lu par SynthKnobs.fs (embarqué dans BankLib) et par wrightsounds.fsx. Le Moog et le Wurlitzer ont les leurs dans SynthTone.fs.
+#
+# [[synth]]      id : son nom dans le code ; plugin : son fichier ; name_fr, said_fr, software, link : sa fiche dans l'atelier ;
+#                image, width, height : sa photo (osc/page/), facultative ; lift : dB ajoutés à ses presets (wrightsounds.fsx).
+# [[synth.knob]] key : la clé dans `synth = { … }` d'un descriptif ; params : [nom, numéro VST] des paramètres qu'il bouge ensemble ;
+#                de -100 à 100, en écart autour du son choisi : à -100 le paramètre va au bout, à 100 à l'autre bout.
+#                min = 0 : seulement vers le haut ; invert : dans l'autre sens ; reach : part du chemin faite à 100 (1 sans elle).
+#                pick : une liste de positions du paramètre au lieu d'un curseur ; 0 : celle du son choisi.
+#                name, title : au dock ; name_fr, title_fr : dans l'atelier ; less, more, zero (et _fr) : ce que dit la valeur.
+# [synth.sounds] nom au catalogue = { preset : son d'usine, name_fr, set : paramètres changés } (wrightsounds.fsx).
+
+[[synth]]
+id = "organ"
+plugin = "pipewright.vst3"
+name_fr = "Orgue"
+said_fr = "Orgue d’église, calculé tuyau par tuyau"
+software = "Pipewright"
+link = "https://github.com/diellirexhaj/wright-instruments"
+image = "organ.webp"
+width = 339
+height = 640
+
+[[synth.knob]]
+key = "box"
+params = [["box_c", 78]]
+min = 0
+invert = true
+name = "Expression box"
+title = "The shutters in front of the pipes: closed, the sound is softer and darker"
+zero = "open"
+more = "closed"
+name_fr = "Boîte d’expression"
+title_fr = "Des volets devant les tuyaux : fermés, le son est plus doux et plus sombre"
+zero_fr = "ouverte"
+more_fr = "fermée"
+
+[[synth.knob]]
+key = "brightness"
+params = [["edge", 88]]
+name = "Brightness"
+title = "Round to edgy: how the pipes are voiced"
+name_fr = "Brillance"
+less_fr = "ronde"
+more_fr = "mordante"
+
+[[synth.knob]]
+key = "chiff"
+params = [["chiff", 86]]
+name = "Pipe attack"
+title = "The small puff as a pipe starts to speak"
+name_fr = "Attaque des tuyaux"
+title_fr = "Le petit souffle au début de chaque note"
+less_fr = "lisse"
+more_fr = "marquée"
+
+[[synth.knob]]
+key = "breath"
+params = [["breath", 87]]
+name = "Breath"
+title = "The air heard in the held notes"
+name_fr = "Souffle"
+title_fr = "L’air qu’on entend dans les notes tenues"
+zero_fr = "normal"
+
+[[synth.knob]]
+key = "tremolo"
+params = [["trem_deep", 84]]
+name = "Tremulant"
+title = "How deep the wind trembles; at 0, as in the preset"
+name_fr = "Tremblant"
+title_fr = "L’air tremble, et le son avec lui"
+zero_fr = "normal"
+less_fr = "plus léger"
+more_fr = "plus fort"
+
+[[synth.knob]]
+key = "tremolo_rate"
+params = [["trem_speed", 83]]
+name = "Tremulant speed"
+title = "How fast the wind trembles"
+name_fr = "Vitesse du tremblant"
+less_fr = "plus lente"
+more_fr = "plus rapide"
+
+[[synth.knob]]
+key = "church"
+params = [["space_mix", 95]]
+min = 0
+name = "Church"
+title = "A church of its own, on top of the hall of the piece"
+name_fr = "Église"
+title_fr = "L’écho d’une église, en plus de la salle du morceau"
+zero_fr = "aucune"
+
+# Ses sons viennent d'organpresets.fsx : leurs jeux sont replacés sur un seul clavier.
+[synth.sounds]
+organ-flutes = { name_fr = "Orgue, flûtes" }
+organ-cromorne = { name_fr = "Orgue, cromorne" }
+organ-oboe = { name_fr = "Orgue, hautbois tremblant" }
+organ-principal = { name_fr = "Orgue, principal" }
+organ-plenum = { name_fr = "Orgue, grand plein jeu" }
+organ-pedal = { name_fr = "Orgue, pédale de 16 pieds" }
+
+[[synth]]
+id = "ensemble"
+plugin = "ensemblewright.vst3"
+name_fr = "Cordes électroniques"
+said_fr = "Machine à cordes des années 70"
+software = "Ensemblewright"
+link = "https://github.com/diellirexhaj/wright-instruments"
+image = "ensemble.webp"
+width = 485
+height = 147
+
+[[synth.knob]]
+key = "brightness"
+params = [["bright", 32]]
+name = "Brightness"
+title = "Dark to bright"
+name_fr = "Brillance"
+less_fr = "sombre"
+more_fr = "brillante"
+
+[[synth.knob]]
+key = "body"
+params = [["thin", 33]]
+invert = true
+name = "Body"
+title = "Thin to full: how much of the low end stays"
+name_fr = "Corps"
+less_fr = "mince"
+more_fr = "plein"
+zero_fr = "normal"
+
+[[synth.knob]]
+key = "attack"
+params = [["attack", 23]]
+reach = 0.6
+name = "Attack"
+title = "Sharp to soft: how slowly a note comes in"
+name_fr = "Attaque"
+less_fr = "nette"
+more_fr = "douce"
+
+[[synth.knob]]
+key = "release"
+params = [["release", 24]]
+reach = 0.6
+name = "Release"
+title = "How long a note rings after its end"
+name_fr = "Traîne"
+title_fr = "Ce qui reste d’une note après sa fin"
+less_fr = "courte"
+more_fr = "longue"
+
+[[synth.knob]]
+key = "shimmer"
+params = [["ens_slow", 50], ["ens_fast", 51]]
+name = "Shimmer"
+title = "How much the ensemble effect moves: from one still line to a whole section"
+name_fr = "Scintillement"
+title_fr = "Ce qui change une ligne immobile en pupitre entier"
+zero_fr = "normal"
+
+[[synth.knob]]
+key = "vibrato"
+params = [["vib_deep", 29]]
+min = 0
+name = "Vibrato"
+title = "Every note swings around its pitch"
+name_fr = "Vibrato"
+title_fr = "La hauteur de chaque note ondule"
+zero_fr = "normal"
+
+[synth.sounds]
+ensemble-strings = { preset = "String ensemble", name_fr = "Cordes électroniques" }
+ensemble-violins = { preset = "Violins only", name_fr = "Cordes électroniques, violons" }
+ensemble-orchestra = { preset = "Whole orchestra", name_fr = "Cordes électroniques, tout l’orchestre" }
+ensemble-low = { preset = "Celli and basses", name_fr = "Cordes électroniques, graves" }
+ensemble-choir = { preset = "Electric choir, ah", name_fr = "Chœur électronique, « ah »" }
+ensemble-hum = { preset = "Humming, oo", name_fr = "Chœur électronique, « ou »" }
+ensemble-brass = { preset = "Brass section", name_fr = "Cuivres électroniques" }
+ensemble-phaser = { preset = "Fresh air", name_fr = "Cordes électroniques, tournantes" }
+
+[[synth]]
+id = "hammond"
+plugin = "wheelwright.vst3"
+name_fr = "Orgue Hammond"
+said_fr = "Orgue à roues phoniques et son haut-parleur tournant"
+software = "Wheelwright"
+link = "https://github.com/diellirexhaj/wright-instruments"
+image = "hammond.webp"
+width = 640
+height = 475
+
+[[synth.knob]]
+key = "rotor"
+params = [["turn", 68]]
+pick = ["stopped", "slow", "fast"]
+pick_fr = ["arrêté", "lent", "rapide"]
+name = "Rotating speaker"
+title = "Its horn and drum speed up and slow down like the real one"
+zero = "preset"
+name_fr = "Haut-parleur tournant"
+title_fr = "Il accélère et ralentit comme le vrai"
+zero_fr = "celui du son"
+
+[[synth.knob]]
+key = "low_drawbars"
+params = [["u1", 0], ["u2", 1]]
+name = "Low drawbars"
+title = "The two brown drawbars: the depth under the note"
+name_fr = "Tirettes graves"
+title_fr = "La profondeur sous la note"
+zero_fr = "normales"
+
+[[synth.knob]]
+key = "high_drawbars"
+params = [["u4", 3], ["u5", 4], ["u6", 5], ["u7", 6], ["u8", 7], ["u9", 8]]
+name = "High drawbars"
+title = "The harmonics above the note: from plain to everything out"
+name_fr = "Tirettes aiguës"
+title_fr = "Les harmoniques au-dessus de la note"
+zero_fr = "normales"
+
+[[synth.knob]]
+key = "drive"
+params = [["valves", 54]]
+reach = 0.5
+name = "Drive"
+title = "Clean to growling tubes"
+name_fr = "Saturation"
+less_fr = "plus propre"
+more_fr = "plus rugueuse"
+
+[synth.sounds]
+hammond-jazz = { preset = "First three, percussion", name_fr = "Hammond, jazz" }
+hammond-soft = { preset = "Soft trio", name_fr = "Hammond, doux" }
+hammond-full = { preset = "First four", name_fr = "Hammond, rond" }
+hammond-gospel = { preset = "Sunday morning", name_fr = "Hammond, gospel" }
+hammond-rock = { preset = "Growling chords", name_fr = "Hammond, rock" }
+hammond-everything = { preset = "Everything out", name_fr = "Hammond, toutes les tirettes" }
+hammond-theatre = { preset = "Theatre flutes", name_fr = "Orgue de théâtre" }
+hammond-combo = { preset = "Red combo", name_fr = "Orgue combo des années 60" }
+
+[[synth]]
+id = "keys"
+plugin = "hammerwright.vst3"
+lift = 4   # ses notes s'éteignent : sans cela, 4 à 5 dB sous les autres dans un morceau
+name_fr = "Claviers à cordes"
+said_fr = "Clavecins, pianos anciens et harpes, calculés corde par corde"
+software = "Hammerwright"
+link = "https://github.com/diellirexhaj/wright-instruments"
+image = "keys.webp"
+width = 562
+height = 711
+
+[[synth.knob]]
+key = "hardness"
+params = [["soft", 1], ["medium", 2], ["loud", 3]]
+name = "Hammers"
+title = "Soft felt to hard: how bright each strike is; no effect on plucked instruments"
+name_fr = "Marteaux"
+title_fr = "Du feutre au bois dur ; sans effet sur les cordes pincées"
+less_fr = "plus doux"
+more_fr = "plus durs"
+zero_fr = "normaux"
+
+[[synth.knob]]
+key = "brightness"
+params = [["bright", 22]]
+name = "Brightness"
+title = "Dark to bright: the sound board"
+name_fr = "Brillance"
+less_fr = "sombre"
+more_fr = "brillante"
+
+[[synth.knob]]
+key = "length"
+params = [["decay", 10]]
+reach = 0.7
+name = "Length"
+title = "How long the strings ring"
+name_fr = "Durée"
+title_fr = "Le temps que les cordes résonnent"
+less_fr = "courte"
+more_fr = "longue"
+
+[[synth.knob]]
+key = "honky"
+params = [["unison", 8]]
+name = "Unison"
+title = "Strings of one note from perfectly tuned to honky-tonk"
+name_fr = "Accord"
+title_fr = "Des cordes parfaitement accordées au piano de saloon"
+less_fr = "plus juste"
+more_fr = "plus bastringue"
+zero_fr = "normal"
+
+[[synth.knob]]
+key = "noise"
+params = [["knock", 6], ["lift", 18]]
+name = "Mechanical noise"
+title = "Hammers, jacks and keys"
+name_fr = "Bruits de mécanique"
+zero_fr = "normaux"
+
+[synth.sounds]
+keys-harpsichord = { preset = "Harpsichord", name_fr = "Clavecin calculé" }
+keys-harpsichords = { preset = "Two harpsichords, an octave apart", name_fr = "Deux clavecins à l’octave" }
+keys-clavichord = { preset = "Clavichord", name_fr = "Clavicorde" }
+keys-fortepiano = { preset = "Fortepiano 1795", name_fr = "Pianoforte de 1795" }
+keys-square = { preset = "Drawing room 1840", name_fr = "Piano carré de 1840" }
+keys-grand = { preset = "Concert grand", name_fr = "Piano de concert calculé" }
+keys-upright = { preset = "Upright", name_fr = "Piano droit calculé" }
+keys-felt = { preset = "Felt", name_fr = "Piano feutré" }
+keys-saloon = { preset = "Saloon", name_fr = "Piano de saloon" }
+keys-harp = { preset = "Concert harp", name_fr = "Harpe calculée" }
+keys-cimbalom = { preset = "Cimbalom", name_fr = "Cymbalum" }
+keys-celesta = { preset = "Celesta", name_fr = "Célesta calculé" }
+
+[[synth]]
+id = "analog"
+plugin = "analogwright.vst3"
+name_fr = "Synthé analogique"
+said_fr = "Synthétiseur polyphonique des années 70"
+software = "Analogwright"
+link = "https://github.com/diellirexhaj/wright-instruments"
+image = "analog.webp"
+width = 880
+height = 393
+
+[[synth.knob]]
+key = "brightness"
+params = [["hz", 10]]
+reach = 0.5
+name = "Brightness"
+title = "Dark to bright: the filter"
+name_fr = "Brillance"
+less_fr = "sombre"
+more_fr = "brillante"
+
+[[synth.knob]]
+key = "resonance"
+params = [["res", 11]]
+reach = 0.7
+name = "Resonance"
+title = "How much the filter sings at its corner"
+name_fr = "Résonance"
+
+[[synth.knob]]
+key = "attack"
+params = [["e1_attack", 61], ["e2_attack", 69]]
+reach = 0.35
+name = "Attack"
+title = "Sharp to soft: how slowly a note comes in"
+name_fr = "Attaque"
+less_fr = "nette"
+more_fr = "douce"
+
+[[synth.knob]]
+key = "length"
+params = [["e1_decay", 63], ["e1_release", 65]]
+reach = 0.4
+name = "Length"
+title = "Short and plucked to long and held"
+name_fr = "Durée"
+less_fr = "courte"
+more_fr = "longue"
+
+[[synth.knob]]
+key = "drift"
+params = [["age", 28], ["wander", 33]]
+name = "Drift"
+title = "Fresh from the factory to old and wandering: no two notes the same"
+name_fr = "Vieillesse"
+title_fr = "Du synthé neuf au vieux synthé qui dérive"
+
+[synth.sounds]
+analog-pad = { preset = "Evening at the harbour", name_fr = "Analogique, nappe" }
+analog-snow = { preset = "Snow on the line", name_fr = "Analogique, nappe de neige" }
+analog-valley = { preset = "Wide valley", name_fr = "Analogique, nappe large" }
+analog-choir = { preset = "Mixed choir", name_fr = "Analogique, chœur" }
+analog-brass = { preset = "Town hall brass", name_fr = "Analogique, cuivres" }
+analog-horns = { preset = "Horns in the valley", name_fr = "Analogique, cors" }
+analog-strings = { preset = "Studio strings, one take", name_fr = "Analogique, cordes" }
+analog-pizzicato = { preset = "Pizzicato by wire", name_fr = "Analogique, pizzicato" }
+analog-keys = { preset = "Corduroy", name_fr = "Analogique, clavier" }
+analog-clav = { preset = "Basement clav", name_fr = "Analogique, clavinet" }
+analog-pluck = { preset = "Bamboo", name_fr = "Analogique, bambou" }
+analog-bass = { preset = "Velvet hammer", name_fr = "Analogique, basse" }

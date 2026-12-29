@@ -382,7 +382,7 @@ function selectMovement(file, id = -1) {
   if (state) renderPassages(state);
   loadVoices(file);
 }
-const showVoices = v => { if (v.error) { showError(v.error); return; } voices = v; version = v.arrangement; renderVoices(); if (!tempos || tempos.movement !== v.movement) loadTempos(v.movement); };
+const showVoices = v => { if (v.error) { showError(v.error); return; } describeSynths(v.synths); voices = v; version = v.arrangement; renderVoices(); if (!tempos || tempos.movement !== v.movement) loadTempos(v.movement); };
 
 // Indications de tempo du morceau montré. Un changement est écrit tout de suite dans le morceau ; la boucle le joue au tour suivant.
 let tempos = null, tempoResult = null, tempoUndo = null, tempoSaves = Promise.resolve();
@@ -496,6 +496,50 @@ function renderKeep() {
   e.className = keepResult && keepResult.failed ? 'failed' : '';
   e.textContent = keepResult ? keepResult.text : '';
 }
+// Les deux mains d'un piano en un seul bloc (handsOf, voiceBlocks, dans tree.js) : par défaut si elles sont pareilles. Un passage réglé
+// à part les sépare. joined : le choix fait pour un morceau, oublié en changeant de version.
+const joined = new Map();
+let sending = false;   // un changement va d'une main à l'autre : entre les deux elles diffèrent
+const mainVoices = () => voices.voices.filter(v => !v.of);
+const passagesApart = hands => hands.some(h => voices.voices.some(p => p.of === h.voice));
+function handsTogether() {
+  const hands = handsOf(mainVoices());
+  if (!hands || passagesApart(hands)) return false;
+  const choice = joined.get(voices.movement), sound = v => v.chosen || v.sound;
+  return choice === undefined ? sameHands(hands, v => [sound(v), v.mix, v.chosen ? null : v.tone]) : choice && (sending || sameHands(hands, sound));
+}
+// Les voix qu'un réglage de ce bloc change.
+const targets = voice => { const hands = handsOf(mainVoices()); return hands && hands[0].voice === voice && handsTogether() ? hands.map(h => h.voice) : [voice]; };
+// Le même changement pour chacune, l'une après l'autre : la première peut fabriquer l'essai que la suivante continue.
+async function postEach(names, steps) {
+  const movement = voices.movement;
+  let arrangement = voices.arrangement, answer = null;
+  if (names.length > 1) joined.set(movement, true);
+  sending = true;
+  try {
+    for (const voice of names) for (const [path, body] of steps(voice)) {
+      answer = await post(path, { movement, arrangement, voice, ...body, author: $('author').value });
+      if (!answer || !answer.voices) return answer;
+      arrangement = answer.arrangement;
+    }
+    return answer;
+  } finally { sending = false; }
+}
+// La main gauche prend le son et les réglages de la droite.
+function joinThem() {
+  const [right, ...others] = handsOf(mainVoices()), sound = right.chosen || right.sound, s = voices.sounds.find(s => s.sound === sound), movement = voices.movement;
+  if (s && s.mono && !others.every(v => v.mono)) { showError(`${sound} plays one note at a time: choose another sound for the right hand first, then join the hands.`); return; }
+  if ([right, ...others].some(v => isSolo(v.voice))) post('solo', { movement, voice: '' });   // son bouton disparaît
+  joined.set(movement, true);
+  if (sameHands([right, ...others], v => [v.chosen || v.sound, v.mix, v.chosen ? null : v.tone])) { renderVoices(); return; }
+  if (!mayReplaceTrial()) { joined.set(movement, false); renderVoices(); return; }
+  const tone = right.mix.tone || (right.chosen ? null : right.tone) || null;
+  postEach(others.map(v => v.voice), voice => {
+    const v = others.find(v => v.voice === voice);
+    return [...((v.chosen || v.sound) === sound ? [] : [['sound', { sound }]]), ['mix', { ...right.mix, tone, preview: false }]];
+  }).then(v => { showMade(movement, v); if (v && v.voices) { toHear = { movement, id: v.arrangement }; hearChoice(); } });
+}
+
 function renderVoices() {
   if (!voices) return;
   renderKeep();
@@ -525,19 +569,23 @@ function renderVoices() {
     (trial && trial.movement === voices.movement ? `<option value="${trial.id}" ${trial.id === voices.arrangement ? 'selected' : ''}>Trial, not saved</option>` : '') + arrangements.filter(a => a.movement === voices.movement).map(a =>
     `<option value="${a.id}" ${a.id === voices.arrangement ? 'selected' : ''}>A${a.id} · ${esc(a.signature)}</option>`).join('');
   // un passage réglé à part juste sous sa voix
-  const ordered = voices.voices.filter(v => !v.of).flatMap(v => [v, ...voices.voices.filter(p => p.of === v.voice)]);
+  const together = handsTogether(), hands = handsOf(mainVoices());
+  const ordered = voiceBlocks(mainVoices(), together).map(v => !v.hands ? v :
+    ({ ...v, top: Math.min(...v.hands.map(h => h.top)), playing: (v.hands.find(h => h.playing && h.playing !== (h.chosen || h.sound)) || v).playing })).flatMap(v => [v, ...voices.voices.filter(p => p.of === v.voice)]);
   const passageName = p => (p.mark ? p.mark + ' · ' : '') + 'bars ' + p.bars;
   const canSolo = !!state && state.soloVoice !== undefined;   // un serveur d'avant ce bouton ne la donne pas
   $('voices').innerHTML = ordered.map(v => {
     const wanted = v.chosen || v.sound;
     const state = v.playing && v.playing !== wanted ? `now playing: ${esc(v.playing)}` : v.chosen ? '<span class="next">changed</span>' : '';
     const knobs = [...KNOBS, ...(v.play ? PLAYING : [])];
-    const free = v.of ? [] : (voices.passages || []).filter(p => (!v.passages || v.passages.includes(p.bars)) && !voices.voices.some(x => x.of === v.voice && x.bars === p.bars));
+    const free = v.of || v.hands ? [] : (voices.passages || []).filter(p => (!v.passages || v.passages.includes(p.bars)) && !voices.voices.some(x => x.of === v.voice && x.bars === p.bars));
     const addPassage = free.length ? `<select data-addpassage="${esc(v.voice)}" title="Set one passage of this voice apart: its own sound and settings"><option value="">+ passage…</option>` +
       free.map(p => `<option value="${esc(p.bars)}">${esc(passageName(p))}</option>`).join('') + '</select>' : '';
     const remove = v.removable ? `<button class="remove" data-removepassage="${esc(v.voice)}" title="Remove this passage: its notes go back to the voice">✕</button>` : '';
-    const solo = canSolo ? `<button class="solo" data-solo="${esc(v.voice)}" title="Hear this voice alone, until the next piece; nothing is saved">Solo</button>` : '';
-    return `<div class="voice${v.of ? ' part' : ''}">${esc(v.name)}${solo}${remove} <span class="state">${state}</span><div class="picker"></div>` +
+    const handsButton = v.hands ? '<button class="solo" data-hands="apart" title="One sound and settings for each hand; also needed for Solo and passages">Split hands</button>' :
+      hands && v === hands[0] && !passagesApart(hands) ? '<button class="solo" data-hands="together" title="The left hand takes the sound and settings of the right hand">Join hands</button>' : '';
+    const solo = canSolo && !v.hands ? `<button class="solo" data-solo="${esc(v.voice)}" title="Hear this voice alone, until the next piece; nothing is saved">Solo</button>` : '';
+    return `<div class="voice${v.of ? ' part' : ''}">${esc(v.name)}${solo}${handsButton}${remove} <span class="state">${state}</span><div class="picker"></div>` +
       knobs.map(k => {
         const base = k.base(v), at = valueOf(k, v);
         return `<div class="level"><span>${k.name}</span><input type="range" data-knob="${k.key}" data-of="${esc(v.voice)}" data-base="${base}" min="${typeof k.min === 'function' ? k.min(v) : k.min}" max="${k.max(v)}" step="1" value="${at}" title="${k.title}${k.playing ? `, and never more than ${k.limit(v)} ms with this sound` : ''}; double-click: back to the ${k.playing ? 'sound' : 'piece'}'s own"><output>${k.text(at)}</output></div>`;
@@ -552,7 +600,7 @@ function renderVoices() {
 }
 // Un clic sur un son le fait entendre ; la liste reste ouverte (soundPicker, dans tree.js).
 const showSounds = soundPicker({
-  kind: k => k, group: s => s.group || s.family, name: s => s.sound, original: 'original', outOfRange: 'some notes out of range', none: 'No sound found.',
+  kind: k => k, group: s => (s.group || s.family).split(' · ')[0], sub: s => (s.group || '').split(' · ')[1] || '', name: s => s.sound, original: 'original', outOfRange: 'some notes out of range', none: 'No sound found.',
   find: 'Find a sound: bass, glide, strings…', choose: 'Choose a sound by type', oneNote: 'No Moog here: it plays one note at a time, and this voice plays chords.',
   previous: 'Previous sound; heard at the next bar if this piece is playing', next: 'Next sound; heard at the next bar if this piece is playing',
 });
@@ -575,7 +623,7 @@ const PLAYING = [
 ].map(k => ({ ...k, playing: true, min: 0, max: v => v.play.max, text: n => n + ' %' }));
 // Son d'un synthé, en écarts autour de son preset (bank/SynthTone.fs) ; on l'entend en tirant le curseur.
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
-const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0, box: 0, chiff: 0, breath: 0, tremoloRate: 0, church: 0 };
+const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0, knobs: {} };
 const MOOG_TONE = [
   { key: 'brightness', name: 'Brightness', min: -100, text: signed, title: 'Dark to bright: the filter' },
   { key: 'attack', name: 'Attack', min: -100, text: signed, title: 'Sharp to soft: how slowly a note comes in' },
@@ -593,30 +641,30 @@ const WURLITZER_TONE = [
   { key: 'amp', name: 'Amp volume', min: -100, text: signed, title: 'The volume knob of the instrument itself: it changes the loudness, and high it distorts on strong notes. Volume above only changes the loudness' },
   { key: 'correction', name: 'Correction', min: 0, max: 1, text: n => n ? 'on' : 'off', title: 'Adjusts each note to recordings of a real Wurlitzer; heard on the next notes' },
 ];
-const ORGAN_TONE = [
-  { key: 'box', name: 'Expression box', min: 0, text: n => n ? n + ' % closed' : 'open', title: 'The shutters in front of the pipes: closed, the sound is softer and darker' },
-  { key: 'brightness', name: 'Brightness', min: -100, text: signed, title: 'Round to edgy: how the pipes are voiced' },
-  { key: 'chiff', name: 'Pipe attack', min: -100, text: signed, title: 'The small puff as a pipe starts to speak' },
-  { key: 'breath', name: 'Breath', min: -100, text: signed, title: 'The air heard in the held notes' },
-  { key: 'tremolo', name: 'Tremulant', min: -100, text: signed, title: 'How deep the wind trembles; at 0, as in the preset' },
-  { key: 'tremoloRate', name: 'Tremulant speed', min: -100, text: signed, title: 'How fast the wind trembles' },
-  { key: 'church', name: 'Church', min: 0, text: n => n ? n + ' %' : 'off', title: 'A church of its own, on top of the hall of the piece' },
-];
-const TONES = { moog: MOOG_TONE, wurlitzer: WURLITZER_TONE, organ: ORGAN_TONE };
+const TONES = { moog: MOOG_TONE, wurlitzer: WURLITZER_TONE };
+// Les synthés décrits par des données (bank/synths.toml) : le serveur donne leurs réglages, gardés dans « knobs », par clé.
+const knobText = k => n => k.pick.length ? (n ? k.pick[n - 1] : k.zero || 'preset') : !n && k.zero ? k.zero : k.min < 0 ? signed(n) : n ? n + ' %' + (k.more ? ' ' + k.more : '') : 'off';
+const describeSynths = list => { for (const s of list || []) TONES[s.id] ??= s.knobs.map(k => ({ key: k.key, name: k.name, min: k.min, max: k.max, text: knobText(k), title: k.title, described: true })); };
+const toneKnob = (v, key) => TONES[v.synth].find(k => k.key === key);
+const toneValue = (v, k) => k.described ? (toneOf(v).knobs || {})[k.key] || 0 : toneOf(v)[k.key];
+const toneChange = (voice, key, value) => {
+  const v = voices.voices.find(v => v.voice === voice), k = toneKnob(v, key);   // sans k : un choix (LFO)
+  return k && k.described ? { knobs: { ...toneOf(v).knobs, [key]: value } } : { [key]: value };
+};
 const LFO_TARGETS = [['pitch', 'pitch (vibrato)'], ['brightness', 'brightness (wah)'], ['volume', 'volume (tremolo)']];
 const toneOf = v => v.mix.tone || v.tone || TONE_NEUTRAL;   // ceux de cette version, sinon ceux que le morceau garde
 const openTones = new Set();   // voix dont les réglages de son sont dépliés
 const tonePanel = v => !v.synth ? '' :
   `<details class="tone" data-toneof="${esc(v.voice)}" ${openTones.has(v.voice) ? 'open' : ''}><summary>Synth settings${v.mix.tone ? ' <span class="next">changed</span>' : ''}</summary>` +
   TONES[v.synth].map(k => `${k.key === 'lfoDepth' ? `<div class="level"><span>LFO on</span><select data-tone="lfoTarget" data-of="${esc(v.voice)}">${LFO_TARGETS.map(([id, name]) => `<option value="${id}" ${toneOf(v).lfoTarget === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>` : ''}` +
-    `<div class="level"><span>${k.name}</span><input type="range" data-tone="${k.key}" data-of="${esc(v.voice)}" min="${k.min}" max="${k.max ?? 100}" step="1" value="${toneOf(v)[k.key]}" title="${k.title}; double-click: back to the preset's own"><output>${k.text(toneOf(v)[k.key])}</output></div>`).join('') +
+    `<div class="level"><span>${k.name}</span><input type="range" data-tone="${k.key}" data-of="${esc(v.voice)}" min="${k.min}" max="${k.max ?? 100}" step="1" value="${toneValue(v, k)}" title="${esc(k.title)}; double-click: back to the preset's own"><output>${k.text(toneValue(v, k))}</output></div>`).join('') +
   (v.mix.tone ? `<button class="remove" data-resettone="${esc(v.voice)}" title="${v.tone ? 'Back to the settings kept in the piece' : 'Back to the preset'}">Reset</button>` : '') + '</details>';
 const knobOf = key => [...KNOBS, ...PLAYING].find(k => k.key === key);
 const valueOf = (k, v) => k.playing ? v.mix[k.key] ?? k.base(v) : k.base(v) + v.mix[k.key];
 let dragging = false, previewTimer = null, previewLast = null;
 const mixOf = (input, offset) => ({ ...voices.voices.find(v => v.voice === input.dataset.of).mix, ...(offset === null ? {} : { [input.dataset.knob]: offset }) });
-const sendMix = (voice, mix, preview) =>
-  post('mix', { movement: voices.movement, arrangement: voices.arrangement, voice, ...mix, author: $('author').value, preview });
+const sendMix = (voice, mix, preview) => preview ? targets(voice).forEach(voice => post('mix', { movement: voices.movement, arrangement: voices.arrangement, voice, ...mix, author: $('author').value, preview })) :
+  postEach(targets(voice), () => [['mix', { ...mix, preview }]]);
 const offsetOf = input => knobOf(input.dataset.knob).playing ? Number(input.value) : Number(input.value) - Number(input.dataset.base);
 $('voices').addEventListener('input', e => {
   const i = e.target;
@@ -653,9 +701,9 @@ $('voices').addEventListener('input', e => {
   const i = e.target;
   if (!i.dataset.tone || i.type !== 'range') return;
   dragging = true;
-  i.nextElementSibling.textContent = TONES[voices.voices.find(v => v.voice === i.dataset.of).synth].find(k => k.key === i.dataset.tone).text(Number(i.value));
+  i.nextElementSibling.textContent = toneKnob(voices.voices.find(v => v.voice === i.dataset.of), i.dataset.tone).text(Number(i.value));
   if (i.dataset.tone === 'dynamics' || i.dataset.tone === 'correction') return;   // le synthé relit son preset, ce qui coupe la note : une seule fois, en lâchant
-  toneLast = [i.dataset.of, mixWithTone(i.dataset.of, { [i.dataset.tone]: Number(i.value) })];
+  toneLast = [i.dataset.of, mixWithTone(i.dataset.of, toneChange(i.dataset.of, i.dataset.tone, Number(i.value)))];
   toneTimer ??= setTimeout(() => { toneTimer = null; sendMix(...toneLast, true); }, 100);
 });
 function commitTone(voice, change) {
@@ -666,9 +714,9 @@ function commitTone(voice, change) {
 }
 $('voices').addEventListener('change', e => {
   const i = e.target;
-  if (i.dataset.tone) commitTone(i.dataset.of, { [i.dataset.tone]: i.type === 'range' ? Number(i.value) : i.value });
+  if (i.dataset.tone) commitTone(i.dataset.of, toneChange(i.dataset.of, i.dataset.tone, i.type === 'range' ? Number(i.value) : i.value));
 });
-$('voices').addEventListener('dblclick', e => { const k = e.target.dataset.tone; if (k && e.target.type === 'range') commitTone(e.target.dataset.of, { [k]: TONE_NEUTRAL[k] }); });
+$('voices').addEventListener('dblclick', e => { const k = e.target.dataset.tone; if (k && e.target.type === 'range') commitTone(e.target.dataset.of, toneChange(e.target.dataset.of, k, TONE_NEUTRAL[k] ?? 0)); });
 $('voices').addEventListener('click', e => { const b = e.target.closest('[data-resettone]'); if (b) commitTone(b.dataset.resettone, null); });
 $('voices').addEventListener('toggle', e => { const d = e.target; if (d.dataset.toneof) openTones[d.open ? 'add' : 'delete'](d.dataset.toneof); }, true);
 $('voices').addEventListener('dblclick', e => { const k = e.target.dataset.knob; if (k) commitMix(e.target, knobOf(k).playing ? Number(e.target.dataset.base) : 0); });
@@ -678,7 +726,7 @@ $('author').value = localStorage.getItem('author') || '';
 $('author').addEventListener('input', e => localStorage.setItem('author', e.target.value));
 $('keywords').addEventListener('change', e => { if (voices && voices.arrangement) post('keywords', { id: voices.arrangement, keywords: e.target.value }); });
 $('version').addEventListener('change', e => {
-  const id = Number(e.target.value); e.target.blur(); selectMovement(voices.movement, id);
+  const id = Number(e.target.value); e.target.blur(); joined.delete(voices.movement); selectMovement(voices.movement, id);
   // la boucle joue la version montrée
   if (state && state.loopRank && state.loopMovement === voices.movement) post('passage/loop', { movement: state.loopMovement, rank: state.loopRank, arrangement: id });
 });
@@ -690,6 +738,8 @@ function showMade(movement, v) {
   loadArrangements();
 }
 $('voices').addEventListener('click', e => {
+  const h = e.target.closest('[data-hands]');
+  if (h) { if (h.dataset.hands === 'apart') { joined.set(voices.movement, false); renderVoices(); } else joinThem(); return; }
   const s = e.target.closest('[data-solo]');
   if (s) { post('solo', { movement: voices.movement, voice: isSolo(s.dataset.solo) ? '' : s.dataset.solo }); return; }
   const b = e.target.closest('[data-removepassage]');
@@ -720,7 +770,7 @@ function hearChoice() {
 function chooseSound(voice, sound) {
   if (!mayReplaceTrial()) { renderVoices(); return; }
   const movement = voices.movement;
-  post('sound', { movement, arrangement: voices.arrangement, voice, sound, author: $('author').value }).then(v => {
+  postEach(targets(voice), () => [['sound', { sound }]]).then(v => {
     if (!v || !v.voices) { renderVoices(); return; }
     voicesAsked++;   // une relecture partie avant cette réponse montrerait encore l'ancienne version
     selected = movement; showVoices(v);   // on reste sur la version qu'on fabrique

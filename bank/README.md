@@ -101,11 +101,16 @@ Wurlitzer 200A (piano électrique) : [OpenWurli](https://github.com/hal0zer0/ope
 puis copier `target/bundled/openwurli.vst3` dans `~/Library/Audio/Plug-Ins/VST3`. Il joue du la 1 au do 7 (notes 33 à 96) ; hors de là, une note se tait.
 Ses réglages (`synth` d'une voix) : `{ tremolo, speaker, amp, correction }`, en écarts autour de `presets/wurlitzer.vstpreset`. Chaque voix a le sien.
 
-Orgue à tuyaux : Pipewright 0.2.0 ([Wright Instruments](https://github.com/diellirexhaj/wright-instruments), MIT), polyphonique, compilé seul et installé par
-`synths/build-organ.sh`. Ses six sons (`organ-*`) viennent d'`organpresets.fsx`. Ses réglages : `{ box, brightness, chiff, breath, tremolo, tremolo_rate, church }`.
+[Wright Instruments](https://github.com/diellirexhaj/wright-instruments) 0.2.0 (MIT), polyphoniques : Pipewright (orgue à tuyaux, `organ-*`), Ensemblewright (cordes
+électroniques, `ensemble-*`), Wheelwright (Hammond, `hammond-*`), Hammerwright (clavecins et pianos, `keys-*`), Analogwright (synthé analogique, `analog-*`).
+`synths/build-wright.sh [instrument…]` compile et installe chacun dans son plugin. Leurs réglages et leurs sons sont décrits dans `synths.toml`, lu par
+`SynthKnobs.fs` : le dock et l'atelier en tirent leurs curseurs. Dans un descriptif, `synth = { … }` prend les clés de l'instrument joué.
+Ajouter un son d'usine : une ligne dans `synths.toml`, `wrightsounds.fsx`, une entrée au catalogue. Ajouter un instrument : une `feature` dans `synths/wright`,
+un `[[synth]]`, les mêmes étapes, et son crédit dans `osc/src/Recordings.fs`.
 
 ```sh
-dotnet fsi bank/organpresets.fsx <banque>   # 20 s environ
+dotnet fsi bank/wrightsounds.fsx <banque> [ensemble|hammond|keys|analog]   # 30 s environ chacun, les quatre peuvent tourner ensemble
+dotnet fsi bank/organpresets.fsx <banque>   # l'orgue : ses jeux sont replacés sur un seul clavier ; 20 s environ
 ```
 
 Les synthés s'ouvrent à la demande : sept boîtes par platine, réutilisées ; ceux du morceau suivant s'ouvrent pendant que l'autre platine joue, et la boîte la

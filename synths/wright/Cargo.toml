@@ -1,7 +1,8 @@
-# L'orgue Pipewright seul, tiré de Wright Instruments (MIT), dont le plugin d'origine réunit 55 instruments dans un fichier.
-# Les sources de Wright ne sont pas modifiées : synths/build-organ.sh les récupère à la version ci-dessous.
+# Des instruments de Wright Instruments (MIT), un par plugin, alors que le plugin d'origine en réunit 55 dans un fichier.
+# Les sources de Wright ne sont pas modifiées : synths/build-wright.sh les récupère à la version ci-dessous et choisit
+# l'instrument par une « feature ». En ajouter un : une feature ici, une ligne dans src/lib.rs, son nom dans build-wright.sh.
 [package]
-name = "pipewright"
+name = "wright"
 version = "0.2.0"
 edition = "2024"
 publish = false
@@ -9,11 +10,20 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+pipewright = []
+ensemblewright = []
+wheelwright = []
+hammerwright = []
+analogwright = []
+
 [dependencies]
 wright-core = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
 wright-shell = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
 wright-keys = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
+wright-synths = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
 nice-plug = { version = "=0.4.2", default-features = false, features = ["vst3", "editor"] }
+serde_json = "1"
 
 [workspace]
 

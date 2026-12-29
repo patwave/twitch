@@ -72,7 +72,7 @@ type Registre(chemin: string) =
                 let lu = JsonSerializer.Deserialize<Fichier>(File.ReadAllText chemin)
                 // écrit avant les mots clés ou le mixage : champs absents
                 let sinon (d: 'a) (x: 'a) = if isNull (box x) then d else x
-                { lu with Items = lu.Items |> List.map (fun a -> { a with Keywords = sinon [] a.Keywords; Mix = sinon Map.empty a.Mix; Owner = sinon "" a.Owner; Speed = (if a.Speed = 0 then 100 else a.Speed) }) }
+                { lu with Items = lu.Items |> List.map (fun a -> { a with Keywords = sinon [] a.Keywords; Mix = sinon Map.empty a.Mix |> Map.map (fun _ d -> { d with Tone = d.Tone |> Option.map (fun t -> { t with Knobs = SynthKnobs.propres t.Knobs }) }); Owner = sinon "" a.Owner; Speed = (if a.Speed = 0 then 100 else a.Speed) }) }
             with e ->
                 // illisible : mis de côté, jamais écrasé
                 let cote = chemin + ".broken-" + DateTime.Now.ToString "yyyyMMdd-HHmmss-fff"

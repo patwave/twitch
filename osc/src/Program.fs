@@ -488,7 +488,11 @@ let main args =
                            LfoTarget = (match t.TryGetProperty "lfoTarget" with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> n.LfoTarget)
                            LfoRate = lire "lfoRate" n.LfoRate; LfoDepth = lire "lfoDepth" n.LfoDepth; LfoRamp = lire "lfoRamp" n.LfoRamp; Movement = lire "movement" n.Movement
                            Tremolo = lire "tremolo" n.Tremolo; Speaker = lire "speaker" n.Speaker; Amp = lire "amp" n.Amp; Correction = lire "correction" n.Correction
-                           Box = lire "box" n.Box; Chiff = lire "chiff" n.Chiff; Breath = lire "breath" n.Breath; TremoloRate = lire "tremoloRate" n.TremoloRate; Church = lire "church" n.Church }: Instrumentation.Tone)
+                           Knobs =
+                             (match t.TryGetProperty "knobs" with
+                              | true, k when k.ValueKind = JsonValueKind.Object ->
+                                  [ for x in k.EnumerateObject() do if x.Value.ValueKind = JsonValueKind.Number then x.Name, x.Value.GetInt32() ] |> Map.ofList |> SynthKnobs.propres
+                              | _ -> Map.empty) }: Instrumentation.Tone)
                 | _ -> None
             app.MapPost("/api/music/mix", route (fun ctx ->
                 task {

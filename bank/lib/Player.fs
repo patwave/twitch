@@ -1422,25 +1422,25 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     /// Combien le filtre du synthé s'ouvre pendant ses notes longues (0 : Pd n'y touche pas).
     let envoyerMouvement (v: Voix) (tone: Tone option) =
         if SynthTone.monophonique v.Rendu then
-            SynthTone.mouvement (SynthTone.preset (Path.Combine(racine, v.Rendu.Preset)) tone) (defaultArg tone toneNeutre)
+            SynthTone.mouvement (SynthTone.preset v.Rendu.Vst (Path.Combine(racine, v.Rendu.Preset)) tone) (defaultArg tone toneNeutre)
             |> Option.iter (fun (numero, position, ampleur) -> pd.Send("/lecteur/vstmouvement", [ I(boiteDe v); I numero; F(float32 position); F(float32 ampleur) ]))
     /// Préréglage d'un plugin, avec les réglages de son de la voix.
     let envoyerPreset (v: Voix) (tone: Tone option) =
         let preset = Path.Combine(racine, v.Rendu.Preset)
         if File.Exists preset then
-            pd.Send("/lecteur/vstpreset", [ I(boiteDe v); S(if SynthTone.supporte v.Rendu then SynthTone.preset preset tone else preset) ])
+            pd.Send("/lecteur/vstpreset", [ I(boiteDe v); S(if SynthTone.supporte v.Rendu then SynthTone.preset v.Rendu.Vst preset tone else preset) ])
             envoyerMouvement v tone
     /// Change les réglages de son pendant la lecture : par les boutons si c'est possible, la note tenue continue.
     let changerDeSon (v: Voix) (avant: Tone option) (apres: Tone option) =
         let preset = Path.Combine(racine, v.Rendu.Preset)
-        match (if SynthTone.supporte v.Rendu then SynthTone.gestes (SynthTone.preset preset avant) (SynthTone.preset preset apres) else None) with
+        match (if SynthTone.supporte v.Rendu then SynthTone.gestes v.Rendu.Vst (SynthTone.preset v.Rendu.Vst preset avant) (SynthTone.preset v.Rendu.Vst preset apres) else None) with
         | Some gestes ->
             for numero, position in gestes do pd.Send("/lecteur/vstparam", [ I(boiteDe v); I numero; F(float32 position) ])
             envoyerMouvement v apres
             // arrêté au milieu d'une note : le filtre revient où le preset le met
             let ampleur (t: Tone option) = t |> Option.map (fun t -> t.Movement) |> Option.defaultValue 0
             if ampleur avant > 0 && ampleur apres = 0 then
-                SynthTone.mouvement (SynthTone.preset preset apres) (defaultArg apres toneNeutre)
+                SynthTone.mouvement (SynthTone.preset v.Rendu.Vst preset apres) (defaultArg apres toneNeutre)
                 |> Option.iter (fun (numero, position, _) -> pd.Send("/lecteur/vstparam", [ I(boiteDe v); I numero; F(float32 position) ]))
         | None -> envoyerPreset v apres
     /// Ouvre le plugin dans sa boîte (sans effet s'il y est déjà), avec son préréglage.

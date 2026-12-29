@@ -11,9 +11,14 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Instrumentation
 
-/// Le synthé qu'on sait régler : "moog" (CA-72, une note à la fois), "wurlitzer" (OpenWurli 0.10.0) et "organ"
-/// (Pipewright 0.2.0), polyphoniques ; "" : aucun. Tous viennent de nih-plug ou d'un dérivé : leurs presets s'écrivent pareil.
-let modele (r: RenduSfont) = match r.Vst with "CA-72.vst3" -> "moog" | "openwurli.vst3" -> "wurlitzer" | "pipewright.vst3" -> "organ" | _ -> ""
+/// Le synthé qu'on sait régler : "moog" (CA-72, une note à la fois), "wurlitzer" (OpenWurli 0.10.0) et ceux de bank/synths.toml,
+/// polyphoniques ; "" : aucun. Tous viennent de nih-plug ou d'un dérivé : leurs presets s'écrivent pareil.
+let private modeleDe (plugin: string) =
+    match plugin with
+    | "CA-72.vst3" -> "moog"
+    | "openwurli.vst3" -> "wurlitzer"
+    | _ -> SynthKnobs.duPlugin plugin |> Option.map (fun s -> s.Id) |> Option.defaultValue ""
+let modele (r: RenduSfont) = modeleDe r.Vst
 let supporte (r: RenduSfont) = modele r <> ""
 /// Une seule note à la fois.
 let monophonique (r: RenduSfont) = modele r = "moog"
@@ -44,20 +49,18 @@ let private reglerWurlitzer (etat: JsonObject) (t: Tone) =
     ecrire "trem_depth" (autour (lire "trem_depth") t.Tremolo)
     (p["mlp"]).["bool"] <- JsonValue.Create((p["mlp"]).["bool"].GetValue<bool>() || t.Correction > 0)
 
-/// Les réglages de l'orgue (Wright Instruments, crates/keys/src/pipe/mod.rs) : ses jeux sont tous sur le clavier « Choir » (bank/organpresets.fsx).
-let private reglerOrgue (etat: JsonObject) (t: Tone) =
+/// Les réglages d'un synthé décrit (bank/synths.toml), en écarts autour du preset.
+let private reglerDecrit (s: SynthKnobs.Synthe) (etat: JsonObject) (t: Tone) =
     let p = etat["params"].AsObject()
-    let autour (nom: string) n =
-        if n <> 0 then
-            let v = (p[nom]).["f32"].GetValue<float>()
-            (p[nom]).["f32"] <- JsonValue.Create(borner 0.0 1.0 (if n > 0 then v + (1.0 - v) * float n / 100.0 else v * (1.0 + float n / 100.0)))
-    autour "box_c" -t.Box
-    autour "edge" t.Brightness
-    autour "chiff" t.Chiff
-    autour "breath" t.Breath
-    autour "trem_deep" t.Tremolo
-    autour "trem_speed" t.TremoloRate
-    autour "space_mix" t.Church
+    for k in s.Knobs do
+        match t.Knobs.TryFind k.Key with
+        | Some n when n <> 0 ->
+            for nom, _ in k.Params do
+                if not k.Pick.IsEmpty then (p[nom]).["i32"] <- JsonValue.Create(min n k.Pick.Length - 1)
+                else
+                    let v, n = (p[nom]).["f32"].GetValue<float>(), float (if k.Invert then -n else n) / 100.0 * k.Reach
+                    (p[nom]).["f32"] <- JsonValue.Create(borner 0.0 1.0 (if n > 0.0 then v + (1.0 - v) * n else v * (1.0 + n)))
+        | _ -> ()
 
 let private reglerMoog (etat: JsonObject) (t: Tone) =
     let p = etat["params"].AsObject()
@@ -142,10 +145,10 @@ let private reglerMoog (etat: JsonObject) (t: Tone) =
               | _ -> "tune", 0.2 ]   // TUNE va de -2,5 à 2,5 demi-tons : un demi-ton au plus de chaque côté
     (etat["fields"]).["lfo"] <- JsonValue.Create(branches.ToJsonString())
 
-let private regler (etat: JsonObject) (t: Tone) =
-    // l'orgue a aussi un « trem_depth », celui d'un effet qu'on n'utilise pas
-    let a (nom: string) = etat["params"].AsObject().ContainsKey nom
-    if a "box_c" then reglerOrgue etat t elif a "trem_depth" then reglerWurlitzer etat t else reglerMoog etat t
+let private regler (plugin: string) (etat: JsonObject) (t: Tone) =
+    match SynthKnobs.duPlugin plugin with
+    | Some s -> reglerDecrit s etat t
+    | None -> if modeleDe plugin = "wurlitzer" then reglerWurlitzer etat t else reglerMoog etat t
 
 /// Une copie faite par une version précédente de ce code ne resservira pas.
 let private versionDuCode = typeof<Tone>.Module.ModuleVersionId
@@ -156,11 +159,10 @@ let private lireEtat (octets: byte[]) =
     let debut, taille = int (BitConverter.ToInt64(octets, liste + 12)), int (BitConverter.ToInt64(octets, liste + 20))
     (JsonNode.Parse(Encoding.UTF8.GetString(octets, debut, taille))).AsObject()
 
-/// Boutons qu'on peut tourner sous une note : numéro du paramètre (CA-72 0.3.2, les trois du Wurlitzer, ceux de l'orgue) et position (0 à 1) d'une valeur.
+/// Boutons du Moog et du Wurlitzer qu'on peut tourner sous une note : numéro du paramètre (CA-72 0.3.2, OpenWurli 0.10.0) et position (0 à 1) d'une valeur.
 let private boutons =
     let lineaire a b (v: float) = (v - a) / (b - a)
     [ "volume", (0, id); "trem_depth", (1, id); "speaker", (2, id)   // Wurlitzer ; celui du Moog : voir gestes
-      "box_c", (78, id); "trem_speed", (83, id); "trem_deep", (84, id); "chiff", (86, id); "breath", (87, id); "edge", (88, id); "space_mix", (95, id)   // orgue
       "glide", (1, lineaire 0.0 10.0); "cutoff", (29, lineaire -5.0 5.0); "filter_attack", (32, lineaire 0.0 10.0); "filter_decay", (33, lineaire 0.0 10.0)
       "loudness_attack", (35, lineaire 0.0 10.0); "loudness_decay", (36, lineaire 0.0 10.0); "loudness_sustain", (37, lineaire 0.0 10.0)
       for n in 1 .. 4 do
@@ -171,14 +173,23 @@ let private boutons =
 
 /// Passe d'un réglage à l'autre par les seuls boutons (numéro, position), sans couper la note tenue. None : il faut relire le preset,
 /// ce qui la coupe (branchement ou interrupteur changé).
-let gestes (avant: string) (apres: string) : (int * float) list option =
+let gestes (plugin: string) (avant: string) (apres: string) : (int * float) list option =
     try
         let a, b = lireEtat (File.ReadAllBytes avant), lireEtat (File.ReadAllBytes apres)
         if a["fields"].ToJsonString() <> b["fields"].ToJsonString() then None
         else
             let changes = [ for KeyValue(nom, v) in b["params"].AsObject() do if v.ToJsonString() <> (a["params"].[nom]).ToJsonString() then nom, v ]
-            let wurlitzer = b["params"].AsObject().ContainsKey "trem_depth"
+            let wurlitzer = modeleDe plugin = "wurlitzer"
+            match SynthKnobs.duPlugin plugin with
+            | Some s ->
+                let numeros = [ for k in s.Knobs do for nom, numero in k.Params -> nom, (numero, k.Pick.Length) ] |> Map.ofList
+                if changes |> List.forall (fun (nom, _) -> numeros.ContainsKey nom) then
+                    Some [ for nom, v in changes ->
+                             let numero, positions = numeros[nom]
+                             numero, (if positions = 0 then v["f32"].GetValue<float>() else float (v["i32"].GetValue<int>()) / float (positions - 1)) ]
+                else None
             // les deux ont un « volume », et celui du Moog n'est pas un bouton d'ici
+            | None ->
             if changes |> List.forall (fun (nom, _) -> boutons.ContainsKey nom && (wurlitzer || nom <> "volume")) then
                 Some [ for nom, v in changes -> let numero, position = boutons[nom] in numero, position (v["f32"].GetValue<float>()) ]
             else None
@@ -235,7 +246,7 @@ let respirer (canaux: Set<int>) (f: Midi.Fichier) : Midi.Fichier =
     { f with Pistes = pistes }
 
 /// Chemin de ce preset avec ces réglages (None : ceux du preset, avec les nuances par défaut). Un preset illisible est joué tel quel.
-let preset (chemin: string) (tone: Tone option) =
+let preset (plugin: string) (chemin: string) (tone: Tone option) =
     let t = defaultArg tone toneNeutre
     try
         let octets = File.ReadAllBytes chemin
@@ -244,7 +255,7 @@ let preset (chemin: string) (tone: Tone option) =
         let sortie = Path.Combine(dossier, sprintf "%s-%s.vstpreset" (Path.GetFileNameWithoutExtension chemin) (empreinte.Substring(0, 16)))
         if not (File.Exists sortie) then
             let etat = lireEtat octets
-            regler etat t
+            regler plugin etat t
             let texte = etat.ToJsonString(JsonSerializerOptions(Encoder = Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping))
             let donnees = Encoding.UTF8.GetBytes texte
             Directory.CreateDirectory dossier |> ignore

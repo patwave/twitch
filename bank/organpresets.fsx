@@ -1,4 +1,4 @@
-// Les six sons de l'orgue Pipewright (synths/pipewright), mis au même niveau, pour le catalogue des sons.
+// Les six sons de l'orgue Pipewright (synths/wright), mis au même niveau, pour le catalogue des sons.
 //
 //   dotnet fsi bank/organpresets.fsx <banque>
 //
@@ -39,25 +39,6 @@ let usual =
        16; 2; 17; 37; 6; 24; 46; 9; 10; 58; 61; 63; 66; 77 |]
 let choir = 28
 
-let readState (path: string) =
-    let bytes = File.ReadAllBytes path
-    let list = int (BitConverter.ToInt64(bytes, 40))
-    let offset, size = int (BitConverter.ToInt64(bytes, list + 12)), int (BitConverter.ToInt64(bytes, list + 20))
-    bytes[0..39], (JsonNode.Parse(Encoding.UTF8.GetString(bytes, offset, size))).AsObject()
-
-let writeState (path: string) (header: byte[]) (state: JsonObject) =
-    let options = Text.Json.JsonSerializerOptions(Encoder = Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
-    let data = Encoding.UTF8.GetBytes(state.ToJsonString options)
-    use w = new BinaryWriter(File.Create path)
-    w.Write header
-    w.Write(int64 (48 + data.Length))
-    w.Write data
-    w.Write(Encoding.ASCII.GetBytes "List")
-    w.Write 1
-    w.Write(Encoding.ASCII.GetBytes "Comp")
-    w.Write 48L
-    w.Write(int64 data.Length)
-
 let setNumber (state: JsonObject) (name: string) (value: float) = (state["params"].[name]).["f32"] <- JsonValue.Create value
 let setSwitch (state: JsonObject) (name: string) (value: bool) = (state["params"].[name]).["bool"] <- JsonValue.Create value
 /// « level » va de −24 à 24 dB, enregistré de 0 à 1.
@@ -85,12 +66,6 @@ let build (blank: JsonObject) (r: Registration) =
     state["fields"]["sound"] <- JsonValue.Create r.Name
     state
 
-/// RMS (dBFS) des 400 ms les plus forts, comme synthpresets.fsx.
-let loudest (x: float[]) =
-    let step = sampleRate / 20
-    [| for i in 0 .. x.Length / step - 1 -> Seq.averageBy (fun k -> x[i * step + k] ** 2.0) (seq { 0 .. step - 1 }) |]
-    |> Array.windowed 8 |> Array.map Array.average |> Array.max |> fun p -> 10.0 * log10 (p + 1e-12)
-let targetRms = -20.0
 /// 6 dB de plus que les autres synthés : sur la même pièce (Invention 4), l'orgue sortait à −29 LUFS et le Moog à −23 (mesuré le 2026-12-29).
 let organOffset = mixOffset + 6.0
 

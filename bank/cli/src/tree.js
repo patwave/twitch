@@ -6,7 +6,8 @@ const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCas
 // partition et la page des spectateurs ; chaque page donne ses lignes. Repliée, sauf ce qu'on a ouvert (gardé dans ce navigateur).
 // Tout texte passe par textContent.
 //   const show = pieceTree(ul, 'folders');
-//   show(pieces, openAll)   pieces : { composer, group, current, line: () => <li> }, group '' : directement sous le compositeur
+//   show(pieces, openAll)   pieces : { composer, group, sub, current, line: () => <li> }, group '' : directement sous le compositeur ;
+//   sub (facultatif) : un dossier de plus sous group, s'il y en a plusieurs
 // keepOrder : garder l'ordre reçu, au lieu de trier le premier niveau par nom de famille
 function pieceTree(list, storageKey, keepOrder) {
   let open = new Set(), last = [[], false];
@@ -43,7 +44,15 @@ function pieceTree(list, storageKey, keepOrder) {
         done.add(i.group);
         const path = composer + '/' + i.group, items = all.filter(x => x.group === i.group), shown = openAll || open.has(path);
         out.push(folder(path, i.group, items, shown, 1));
-        if (shown) out.push(...items.map(x => line(x, 2)));
+        if (!shown) continue;
+        const subs = byKey(items, 'sub');
+        if (subs.size < 2) { out.push(...items.map(x => line(x, 2))); continue; }
+        for (const [sub, inside] of subs) {
+          if (!sub) { out.push(...inside.map(x => line(x, 2))); continue; }
+          const at = path + '/' + sub, visible = openAll || open.has(at);
+          out.push(folder(at, sub, inside, visible, 2));
+          if (visible) out.push(...inside.map(x => line(x, 3)));
+        }
       }
     }
     list.replaceChildren(...out);
@@ -59,11 +68,11 @@ function pieceTree(list, storageKey, keepOrder) {
   return show;
 }
 
-// Choix du son d'une voix : ◀ son ▶ ; un clic sur le son ouvre une recherche et l'arborescence, repliée : type, famille ou synthé, son.
+// Choix du son d'une voix : ◀ son ▶ ; un clic sur le son ouvre une recherche et l'arborescence, repliée : type, famille ou synthé, catégorie, son.
 // Le même pour le dock et la page des spectateurs ; chaque page donne ses mots. Un choix laisse la liste ouverte, une seule à la fois.
 //   const show = soundPicker(texts);
 //   show(box, v)   v : { key, sounds, families, wanted, original, mono, lowest, highest, pick: sound => … }
-//   texts : { kind, group, name (s => texte), find, choose, previous, next, original, outOfRange, none, oneNote }
+//   texts : { kind, group, sub (catégorie dans un synthé, '' : aucune), name (s => texte), find, choose, previous, next, original, outOfRange, none, oneNote }
 // Un synthé qui ne joue qu'une note à la fois (sound.mono) n'est pas proposé à une voix qui en joue plusieurs (v.mono === false).
 function soundPicker(texts) {
   let open = '', search = '';
@@ -87,9 +96,9 @@ function soundPicker(texts) {
     const order = s => { const i = v.families.indexOf(s.family); return i < 0 ? v.families.length : i; };
     const synth = s => kindOf(s) === 'Synths' ? 0 : 1;   // les synthés d'abord
     const words = plain(search).split(/\s+/).filter(Boolean);   // dans le nom, le dossier ou les étiquettes
-    const found = offered(v).filter(s => { const hay = plain([s.sound, texts.name(s), kindOf(s), texts.kind(kindOf(s)), groupOf(s), texts.group(s), ...(s.tags || [])].join(' ')); return words.every(w => hay.includes(w)); });
-    found.sort((a, b) => synth(a) - synth(b) || order(a) - order(b) || texts.group(a).localeCompare(texts.group(b)));
-    list.tree(found.map(s => ({ composer: texts.kind(kindOf(s)), group: texts.group(s), current: s.sound === v.wanted, line: () => {
+    const found = offered(v).filter(s => { const hay = plain([s.sound, texts.name(s), kindOf(s), texts.kind(kindOf(s)), groupOf(s), texts.group(s), texts.sub(s), ...(s.tags || [])].join(' ')); return words.every(w => hay.includes(w)); });
+    found.sort((a, b) => synth(a) - synth(b) || order(a) - order(b) || texts.group(a).localeCompare(texts.group(b)) || texts.sub(a).localeCompare(texts.sub(b)));
+    list.tree(found.map(s => ({ composer: texts.kind(kindOf(s)), group: texts.group(s), sub: texts.sub(s), current: s.sound === v.wanted, line: () => {
       const li = document.createElement('li'), out = s.lowest >= 0 && v.lowest >= 0 && (v.lowest < s.lowest || v.highest > s.highest);
       const b = button('', texts.name(s) + (s.sound === v.original ? ` (${texts.original})` : '') + (out ? ' ⚠ ' + texts.outOfRange : ''), (s.tags || []).join(', '), () => choose(v, s.sound));
       b.dataset.sound = s.sound;
@@ -127,3 +136,24 @@ function soundPicker(texts) {
   }
   return show;
 }
+
+// Les mains d'un piano, reconnues à leur nom (« piano, main droite »), la droite d'abord ; null sans les deux.
+const HAND = /^(.*?)main (droite|gauche)\b/;
+function handsOf(voices) {
+  const right = voices.find(v => (HAND.exec(v.name) || [])[2] === 'droite');
+  if (!right) return null;
+  const start = HAND.exec(right.name)[1], others = voices.filter(v => v !== right && (HAND.exec(v.name) || [])[1] === start);
+  return others.length ? [right, ...others] : null;
+}
+// Une seule voix pour la page : ce qu'on y règle va à toutes les mains.
+const joinHands = hands => ({ ...hands[0], name: HAND.exec(hands[0].name)[1] + 'les deux mains', hands, mono: hands.every(v => v.mono),
+  lowest: Math.min(...hands.map(v => v.lowest)), highest: Math.max(...hands.map(v => v.highest)) });
+// Pareilles partout, d'après ce que la page en lit : on peut les montrer ensemble sans rien changer.
+const sameHands = (hands, read) => !!hands && new Set(hands.map(v => JSON.stringify(read(v)))).size === 1;
+// Les blocs à montrer : les mains en un seul, à la place de la première, ou chaque voix à part.
+const voiceBlocks = (voices, together) => {
+  const hands = handsOf(voices);
+  if (!hands || !together) return voices;
+  const first = voices.find(v => hands.includes(v));
+  return voices.flatMap(v => v === first ? [joinHands(hands)] : hands.includes(v) ? [] : [v]);
+};

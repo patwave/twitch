@@ -87,6 +87,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .voice { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 24px; padding: 22px 24px; border-radius: 4px; background: var(--panneau); }
 .voice h3 { font: 400 1.25rem/1.25 var(--musique); overflow-wrap: anywhere; padding-top: 6px; }
 .voice.changed > header::after { content: "changé"; display: block; margin-top: 4px; color: var(--action); font-size: .87rem; }
+.voice .hands { margin-top: 12px; white-space: nowrap; padding: 4px 11px; min-height: 34px; color: var(--doux); font-size: .87rem; }
 .voice > div { display: grid; gap: 18px; min-width: 0; }
 .warn { color: var(--action); font-size: .87rem; margin-top: 8px; }
 .sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 28px; }
@@ -156,8 +157,9 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 @media (max-width: 640px) {
   body > header, main, footer { padding-left: 16px; padding-right: 16px; }
   .voice { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
-  .voice > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .voice > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; }
   .voice h3 { padding: 0; }
+  .voice .hands { margin-top: 0; }
   .title { grid-template-columns: minmax(0, 1fr); }
   .title button { justify-self: start; }
   .from { flex-wrap: wrap; }

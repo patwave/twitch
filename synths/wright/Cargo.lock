@@ -1587,16 +1587,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
-name = "pipewright"
-version = "0.2.0"
-dependencies = [
- "nice-plug",
- "wright-core",
- "wright-keys",
- "wright-shell",
-]
-
-[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2700,6 +2690,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wright"
+version = "0.2.0"
+dependencies = [
+ "nice-plug",
+ "serde_json",
+ "wright-core",
+ "wright-keys",
+ "wright-shell",
+ "wright-synths",
+]
+
+[[package]]
 name = "wright-core"
 version = "0.2.0"
 source = "git+https://github.com/diellirexhaj/wright-instruments?rev=de26400601ae07e5978bb0b1f5393baf70f4868d#de26400601ae07e5978bb0b1f5393baf70f4868d"
@@ -2740,6 +2742,15 @@ dependencies = [
  "serde_json",
  "windows-sys 0.61.2",
  "wright-core",
+]
+
+[[package]]
+name = "wright-synths"
+version = "0.2.0"
+source = "git+https://github.com/diellirexhaj/wright-instruments?rev=de26400601ae07e5978bb0b1f5393baf70f4868d#de26400601ae07e5978bb0b1f5393baf70f4868d"
+dependencies = [
+ "wright-core",
+ "wright-dsp",
 ]
 
 [[package]]
