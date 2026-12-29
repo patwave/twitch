@@ -511,6 +511,16 @@ let main args =
                         if essai then music.PreviewMix(mouvement, version, nom, dosage); box {| preview = true |}
                         else box (music.SetMix(mouvement, version, nom, dosage, texte doc "author")))
                 })) |> ignore
+            app.MapPost("/api/music/orchestration/copy", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> box (music.CopyOrchestration(texte doc "movement", entier doc "arrangement" 0)))
+                })) |> ignore
+            app.MapPost("/api/music/orchestration/paste", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> box (music.PasteOrchestration(texte doc "movement", entier doc "arrangement" 0, texte doc "author")))
+                })) |> ignore
             app.MapPost("/api/music/arrangements/keep", route (fun ctx ->
                 task {
                     use! doc = corps ctx

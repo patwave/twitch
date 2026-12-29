@@ -170,6 +170,11 @@
     <summary>Sounds and mix: <b id="soundtitle">click a movement below</b></summary>
     <div id="arranging" hidden>
       <label class="field">Version <select id="version"></select></label>
+      <div class="row" style="margin:8px 0">
+        <button id="copyorchestration" title="Copies the sounds and settings of every voice in this version, to paste them in another movement">⧉ Copy orchestration</button>
+        <button id="pasteorchestration" hidden></button>
+      </div>
+      <div id="pasteresult" role="status" class="hint" hidden></div>
       <div id="voices"></div>
       <div class="credits" id="credits"></div>
       <div class="row" id="keeprow" style="margin:8px 0" hidden>
@@ -541,9 +546,43 @@ function joinThem() {
   }).then(v => { showMade(movement, v); if (v && v.voices) { toHear = { movement, id: v.arrangement }; hearChoice(); } });
 }
 
+// Copier l'orchestration d'une version et la coller dans un autre mouvement : le serveur la garde, et retrouve les voix par leur instrument.
+let pasteResult = null;
+function renderPaste() {
+  $('copyorchestration').hidden = voices.copied === undefined;   // un serveur d'avant ce bouton
+  $('pasteorchestration').hidden = !voices.copied;
+  $('pasteorchestration').textContent = `Paste from ${shortTitle(voices.copied || '')}`;
+  $('pasteorchestration').title = 'Gives each voice the sound and settings of the same instrument there. It makes a trial: nothing is saved until you keep it';
+  if (pasteResult && pasteResult.movement !== voices.movement) pasteResult = null;
+  $('pasteresult').hidden = !pasteResult;
+  $('pasteresult').textContent = pasteResult ? pasteResult.text : '';
+}
+$('copyorchestration').onclick = () => {
+  const movement = voices.movement;
+  post('orchestration/copy', { movement, arrangement: voices.arrangement }).then(r => {
+    if (!r || r.copied === undefined) return;
+    voices.copied = r.copied;
+    pasteResult = { movement, text: `Copied: ${r.count} voices. Open another movement and paste.` };
+    renderPaste();
+  });
+};
+$('pasteorchestration').onclick = () => {
+  if (!mayReplaceTrial()) return;
+  const movement = voices.movement;
+  post('orchestration/paste', { movement, arrangement: voices.arrangement, author: $('author').value }).then(r => {
+    if (!r || !r.voices) return;
+    pasteResult = { movement, text: `Pasted on ${r.pasted} voices.` + (r.left.length ? ` Not in the copy, unchanged: ${r.left.join(', ')}.` : '') +
+      r.chords.map(c => ` ${c.name} plays chords and ${c.sound} plays one note at a time: unchanged.`).join('') };
+    joined.delete(movement);
+    showMade(movement, r.voices);
+    toHear = { movement, id: r.voices.arrangement }; hearChoice();
+  });
+};
+
 function renderVoices() {
   if (!voices) return;
   renderKeep();
+  renderPaste();
   const shown = arrangement(voices.arrangement);
   $('soundtitle').textContent = shortTitle(voices.title);
   $('arranging').hidden = false;
@@ -630,7 +669,7 @@ const MOOG_TONE = [
   { key: 'attack', name: 'Attack', min: -100, text: signed, title: 'Sharp to soft: how slowly a note comes in' },
   { key: 'length', name: 'Length', min: -100, text: signed, title: 'Short and plucked to long and held' },
   { key: 'dynamics', name: 'Dynamics', min: 0, text: n => n + ' %', title: 'How much a stronger note is louder and brighter; 0 %: every note the same' },
-  { key: 'glide', name: 'Glide', min: 0, text: n => n ? n + ' %' : 'preset', title: 'Slides from one note to the next' },
+  { key: 'glide', name: 'Glide', min: -100, text: n => n === -100 ? 'off' : n ? signed(n) : 'preset', title: 'Slides from one note to the next. Below 0: less than the preset, which may slide on its own' },
   { key: 'movement', name: 'Movement', min: 0, text: n => n ? n + ' %' : 'off', title: 'Long notes open up, then close before they end, like a breath; short notes stay as they are' },
   { key: 'lfoDepth', name: 'LFO depth', min: 0, text: n => n ? n + ' %' : 'off', title: 'How strongly the LFO moves the sound' },
   { key: 'lfoRate', name: 'LFO speed', min: 0, text: n => (0.2 * 60 ** (n / 100)).toFixed(1) + ' Hz', title: 'How fast it swings' },

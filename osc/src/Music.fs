@@ -104,6 +104,7 @@ type Voice =
       Bottom: int      // le plus petit et le plus grand écart de niveau possibles (dB) : la plage fixe du curseur, moins Kept
       Top: int
       Kept: int        // morceau pas encore validé : ce que le descriptif a déjà gardé, en dB par rapport au son (0 sinon)
+      Balance: int     // niveau de départ de la voix, en dB par rapport à son son, que le morceau soit validé ou non
       Reverb: int      // envoi vers la salle (0-127) et place (-100 à 100) d'origine
       Pan: int
       Synth: string    // le synthé dont on sait régler le son (SynthTone.modele) ; "" : aucun
@@ -112,6 +113,26 @@ type Voice =
       Mono: bool       // une seule note à la fois : un synthé monophonique peut la jouer
       Lowest: int
       Highest: int }
+
+/// Une voix d'une orchestration copiée : son instrument, son son, et ses réglages entiers (pas des écarts).
+type VoixCopiee = { Instrument: string; Sound: string; Mix: Instrumentation.Dosage }
+
+/// L'instrument d'une voix, pour la retrouver dans un autre mouvement : sans accents, ni pluriel, ni parenthèse (« cors (en ré) », « Violon I »).
+let instrumentDe (v: Voice) =
+    let nom = Text.RegularExpressions.Regex.Replace(v.Name.Normalize Text.NormalizationForm.FormD, @"\p{Mn}|\([^)]*\)", "").ToLowerInvariant()
+    let mots = nom.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.map (fun m -> if m.Length > 3 then m.TrimEnd 's' else m)
+    String.Join(' ', mots) + (if v.Voice.EndsWith "/solo" then " solo" else "")
+
+/// Un mixage ramené à ce que la voix peut faire ; une valeur égale à celle du morceau ou du son n'est plus un changement.
+let dosagePossible (v: Voice) (dosage: Instrumentation.Dosage) : Instrumentation.Dosage =
+    let borner a b x = max a (min b x)
+    { Level = borner v.Bottom v.Top dosage.Level
+      Reverb = borner 0 127 (v.Reverb + dosage.Reverb) - v.Reverb
+      Pan = borner -100 100 (v.Pan + dosage.Pan) - v.Pan
+      SlurOnset = v.Play |> Option.bind (fun p -> dosage.SlurOnset |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.SlurOnset))
+      SlurGap = v.Play |> Option.bind (fun p -> dosage.SlurGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.SlurGap))
+      RepeatGap = v.Play |> Option.bind (fun p -> dosage.RepeatGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.RepeatGap))
+      Tone = (if v.Synth <> "" then dosage.Tone |> Option.bind (Instrumentation.toneContre v.Tone) else None) }
 
 /// Un passage du descriptif : ses mesures (celles de la partition gravée), ce qu'il raconte.
 type PassageView = { Rank: int; Mark: string; First: int; Last: int; Tags: string list; Intent: string; Verse: string; Translation: string }
@@ -324,6 +345,8 @@ type Service(config: Config, racine: string) =
             changer (fun e -> { e with LoopMovement = (match b with Some b -> b.Movement | None -> ""); LoopRank = (match b with Some b -> b.Rank | None -> 0) })
     /// Une sélection en boucle : la version choisie de chaque morceau (0 : le morceau de la banque), oubliée au lancement d'une autre.
     let mutable versionsEnBoucle: Map<string, int> = Map.empty
+    // l'orchestration copiée au dock (titre de son mouvement et voix), à coller dans un autre ; perdue à l'arrêt du serveur
+    let mutable orchestrationCopiee: (string * VoixCopiee list) option = None
     /// La version que le prochain tour joue : celle qu'on a réglée ou choisie, sinon l'essai pas encore gardé.
     let versionEnBoucle (movement: string) =
         if not enBoucle || etat.Background then None
@@ -1202,6 +1225,11 @@ type Service(config: Config, racine: string) =
                       Bottom = bas
                       Top = haut
                       Kept = garde
+                      Balance =
+                        (match depart.TryFind nom with
+                         | Some d when d.Rendu.Vst <> "" -> d.Gain
+                         | Some d when d.Volume > 0 && (catalogue.TryFind d.Son |> Option.exists (fun r -> r.Volume > 0)) -> int (round (40.0 * log10 (float d.Volume / float catalogue[d.Son].Volume)))
+                         | _ -> 0)
                       Reverb = (match depart.TryFind nom with Some d -> d.Rendu.Salle | None -> 0)
                       Pan = (match depart.TryFind nom with Some d -> d.Place | None -> 0)
                       Synth = (catalogue.TryFind(choisis.TryFind nom |> Option.defaultValue v.Son) |> Option.map SynthTone.modele |> Option.defaultValue "")
@@ -1227,7 +1255,66 @@ type Service(config: Config, racine: string) =
                       Group = (if synthe then (nomsPlugins.TryFind r.Vst |> Option.defaultWith (fun () -> IO.Path.GetFileNameWithoutExtension r.Vst)) + (if categorie = "" then "" else " · " + categorie) else r.Famille)
                       Tags = tags; Mono = SynthTone.monophonique r; Synth = SynthTone.modele r; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
-            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous |}
+            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous
+               copied = (match orchestrationCopiee with Some(titre, _) -> titre | None -> "") |}
+
+    /// Retient l'orchestration de cette version : pour chaque voix, son son et ses réglages tels qu'on les entend, sans les passages réglés à part.
+    member this.CopyOrchestration(movement: string, arrangement: int) =
+        let vues = this.Voices(movement, arrangement)
+        let copie =
+            [ for v in vues.voices do
+                if v.Of = "" then
+                    { Instrument = instrumentDe v; Sound = (if v.Chosen = "" then v.Sound else v.Chosen)
+                      Mix =
+                        { Level = v.Balance + v.Mix.Level; Reverb = v.Reverb + v.Mix.Reverb; Pan = v.Pan + v.Mix.Pan
+                          SlurOnset = v.Play |> Option.map (fun p -> defaultArg v.Mix.SlurOnset p.SlurOnset)
+                          SlurGap = v.Play |> Option.map (fun p -> defaultArg v.Mix.SlurGap p.SlurGap)
+                          RepeatGap = v.Play |> Option.map (fun p -> defaultArg v.Mix.RepeatGap p.RepeatGap)
+                          Tone = v.Mix.Tone |> Option.orElse v.Tone |> Option.orElse (Some Instrumentation.toneNeutre) } } ]
+        orchestrationCopiee <- Some(vues.title, copie)
+        arrangementsChanges ()
+        {| copied = vues.title; count = copie.Length |}
+
+    /// Donne à chaque voix de cette version le son et les réglages du même instrument dans l'orchestration retenue : un essai, comme un son choisi.
+    /// Restent comme elles étaient : les voix sans pareille là-bas, et celles à accords quand le son ne joue qu'une note à la fois.
+    member this.PasteOrchestration(movement: string, arrangement: int, author: string) =
+        let copie = match orchestrationCopiee with Some(_, c) -> c | None -> failwith "copy an orchestration first"
+        let vues = this.Voices(movement, arrangement)
+        // deux voix du même instrument (les mains d'un piano) se répondent dans l'ordre
+        let numerotees (cle: 'a -> string) (l: 'a list) =
+            l |> List.mapi (fun i x -> (cle x, l |> List.take i |> List.filter (fun y -> cle y = cle x) |> List.length), x)
+        let sources = numerotees (fun (c: VoixCopiee) -> c.Instrument) copie |> Map.ofList
+        let monos = vues.sounds |> List.filter (fun s -> s.Mono) |> List.map (fun s -> s.Sound) |> set
+        let connus = vues.sounds |> List.map (fun s -> s.Sound) |> set
+        let paires, restes =
+            numerotees instrumentDe (vues.voices |> List.filter (fun v -> v.Of = ""))
+            |> List.map (fun (cle, v) -> v, sources.TryFind cle |> Option.filter (fun c -> connus.Contains c.Sound && (v.Mono || not (monos.Contains c.Sound))))
+            |> List.partition (fun (_, c) -> c.IsSome)
+        // celles dont l'instrument est là-bas, mais avec un son qui ne sait pas jouer leurs accords
+        let trop, restes =
+            restes |> List.map (fun (v, _) -> v.Name, (numerotees instrumentDe (vues.voices |> List.filter (fun x -> x.Of = "")) |> List.find (fun (_, x) -> x.Voice = v.Voice) |> fst |> sources.TryFind))
+            |> List.partition (fun (_, c) -> match c with Some c -> connus.Contains c.Sound | None -> false)
+        let trop = trop |> List.map (fun (nom, c) -> {| name = nom; sound = c.Value.Sound |})
+        if paires.IsEmpty then failwithf "no instrument in common with the copied orchestration"
+        let numero (a: Arrangements.Arrangement option) = match a with Some a -> a.Id | None -> 0
+        let avecSons =
+            (vues.arrangement, paires) ||> List.fold (fun id (v, c) ->
+                let son = c.Value.Sound
+                numero (arrangements.Modify(vues.movement, id, v.Voice, Arrangements.Son(if son = v.Sound then "" else son), author)))
+        // les écarts se comptent depuis l'équilibre de ce mouvement, qui dépend du son
+        let avec = this.Voices(vues.movement, avecSons).voices |> List.map (fun v -> v.Voice, v) |> Map.ofList
+        let resultat =
+            (avecSons, paires) ||> List.fold (fun id (v, c) ->
+                let v, m = avec[v.Voice], c.Value.Mix
+                let voulu = dosagePossible v { m with Level = m.Level - v.Balance; Reverb = m.Reverb - v.Reverb; Pan = m.Pan - v.Pan }
+                numero (arrangements.Modify(vues.movement, id, v.Voice, Arrangements.Mixage voulu, author)))
+        suivreBoucle vues.movement resultat
+        arrangementsChanges ()
+        if not etat.Playing then
+            Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = vues.movement)
+            |> Option.iter (fun m -> Player.ouvrirDAvance racine config.OscHost config.OscPort (match arrangements.Find resultat with Some a -> a.Sounds | None -> Map.empty) (joue m))
+        {| voices = this.Voices(vues.movement, resultat); pasted = paires.Length; left = restes |> List.map fst
+           chords = trop |}
 
     /// Change le son d'une voix ("" : celui du descriptif) en partant de cette version : un essai, que seul
     /// `KeepArrangement` enregistre (Arrangements.fs).
@@ -1311,17 +1398,7 @@ type Service(config: Config, racine: string) =
         match vues.voices |> List.tryFind (fun v -> v.Voice = voice) with
         | None -> failwithf "no voice %s in %s" voice vues.movement
         | Some v ->
-            // ramené à ce que la voix peut faire
-            let borner a b x = max a (min b x)
-            let voulu: Instrumentation.Dosage =
-                { Level = borner v.Bottom v.Top dosage.Level
-                  Reverb = borner 0 127 (v.Reverb + dosage.Reverb) - v.Reverb
-                  Pan = borner -100 100 (v.Pan + dosage.Pan) - v.Pan
-                  // une intention ramenée à celle du son n'est plus un changement
-                  SlurOnset = v.Play |> Option.bind (fun p -> dosage.SlurOnset |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.SlurOnset))
-                  SlurGap = v.Play |> Option.bind (fun p -> dosage.SlurGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.SlurGap))
-                  RepeatGap = v.Play |> Option.bind (fun p -> dosage.RepeatGap |> Option.map (borner 0 p.Max) |> Option.filter ((<>) p.RepeatGap))
-                  Tone = (if v.Synth <> "" then dosage.Tone |> Option.bind (Instrumentation.toneContre v.Tone) else None) }
+            let voulu = dosagePossible v dosage
             let resultat = arrangements.Modify(vues.movement, vues.arrangement, voice, Arrangements.Mixage voulu, author)
             suivreBoucle vues.movement (match resultat with Some a -> a.Id | None -> 0)
             if direct then

@@ -123,6 +123,12 @@ Presets d'usine de CA-72 : `synthpresets.fsx` les récupère tous, les met au m�
 dotnet fsi bank/synthpresets.fsx <banque> <presets.toml de CA-72>   # une minute environ
 ```
 
+Comparer le volume perçu des synthés sur une même phrase, et remonter les trop faibles (aucun n'est baissé) :
+
+```sh
+dotnet fsi bank/synthlevels.fsx <banque> <plugin.vst3> [--raise -36.5]   # une minute environ ; -36.5 LUFS : le niveau médian du 2026-12-29
+```
+
 Pour comparer à un enregistrement : `dotnet fsi bank/audioalign.fsx <mouvement>.mid <mouvement>.played.mid <audio>` aligne
 l'enregistrement sur la partition (chroma et DTW, décodage par `ffmpeg`) et donne, mesure par mesure, sa durée et son niveau
 en face des nôtres. L'enregistrement n'est ni copié ni modifié.
@@ -304,7 +310,7 @@ sfzsingle.fsx $V/SViolin-KS-bow-natural-center.sfz $V/SViolin-KS-bow-natural-sin
 - `fast_slur_overlap`, dans une voix du descriptif : part de la note suivante pendant laquelle une note liée rapide tient encore (0,45 sans lui) ; chaque note y entre aussi plus doucement et l’appui sur le temps est lissé ;
 - point d’orgue (cordes à liaisons, sans réglage) : le dernier cinquième de la tenue (0,3 à 0,9 s) se tait à tous les pupitres avant la reprise ; la durée totale ne change pas ;
 - `fast_repeat_gap`, dans une voix du descriptif : silence avant une note rapide rejouée sur la même hauteur, en part de l'écart entre les deux (0,08 sans lui) ;
-- `level` et `synth`, dans une voix du descriptif jouée par un plugin : son volume en dB (-24 à 6) et, pour le Moog, ses réglages en écarts autour du preset, `{ brightness, attack, length, dynamics, glide, movement, lfo_target, lfo_rate, lfo_depth, lfo_ramp }` ; une clé absente vaut celle du preset. Écrits par « Keep » au dock ; un autre son oublie `synth`, et un son sans plugin reçoit `level` dans son `volume` ;
+- `level` et `synth`, dans une voix du descriptif jouée par un plugin : son volume en dB (-24 à 6) et, pour le Moog, ses réglages en écarts autour du preset, `{ brightness, attack, length, dynamics, glide, movement, lfo_target, lfo_rate, lfo_depth, lfo_ramp }` ; une clé absente vaut celle du preset. Écrits par « Keep » au dock ; `glide` va de -100 (aucun glissé, même si le preset en a un) à 100 ; un autre son oublie `synth`, et un son sans plugin reçoit `level` dans son `volume` ;
 - `play`, dans une voix du descriptif : le son nu et ses intentions, sans aucune des retouches de cette liste (`bow`, `steady_below_ms`, trémolos, décalages…). La respiration à la fin des points d’orgue reste. `play = {}` prend les valeurs du son ; `{ slur_onset, slur_gap, repeat_gap }` les change, en % de la note (0 à 50) : entrée en fondu d'une note liée, silence à la fin d'une liaison, silence avant une note répétée. Réglé au dock. Seulement avec un son dont le catalogue a `play = { …, rise_ms, fall_ms, file? }` : ses propres valeurs, les temps mesurés sur lui (plein niveau, extinction de 30 dB) qui bornent ces parts, et la version du SFZ qui sait entrer en fondu (`sfzplay.fsx`) si le sien ne sait pas. Les SFZ `-play` sont dans `soundfonts/`, hors de git : les recréer sur chaque poste ;
 - `steady_below_ms`, dans une voix du descriptif : notes plus rapprochées que ce seuil jouées sur l'échantillon de la note, avec de petites variantes (contrôleur 25), et à peine détachées ; les prises transposées y feraient des accidents, une prise unique une mitraillette ;
 - `even = { from_bar, amount }`, dans une voix du descriptif aussi : prises alternées ramenées au même niveau à partir d'une mesure

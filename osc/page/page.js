@@ -51,7 +51,7 @@ const REGLAGES = [
   ['brightness', 'Brillance', -100, ecart('sombre', 'brillante')],
   ['attack', 'Attaque', -100, ecart('nette', 'douce')],
   ['length', 'Durée', -100, ecart('courte', 'longue')],
-  ['glide', 'Glissé', 0, n => n ? n + ' %' : 'normal'],
+  ['glide', 'Glissé', -100, n => n === -100 ? 'aucun' : !n ? 'normal' : ecart('moins', 'plus')(n)],
   ['movement', 'Mouvement', 0, n => n ? n + ' %' : 'aucun', 'Les notes longues s’ouvrent, puis se referment, comme un souffle'],
 ];
 const nombre = n => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });

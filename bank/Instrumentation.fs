@@ -217,7 +217,8 @@ type Solo = { Pupitre: int; Velocites: int list; Tutti: int option }
 type Partie = { Voix: int; Mesures: string; DuSolo: bool }
 
 /// Réglages de son d'un synthé, en écarts autour de son preset (SynthTone.fs les applique). Brightness, Attack, Length : -100 à 100 ; Dynamics :
-/// ce que la force des notes change au volume et à la brillance, 0 à 100 ; Glide : 0 à 100. LFO : LfoTarget "pitch", "brightness" ou "volume", sa
+/// ce que la force des notes change au volume et à la brillance, 0 à 100 ; Glide : 0 le glissé du preset, au-dessous
+/// moins (-100 : aucun), au-dessus plus, de -100 à 100. LFO : LfoTarget "pitch", "brightness" ou "volume", sa
 /// vitesse, sa force (0 : éteint) et le temps qu'il met à monter après l'attaque, 0 à 100. Movement : combien le filtre s'ouvre pendant une note longue,
 /// 0 (rien, comme avant ce réglage) à 100.
 /// Ceux du Wurlitzer, les seuls qu'il a : Tremolo 0 à 100 ; Speaker (son direct ou haut-parleur) et Amp (son bouton de volume : propre ou qui sature),
@@ -234,7 +235,7 @@ let toneNeutre = { Brightness = 0; Attack = 0; Length = 0; Dynamics = 50; Glide 
 let toneDansBornes (t: Tone) =
     let entre a b x = max a (min b x)
     { Brightness = entre -100 100 t.Brightness; Attack = entre -100 100 t.Attack; Length = entre -100 100 t.Length
-      Dynamics = entre 0 100 t.Dynamics; Glide = entre 0 100 t.Glide
+      Dynamics = entre 0 100 t.Dynamics; Glide = entre -100 100 t.Glide
       LfoTarget = (if List.contains t.LfoTarget [ "pitch"; "brightness"; "volume" ] then t.LfoTarget else toneNeutre.LfoTarget)
       LfoRate = entre 0 100 t.LfoRate; LfoDepth = entre 0 100 t.LfoDepth; LfoRamp = entre 0 100 t.LfoRamp; Movement = entre 0 100 t.Movement
       Tremolo = entre -100 100 t.Tremolo; Speaker = entre -100 100 t.Speaker; Amp = entre -100 100 t.Amp; Correction = entre 0 1 t.Correction

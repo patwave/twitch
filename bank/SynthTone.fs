@@ -77,9 +77,12 @@ let private reglerMoog (etat: JsonObject) (t: Tone) =
     for nom in [ "loudness_decay"; "filter_decay" ] do ecrire nom (borner 0.0 10.0 (lire nom + 4.0 * part t.Length))
     let tenue = lire "loudness_sustain"
     ecrire "loudness_sustain" (if t.Length >= 0 then tenue + (10.0 - tenue) * 0.5 * part t.Length else tenue * (1.0 + part t.Length))
+    // en partant du glissé du preset : quelques-uns en ont un, qu'on doit pouvoir réduire. Éteint par le bouton, pas par l'interrupteur, qui couperait la note
+    let glisse = if ((p["glide_on"]).["bool"]).GetValue<bool>() then lire "glide" else 0.0
     if t.Glide > 0 then
         basculer "glide_on" true
-        ecrire "glide" (7.0 * part t.Glide)
+        ecrire "glide" (glisse + (max 7.0 glisse - glisse) * part t.Glide)
+    elif t.Glide < 0 then ecrire "glide" (glisse * (1.0 + part t.Glide))
 
     // branchements : source → boutons qu'elle bouge, avec leur profondeur (part de la course du bouton)
     let branches = (JsonNode.Parse((etat["fields"]).["lfo"].GetValue<string>())).AsObject()
