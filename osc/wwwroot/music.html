@@ -175,12 +175,14 @@
         <button id="pasteorchestration" hidden></button>
       </div>
       <div id="pasteresult" role="status" class="hint" hidden></div>
+      <div class="level" id="allreverb"><span>All reverb</span><input type="range" min="0" max="127" step="1" title="More or less of the hall for every voice together; the differences between voices stay"><span></span></div>
       <div id="voices"></div>
       <div class="credits" id="credits"></div>
       <div class="row" id="keeprow" style="margin:8px 0" hidden>
         <input type="text" id="author" maxlength="40" placeholder="signed by" title="Who arranged it">
         <button class="primary" id="keepsounds" title="Saves this trial as a signed version and adds it to the playlist">✓ Keep this version</button>
       </div>
+      <button class="wide" id="putinpiece" title="Writes these sounds and settings in the piece itself, which stays validated" hidden>↧ Put into the piece</button>
       <div id="keepresult" role="status" hidden></div>
       <label class="field" id="keywordsrow" title="Words people can type to find and play this version">Keywords <input type="text" id="keywords" maxlength="200" placeholder="spooky, night, circus"></label>
       <div class="row" style="margin:8px 0 0">
@@ -593,6 +595,7 @@ function renderVoices() {
   $('author').hidden = inPiece;
   $('keepsounds').textContent = inPiece ? '✓ Keep in the piece' : '✓ Keep this version';
   $('keepsounds').title = inPiece ? 'Writes these sounds and settings in the piece itself; they are validated with it' : 'Saves this trial as a signed version and adds it to the playlist';
+  $('putinpiece').hidden = !voices.locked || !voices.arrangement;
   $('keeprow').hidden = trial !== undefined && !isTrial(voices.arrangement);   // undefined : cerveau d'avant les essais, il faut signer chaque changement
   if (shown && document.activeElement !== $('keywords')) $('keywords').value = shown.keywords.join(', ');
   // le morceau montré est celui qui joue, dans une autre version ou avec des changements pas encore entendus : on y passe sans l'arrêter
@@ -610,6 +613,7 @@ function renderVoices() {
     `<option value="${a.id}" ${a.id === voices.arrangement ? 'selected' : ''}>A${a.id} · ${esc(a.signature)}</option>`).join('');
   // un passage réglé à part juste sous sa voix
   const together = handsTogether(), hands = handsOf(mainVoices());
+  $('allreverb').children[1].value = reverbNow(); showAllReverb();
   const ordered = voiceBlocks(mainVoices(), together).map(v => !v.hands ? v :
     ({ ...v, top: Math.min(...v.hands.map(h => h.top)), playing: (v.hands.find(h => h.playing && h.playing !== (h.chosen || h.sound)) || v).playing })).flatMap(v => [v, ...voices.voices.filter(p => p.of === v.voice)]);
   const passageName = p => (p.mark ? p.mark + ' · ' : '') + 'bars ' + p.bars;
@@ -717,6 +721,19 @@ $('voices').addEventListener('input', e => {
   previewLast = [i.dataset.of, mixOf(i, offsetOf(i))];   // dix essais par seconde au plus, le dernier toujours envoyé
   previewTimer ??= setTimeout(() => { previewTimer = null; sendMix(...previewLast, true); }, 100);
 });
+// Toute la réverbération ensemble : le curseur montre la moyenne des voix, et les déplace d'autant
+const reverbNow = () => Math.round(voices.voices.reduce((sum, v) => sum + v.reverb + v.mix.reverb, 0) / voices.voices.length);
+const showAllReverb = () => { const [, i, text] = $('allreverb').children; text.textContent = knobOf('reverb').text(Number(i.value)); };
+const shiftReverb = preview => post('reverb', { movement: voices.movement, arrangement: voices.arrangement, change: Number($('allreverb').children[1].value) - reverbNow(), author: $('author').value, preview });
+let reverbTimer = null;
+$('allreverb').addEventListener('input', () => { dragging = true; showAllReverb(); reverbTimer ??= setTimeout(() => { reverbTimer = null; shiftReverb(true); }, 150); });
+$('allreverb').addEventListener('change', () => {
+  const movement = voices.movement;
+  clearTimeout(reverbTimer); reverbTimer = null; dragging = false;
+  if (!mayReplaceTrial()) { renderVoices(); return; }
+  shiftReverb(false).then(v => showMade(movement, v));
+});
+$('allreverb').addEventListener('pointerup', () => setTimeout(() => { if (dragging) { dragging = false; renderVoices(); } }, 0));
 // l'essai est unique : partir d'une autre version le remplace, donc on demande d'abord
 const mayReplaceTrial = () => !trial || trial.id === voices.arrangement ||
   confirm(`This replaces the unsaved trial${trial.movement === voices.movement ? '' : ' of ' + shortTitle((bank.find(m => m.file === trial.movement) || { title: trial.movement }).title)}: its sounds and settings will be lost. Go on?`);
@@ -839,6 +856,24 @@ $('keepsounds').onclick = () => {
     voicesAsked++;
     keepResult = { movement, arrangement: v.arrangement, text: inPiece ? '✓ Saved in the piece' : '✓ Saved' };
     selected = movement; showVoices(v);
+    loadArrangements();
+  });
+};
+$('putinpiece').onclick = () => {
+  if (!voices || !voices.arrangement) return;
+  const a = arrangement(voices.arrangement), movement = voices.movement;
+  const name = a ? `A${a.id}` : 'this trial';
+  if (!confirm(`Write ${name} in "${shortTitle(voices.title)}"? The original changes and stays validated.` + (a && a.viewer ? '' : ` ${a ? name : 'The trial'} then goes away: it is the original.`))) return;
+  keepResult = null; renderKeep();
+  post('arrangements/put-in-piece', { id: voices.arrangement }).then(v => {
+    if (!v || !v.voices) {
+      keepResult = { movement, failed: true, text: '✕ Not written: ' + (v && v.error || 'no answer from the server') };
+      renderKeep();
+      return;
+    }
+    voicesAsked++;
+    keepResult = { movement, arrangement: 0, text: '✓ Written in the piece, still validated' };
+    version = 0; selected = movement; showVoices(v);
     loadArrangements();
   });
 };

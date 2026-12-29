@@ -189,6 +189,26 @@ const curseur = (nom, min, max, valeur, dit, change, zero) => {
 };
 const signe = n => (n > 0 ? '+' : '') + n;
 const curseurTempo = (etabli, ensuite) => curseur('Tempo', 50, 150, etabli.reglages.speed, n => n === 100 ? 'normal' : n + ' %', n => { etabli.reglages.speed = n; etabli.garder(); ensuite(); }, 100);
+// Toute la réverbération ensemble : le curseur montre la moyenne des voix et les déplace d'autant, sans changer leurs écarts. `liste` : où sont leurs curseurs,
+// que `redessiner` refait.
+function curseurReverb(etabli, voix, ensuite, liste, redessiner) {
+  const de = x => (etabli.reglages.mix[x.voice] || NEUTRE).reverb, moyenne = () => Math.round(voix.reduce((somme, x) => somme + de(x), 0) / voix.length);
+  let depart = null;   // les voix quand on a pris le curseur : au bout de la course, revenir en arrière rend les écarts
+  const dit = n => n ? signe(Math.round(n / 1.27)) + ' %' : 'normale';
+  const c = curseur('Réverbération de tout l’orchestre', -127, 127, moyenne(), dit, n => {
+    const mix = etabli.reglages.mix;
+    depart ??= { moyenne: moyenne(), voix: voix.map(de) };
+    voix.forEach((x, i) => {
+      const m = propre({ ...NEUTRE, ...mix[x.voice], reverb: Math.max(-127, Math.min(127, depart.voix[i] + n - depart.moyenne)) });
+      if (m) mix[x.voice] = m; else delete mix[x.voice];
+    });
+    etabli.garder(); ensuite();
+  });
+  const r = c.querySelector('input');
+  r.onchange = () => { depart = null; redessiner(); };
+  liste.onchange = () => { r.value = moyenne(); remplir(r); c.querySelector('output').textContent = dit(+r.value); };   // une voix réglée seule déplace la moyenne
+  return c;
+}
 const curseursMixage = (etabli, x, ensuite) => el('div', { className: 'sliders' }, ...[
   ['level', 'Volume', -12, 6, n => signe(n) + ' dB'],
   ['reverb', 'Réverbération', -127, 127, n => n ? signe(Math.round(n / 1.27)) + ' %' : 'normale'],
@@ -255,7 +275,7 @@ function reunir(mains) {
     if (m) brouillon.mix[x.voice] = m; else delete brouillon.mix[x.voice];
   }
 }
-function montrerVoix() {
+function montrerVoix(seulement) {   // seulement : les voix, sans refaire les curseurs du haut
   const mains = handsOf(voix.voices);
   const basculer = ensemble => () => {
     if (ensemble && reunir(mains) === false) return false;
@@ -263,7 +283,7 @@ function montrerVoix() {
     garder();
     montrerVoix();
   };
-  $('tempo').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(atelier, resumer)));
+  if (!seulement) $('tempo').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(atelier, resumer), curseurReverb(atelier, voix.voices, resumer, $('voices'), () => montrerVoix(true))));
   $('voices').replaceChildren(...voiceBlocks(voix.voices, brouillon.together).map(x => {
     const bloc = el('div', { className: 'voice' }), titre = el('h3', {}, x.name), alerte = el('p', { className: 'warn', hidden: true });
     const choix = el('div'), joue = () => brouillon.sounds[x.voice] || x.original;
@@ -340,12 +360,14 @@ function montrerVoixDirect(v, mains, ensemble) {
     if (oui) regler(direct, joinHands(mains), direct.reglages.mix[mains[0].voice] || NEUTRE);
     montrerVoixDirect(v, mains, oui);
   };
-  $('liveVoices').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(direct, rien)), ...voiceBlocks(v.voices, ensemble).map(x => {
+  const blocs = () => voiceBlocks(v.voices, ensemble).map(x => {
     const volet = el('details', { className: 'tone' }), son = v.sounds.find(s => s.sound === (x.chosen || x.original));
     voletSon(direct, x, volet, rien, (son || {}).synth);
     return el('div', { className: 'voice' }, el('header', {}, el('h3', {}, x.name), el('span', { className: 'soft' }, nomSon(x.chosen || x.original)),
       ...(x.hands ? [boutonMains('Séparer les mains', basculer(false))] : memeSon && x === mains[0] ? [boutonMains('Réunir les mains', basculer(true))] : [])), el('div', {}, curseursMixage(direct, x, rien), volet));
-  }));
+  });
+  const liste = el('div', { className: 'voices' }, ...blocs());
+  $('liveVoices').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(direct, rien), curseurReverb(direct, v.voices, rien, liste, () => liste.replaceChildren(...blocs()))), liste);
 }
 function montrerDirect() {
   const l = moi.live, libre = !!l && l.playing && l.allowed && !l.taken;

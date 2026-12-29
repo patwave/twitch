@@ -83,7 +83,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 #liveEnd { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 0; z-index: 1; padding: 14px 0; background: var(--fond); }
 
 /* ---- les voix */
-#voices { display: grid; gap: 10px; }
+#voices, .voices { display: grid; gap: 10px; }
 .voice { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 24px; padding: 22px 24px; border-radius: 4px; background: var(--panneau); }
 .voice h3 { font: 400 1.25rem/1.25 var(--musique); overflow-wrap: anywhere; padding-top: 6px; }
 .voice.changed > header::after { content: "changé"; display: block; margin-top: 4px; color: var(--action); font-size: .87rem; }

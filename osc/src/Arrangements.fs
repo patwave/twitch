@@ -232,6 +232,13 @@ type Registre(chemin: string) =
             ecrire { f with Items = remplacer n }
             n)
 
+    /// Le morceau a changé sous cette version : les mêmes sons et le même mixage, comptés depuis le nouveau morceau. Ce n'est pas un changement signé.
+    member _.Rebase(id: int, sounds: Map<string, string>, mix: Map<string, Dosage>) =
+        lock verrou (fun () ->
+            match essai with
+            | Some e when e.Id = id -> essai <- Some { e with Sounds = sounds; Mix = mix }
+            | _ -> ecrire { f with Items = remplacer { visible id with Sounds = sounds; Mix = mix } })
+
     /// Le premier de la playlist a été envoyé depuis la page : il passe avant tout le reste.
     member _.FirstIsSubmitted = not essaiAttend && match f.Queue with id :: _ -> (match trouver id with Some a -> a.Owner <> "" && not a.Removed | None -> false) | [] -> false
 

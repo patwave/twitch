@@ -511,6 +511,12 @@ let main args =
                         if essai then music.PreviewMix(mouvement, version, nom, dosage); box {| preview = true |}
                         else box (music.SetMix(mouvement, version, nom, dosage, texte doc "author")))
                 })) |> ignore
+            app.MapPost("/api/music/reverb", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    let essai = match doc.RootElement.TryGetProperty "preview" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                    do! voix ctx (fun () -> box (music.ShiftReverb(texte doc "movement", entier doc "arrangement" 0, entier doc "change" 0, texte doc "author", essai)))
+                })) |> ignore
             app.MapPost("/api/music/orchestration/copy", route (fun ctx ->
                 task {
                     use! doc = corps ctx
@@ -525,6 +531,11 @@ let main args =
                 task {
                     use! doc = corps ctx
                     do! voix ctx (fun () -> box (music.KeepVersion(entier doc "id" 0, texte doc "author")))
+                })) |> ignore
+            app.MapPost("/api/music/arrangements/put-in-piece", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> box (music.PutInPiece(entier doc "id" 0)))
                 })) |> ignore
             app.MapGet("/api/music/arrangements", route (fun ctx -> voix ctx (fun () -> box (music.Arrangements())))) |> ignore
             app.MapGet("/api/music/passages", route (fun ctx -> voix ctx (fun () -> box (music.Passages(string ctx.Request.Query["movement"]))))) |> ignore

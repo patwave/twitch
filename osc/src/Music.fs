@@ -123,6 +123,14 @@ let instrumentDe (v: Voice) =
     let mots = nom.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.map (fun m -> if m.Length > 3 then m.TrimEnd 's' else m)
     String.Join(' ', mots) + (if v.Voice.EndsWith "/solo" then " solo" else "")
 
+/// Les réglages entiers d'une voix dans la version montrée, et non ses écarts avec le morceau.
+let reglagesEntiers (v: Voice) : Instrumentation.Dosage =
+    { Level = v.Balance + v.Mix.Level; Reverb = v.Reverb + v.Mix.Reverb; Pan = v.Pan + v.Mix.Pan
+      SlurOnset = v.Play |> Option.map (fun p -> defaultArg v.Mix.SlurOnset p.SlurOnset)
+      SlurGap = v.Play |> Option.map (fun p -> defaultArg v.Mix.SlurGap p.SlurGap)
+      RepeatGap = v.Play |> Option.map (fun p -> defaultArg v.Mix.RepeatGap p.RepeatGap)
+      Tone = v.Mix.Tone |> Option.orElse v.Tone |> Option.orElse (Some Instrumentation.toneNeutre) }
+
 /// Un mixage ramené à ce que la voix peut faire ; une valeur égale à celle du morceau ou du son n'est plus un changement.
 let dosagePossible (v: Voice) (dosage: Instrumentation.Dosage) : Instrumentation.Dosage =
     let borner a b x = max a (min b x)
@@ -1161,6 +1169,9 @@ type Service(config: Config, racine: string) =
     /// Garder une version de ce mouvement l'écrit dans le morceau : il n'est pas encore validé, et cette banque est celle où l'on valide.
     member private _.DansLeMorceau(m: Doctor.Mouvement) = m.Statut <> "validated" && Directory.Exists(Path.Combine(racine, ".git"))
 
+    /// Un morceau validé de cette machine : on n'y écrit que si on le demande (PutInPiece).
+    member private _.Verrouille(m: Doctor.Mouvement) = m.Statut = "validated" && Directory.Exists(Path.Combine(racine, ".git"))
+
     /// Les voix d'un mouvement (fichier de partition ou joué ; "" : celui qui joue) et les sons du catalogue, dans une version :
     /// 0 le morceau de la banque, sinon un arrangement ; -1 : celle qu'on entend, ou celle qu'on est en train de fabriquer.
     member this.Voices(movement: string, arrangement: int) =
@@ -1255,7 +1266,7 @@ type Service(config: Config, racine: string) =
                       Group = (if synthe then (nomsPlugins.TryFind r.Vst |> Option.defaultWith (fun () -> IO.Path.GetFileNameWithoutExtension r.Vst)) + (if categorie = "" then "" else " · " + categorie) else r.Famille)
                       Tags = tags; Mono = SynthTone.monophonique r; Synth = SynthTone.modele r; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
-            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous
+            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; locked = this.Verrouille m; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous
                copied = (match orchestrationCopiee with Some(titre, _) -> titre | None -> "") |}
 
     /// Retient l'orchestration de cette version : pour chaque voix, son son et ses réglages tels qu'on les entend, sans les passages réglés à part.
@@ -1265,12 +1276,7 @@ type Service(config: Config, racine: string) =
             [ for v in vues.voices do
                 if v.Of = "" then
                     { Instrument = instrumentDe v; Sound = (if v.Chosen = "" then v.Sound else v.Chosen)
-                      Mix =
-                        { Level = v.Balance + v.Mix.Level; Reverb = v.Reverb + v.Mix.Reverb; Pan = v.Pan + v.Mix.Pan
-                          SlurOnset = v.Play |> Option.map (fun p -> defaultArg v.Mix.SlurOnset p.SlurOnset)
-                          SlurGap = v.Play |> Option.map (fun p -> defaultArg v.Mix.SlurGap p.SlurGap)
-                          RepeatGap = v.Play |> Option.map (fun p -> defaultArg v.Mix.RepeatGap p.RepeatGap)
-                          Tone = v.Mix.Tone |> Option.orElse v.Tone |> Option.orElse (Some Instrumentation.toneNeutre) } } ]
+                      Mix = reglagesEntiers v } ]
         orchestrationCopiee <- Some(vues.title, copie)
         arrangementsChanges ()
         {| copied = vues.title; count = copie.Length |}
@@ -1389,6 +1395,53 @@ type Service(config: Config, racine: string) =
             let actuels = entendu |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty
             this.FaireEntendre(actuels.Add(voice, { dosage with Level = max (Instrumentation.curseurMin - Instrumentation.curseurMax) (min (Instrumentation.curseurMax - Instrumentation.curseurMin) dosage.Level); Tone = dosage.Tone |> Option.map Instrumentation.toneDansBornes }))
 
+    /// Cette version, réglée au curseur, devient celle qu'on montre, et celle qu'on entend si `direct`.
+    member private this.Adopter(mouvement: string, resultat: Arrangements.Arrangement option, direct: bool) =
+        suivreBoucle mouvement (match resultat with Some a -> a.Id | None -> 0)
+        if direct then
+            // la version qu'on entend devient celle-ci ; ses sons restent ceux qui jouent
+            let sons = entendu |> Option.map (fun a -> a.Sounds) |> Option.defaultValue Map.empty
+            this.FaireEntendre(resultat |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty)
+            // et ses intentions aussi : elles se calculent avec les notes, on les entendra au prochain départ ou en y passant
+            let mixAvant = entendu |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty
+            let mixEntendu (mix: Map<string, Instrumentation.Dosage>) =
+                Set.union (mix |> Map.toList |> List.map fst |> set) (mixAvant |> Map.toList |> List.map fst |> set) |> Set.toList
+                |> List.map (fun nom ->
+                    let lire (m: Map<string, Instrumentation.Dosage>) = m.TryFind nom |> Option.defaultValue Instrumentation.dosageNeutre
+                    let avant = lire mixAvant
+                    nom, { lire mix with SlurOnset = avant.SlurOnset; SlurGap = avant.SlurGap; RepeatGap = avant.RepeatGap })
+                |> List.filter (fun (_, d) -> d <> Instrumentation.dosageNeutre) |> Map.ofList
+            entendu <-
+                match resultat with
+                | Some a -> Some { a with Sounds = sons; Mix = mixEntendu a.Mix }
+                | None -> None
+            resultat |> Option.iter (fun a -> arrangements.Dequeue a.Id)
+            changer (fun e ->
+                { e with
+                    Arrangement = resultat |> Option.map (fun a -> a.Id) |> Option.defaultValue 0
+                    Signature = resultat |> Option.map arrangements.Signature |> Option.defaultValue "" })
+        arrangementsChanges ()
+        this.Voices(mouvement, (match resultat with Some a -> a.Id | None -> 0))
+
+    /// Toute la réverbération d'une version, de `change` en plus ou en moins (0 à 127 par voix) : les écarts entre les voix restent, sauf au bout de la course.
+    /// `essai` : on l'entend, rien n'est enregistré.
+    member this.ShiftReverb(movement: string, arrangement: int, change: int, author: string, essai: bool) =
+        let direct = this.Entendue(movement, arrangement)
+        let vues = this.Voices(movement, arrangement)
+        let decale (v: Voice) (d: Instrumentation.Dosage) = { d with Reverb = max 0 (min 127 (v.Reverb + d.Reverb + change)) - v.Reverb }
+        if essai then
+            if direct then
+                dockPrendLaMain ()
+                this.FaireEntendre(vues.voices |> List.map (fun v -> v.Voice, decale v v.Heard) |> Map.ofList)
+            vues
+        else
+            if direct then dockPrendLaMain ()
+            let numero (a: Arrangements.Arrangement option) = match a with Some a -> a.Id | None -> 0
+            let id =
+                (vues.arrangement, vues.voices) ||> List.fold (fun id v ->
+                    numero (arrangements.Modify(vues.movement, id, v.Voice, Arrangements.Mixage(decale v v.Mix), author)))
+            this.Adopter(vues.movement, arrangements.Find id, direct)
+
     /// Règle le mixage d'une voix : un essai, comme un son, mais qu'on entend tout de suite si c'est la
     /// version qui joue.
     member this.SetMix(movement: string, arrangement: int, voice: string, dosage: Instrumentation.Dosage, author: string) =
@@ -1400,31 +1453,7 @@ type Service(config: Config, racine: string) =
         | Some v ->
             let voulu = dosagePossible v dosage
             let resultat = arrangements.Modify(vues.movement, vues.arrangement, voice, Arrangements.Mixage voulu, author)
-            suivreBoucle vues.movement (match resultat with Some a -> a.Id | None -> 0)
-            if direct then
-                // la version qu'on entend devient celle-ci ; ses sons restent ceux qui jouent
-                let sons = entendu |> Option.map (fun a -> a.Sounds) |> Option.defaultValue Map.empty
-                this.FaireEntendre(resultat |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty)
-                // et ses intentions aussi : elles se calculent avec les notes, on les entendra au prochain départ ou en y passant
-                let mixAvant = entendu |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty
-                let mixEntendu (mix: Map<string, Instrumentation.Dosage>) =
-                    Set.union (mix |> Map.toList |> List.map fst |> set) (mixAvant |> Map.toList |> List.map fst |> set) |> Set.toList
-                    |> List.map (fun nom ->
-                        let lire (m: Map<string, Instrumentation.Dosage>) = m.TryFind nom |> Option.defaultValue Instrumentation.dosageNeutre
-                        let avant = lire mixAvant
-                        nom, { lire mix with SlurOnset = avant.SlurOnset; SlurGap = avant.SlurGap; RepeatGap = avant.RepeatGap })
-                    |> List.filter (fun (_, d) -> d <> Instrumentation.dosageNeutre) |> Map.ofList
-                entendu <-
-                    match resultat with
-                    | Some a -> Some { a with Sounds = sons; Mix = mixEntendu a.Mix }
-                    | None -> None
-                resultat |> Option.iter (fun a -> arrangements.Dequeue a.Id)
-                changer (fun e ->
-                    { e with
-                        Arrangement = resultat |> Option.map (fun a -> a.Id) |> Option.defaultValue 0
-                        Signature = resultat |> Option.map arrangements.Signature |> Option.defaultValue "" })
-            arrangementsChanges ()
-            this.Voices(movement, (match resultat with Some a -> a.Id | None -> 0))
+            this.Adopter(vues.movement, resultat, direct)
 
     /// N'entendre qu'une voix de ce mouvement ("" : toutes), jusqu'au morceau suivant. Rien n'en est gardé.
     member _.Solo(movement: string, voice: string) =
@@ -1693,13 +1722,68 @@ type Service(config: Config, racine: string) =
                 commandes.Enqueue(Player.Changer(a |> Option.map (fun a -> a.Sounds, a.Mix) |> Option.defaultValue (Map.empty, Map.empty)))
                 rendreLaMain ()
 
+    /// Écrit une version dans le descriptif du morceau. Les autres versions de ce morceau se comptent depuis lui : elles sont recalculées
+    /// pour garder les sons et le mixage qu'elles avaient.
+    member private this.EcrireDansLeMorceau(m: Doctor.Mouvement, version: Arrangements.Arrangement) =
+        let autres =
+            (arrangements.All() @ Option.toList arrangements.Trial)
+            |> List.filter (fun a -> a.Movement = version.Movement && (a.Id <> version.Id || a.Owner <> ""))
+        let avant = autres |> List.map (fun a -> a.Id, this.Voices(a.Movement, a.Id).voices)
+        if (autres |> List.exists (fun a -> a.Id <> version.Id)) && this.Voices(version.Movement, version.Id).voices |> List.exists (fun v -> v.Removable) then
+            failwith "this version sets passages apart, and this piece has other versions that would get them too: delete those first"
+        Validation.sansRejouer racine m (fun () -> Instrumentation.enregistrerVersion racine (joue m) version.Sounds version.Mix)
+        for id, voix in avant do
+            let duMorceau = this.Voices(version.Movement, 0).voices |> List.map (fun v -> v.Voice, v.Sound) |> Map.ofList
+            let sons =
+                Map.ofList [ for v in voix do
+                                let son = if v.Chosen = "" then v.Sound else v.Chosen
+                                if v.Removable || duMorceau.TryFind v.Voice <> Some son then v.Voice, son ]
+            arrangements.Rebase(id, sons, Map.empty)
+            let depuis = this.Voices(version.Movement, id).voices |> List.map (fun v -> v.Voice, v) |> Map.ofList
+            let mix =
+                Map.ofList [ for v in voix do
+                                match depuis.TryFind v.Voice with
+                                | Some n ->
+                                    let r = reglagesEntiers v
+                                    let d = dosagePossible n { r with Level = r.Level - n.Balance; Reverb = r.Reverb - n.Reverb; Pan = r.Pan - n.Pan }
+                                    if d <> Instrumentation.dosageNeutre then v.Voice, d
+                                | None -> () ]
+            arrangements.Rebase(id, sons, mix)
+        let relire (a: Arrangements.Arrangement option) = a |> Option.map (fun a -> arrangements.Find a.Id |> Option.defaultValue a)
+        entendu <- relire entendu
+        prepare <- relire prepare
+
+    /// Écrit une version dans un morceau validé, qui le reste. Faite au dock, elle n'a plus lieu d'être et s'en va ; celle d'un spectateur reste à lui.
+    member this.PutInPiece(id: int) =
+        let version = match arrangements.Find id with Some a -> a | None -> failwith "this version no longer exists"
+        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = version.Movement) with
+        | Some m when this.Verrouille m ->
+            if version.Speed <> 100 then failwith "this version changes the tempo: a tempo is set in the piece itself, in Practice"
+            let ici = etat.Playing && (mouvementJoue |> Option.exists (fun x -> cle x.Mid = version.Movement))
+            let sonnait = entendu |> Option.exists (fun a -> a.Id = id)
+            let original = ici && entendu.IsNone
+            this.EcrireDansLeMorceau(m, version)
+            if version.Owner = "" then
+                if passageEnBoucle |> Option.exists (fun b -> b.Arrangement = id) || versionsEnBoucle.TryFind version.Movement = Some id then suivreBoucle version.Movement 0
+                if Arrangements.estEssai id then arrangements.DropTrial id else this.RemoveArrangement id
+                if sonnait then
+                    entendu <- None
+                    changer (fun e -> { e with Arrangement = 0; Signature = "" })
+                if prepare |> Option.exists (fun a -> a.Id = id) then prepare <- None
+            arrangementsChanges ()
+            // ce qui joue relit le morceau, comme après Keep
+            if (original || sonnait && version.Owner = "") && not etat.Paused && not etat.Mixing then this.SwitchArrangement 0
+            this.Voices(version.Movement, 0)
+        | Some _ -> failwith "this piece is not validated: Keep already writes in it"
+        | None -> failwithf "no movement %s in the bank" version.Movement
+
     /// Garde un essai : dans le morceau s'il n'est pas encore validé (sans signature, et pris avec la validation), sinon en arrangement signé.
     member this.KeepVersion(id: int, author: string) =
         let essai = match arrangements.Trial with Some e when e.Id = id -> e | _ -> failwith "nothing to keep: this trial no longer exists"
         match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = essai.Movement) with
         // un tempo de l'arrangement ne s'écrit pas dans le morceau : il reste un arrangement
         | Some m when essai.Speed = 100 && this.DansLeMorceau m ->
-            Validation.sansRejouer racine m (fun () -> Instrumentation.enregistrerVersion racine (joue m) essai.Sounds essai.Mix)
+            this.EcrireDansLeMorceau(m, essai)
             let ici = etat.Playing && (mouvementJoue |> Option.exists (fun x -> cle x.Mid = essai.Movement))
             let sonnait = entendu |> Option.exists (fun a -> a.Id = id)
             if passageEnBoucle |> Option.exists (fun b -> b.Arrangement = id) || versionsEnBoucle.TryFind essai.Movement = Some id then suivreBoucle essai.Movement 0
