@@ -108,7 +108,7 @@ type Jeu = { Entree: float; FinLiaison: float; Repetition: float; Montee: float;
 /// La plus grande part d'une note qu'une intention peut prendre (%).
 let partMax = 50.0
 
-type RenduSfont = { Jeu: Jeu option; Intentions: Jeu option; CoupsSepares: (int * int) list; MesuresLiees: (int * int) list; TremoloEcrit: (int * int * int list) list; Rebonds: Rebond list; PriseFixe: float; Rapide: float; Cordes: float; Reprise: float; RepriseVive: float; Recouvrement: float; RetraitTremolo: int; RetraitArrivee: int; SautTremolo: float; Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Archet: (float * float * bool * bool * float * float * float * float * float) option; Prises: (int * float) option; Famille: string; Libelle: string }
+type RenduSfont = { Jeu: Jeu option; Intentions: Jeu option; CoupsSepares: (int * int) list; MesuresLiees: (int * int) list; TremoloEcrit: (int * int * int list) list; Rebonds: Rebond list; PriseFixe: float; Rapide: float; Cordes: float; Reprise: float; RepriseVive: float; Recouvrement: float; RetraitTremolo: int; RetraitArrivee: int; SautTremolo: float; Soundfont: string; Banque: int; Programme: int; Trille: string; TrilleVelocite: int; Resonance: float; Volume: int; Sfz: string; Vst: string; Preset: string; Salle: int; Seuil: float; Ratio: float; Gain: float; Courbe: (float * float) list; Toucher: (float * (float * float) list) list; Articulations: (int * int * float * float) option; Liaisons: bool; Ensemble: (float * float * float * float * float) option; Tremolo: float; Battement: (float * float) option; Archet: (float * float * bool * bool * float * float * float * float * float) option; Prises: (int * float) option; Famille: string; Libelle: string }
 
 /// `bow` d'un son ou d'une voix : silence (ms), fondu (ms), silence avant tous les coups d'archet, trilles tenues.
 let private lireArchet (ou: string) (x: obj) =
@@ -341,6 +341,15 @@ let lireCatalogue (racineBanque: string) =
                 pts
             | true, x -> failwithf "instrumentation.toml: %s: velocity_curve %O, expected [[written, played], …]" nom x
             | _ -> []
+        // toucher : la même traduction, note par note, mesurée par bank/synthtouch.fsx ; (hauteur, [écrite, jouée]) croissants
+        let toucher =
+            match sfont.TryGetValue "touch" with
+            | true, (:? string as fichier) when courbe.IsEmpty ->
+                File.ReadAllLines(Path.Combine(racineBanque, fichier)) |> List.ofArray |> List.tail
+                |> List.map (fun l -> let c = l.Split '\t' in float c[0], (float c[1], float c[2]))
+                |> List.groupBy fst |> List.map (fun (hauteur, l) -> hauteur, List.map snd l)
+            | true, x -> failwithf "instrumentation.toml: %s: touch %O, expected a file, without velocity_curve" nom x
+            | _ -> []
         // touches d'articulation d'un SFZ (notes SFZ : c4 = 60, comme sfizz)
         let touche (x: obj) =
             match x with
@@ -408,7 +417,7 @@ let lireCatalogue (racineBanque: string) =
                        Fichier = (match p.TryGetValue "file" with | true, (:? string as s) -> s | _ -> "") }
             | true, x -> failwithf "instrumentation.toml: %s: play %O, expected { slur_onset, slur_gap, repeat_gap, rise_ms, fall_ms, file? } in an sfz" nom x
             | _ -> None
-        nom, { Jeu = jeu; Intentions = None; CoupsSepares = []; MesuresLiees = []; TremoloEcrit = []; Rebonds = []; PriseFixe = 0.0; Rapide = rapide; Cordes = 0.0; Reprise = 0.0; RepriseVive = 0.0; Recouvrement = 0.0; RetraitTremolo = 0; RetraitArrivee = 0; SautTremolo = 0.0; Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Articulations = articulations; Liaisons = liaisons; Ensemble = ensemble; Tremolo = tremolo; Battement = battement; Archet = archet; Prises = None; Famille = famille; Libelle = "" }, repli ]
+        nom, { Jeu = jeu; Intentions = None; CoupsSepares = []; MesuresLiees = []; TremoloEcrit = []; Rebonds = []; PriseFixe = 0.0; Rapide = rapide; Cordes = 0.0; Reprise = 0.0; RepriseVive = 0.0; Recouvrement = 0.0; RetraitTremolo = 0; RetraitArrivee = 0; SautTremolo = 0.0; Soundfont = fichier; Banque = banque; Programme = programme; Trille = trille; TrilleVelocite = trilleVel; Resonance = resonance; Volume = volume; Sfz = sfz; Vst = vst; Preset = preset; Salle = salle; Seuil = seuil; Ratio = ratio; Gain = gain; Courbe = courbe; Toucher = toucher; Articulations = articulations; Liaisons = liaisons; Ensemble = ensemble; Tremolo = tremolo; Battement = battement; Archet = archet; Prises = None; Famille = famille; Libelle = "" }, repli ]
     |> fun liste ->
         let catalogue = liste |> List.map (fun (nom, r, _) -> nom, r) |> Map.ofList
         // un plugin que ce poste n'a pas (BANK_VST) : le son joue son repli libre
@@ -519,7 +528,7 @@ let presetsSf2 (chemin: string) =
 let private brut soundfont banque programme sfz famille libelle =
     { Soundfont = soundfont; Banque = banque; Programme = programme; Trille = "notes"; TrilleVelocite = 0; Resonance = 0.0
       Volume = 100; Sfz = sfz; Vst = ""; Preset = ""; Salle = (if sfz <> "" then 64 else 0); Seuil = 0.0; Ratio = 1.0
-      Gain = 0.0; Courbe = []; Articulations = None; Liaisons = false; Ensemble = None; Tremolo = 0.0; Battement = None; Archet = None; Prises = None; Jeu = None; Intentions = None; CoupsSepares = []; MesuresLiees = []; TremoloEcrit = []; Rebonds = []; PriseFixe = 0.0; Rapide = 0.0; Cordes = 0.0; Reprise = 0.0; RepriseVive = 0.0; Recouvrement = 0.0; RetraitTremolo = 0; RetraitArrivee = 0; SautTremolo = 0.0; Famille = famille; Libelle = libelle }
+      Gain = 0.0; Courbe = []; Toucher = []; Articulations = None; Liaisons = false; Ensemble = None; Tremolo = 0.0; Battement = None; Archet = None; Prises = None; Jeu = None; Intentions = None; CoupsSepares = []; MesuresLiees = []; TremoloEcrit = []; Rebonds = []; PriseFixe = 0.0; Rapide = 0.0; Cordes = 0.0; Reprise = 0.0; RepriseVive = 0.0; Recouvrement = 0.0; RetraitTremolo = 0; RetraitArrivee = 0; SautTremolo = 0.0; Famille = famille; Libelle = libelle }
 
 /// Sons bruts du dossier soundfonts de la banque, hors ceux que le catalogue rend déjà : les presets des
 /// soundfonts chargées par le lecteur (deux au plus) et tous les instruments SFZ (un nom de fichier avec une

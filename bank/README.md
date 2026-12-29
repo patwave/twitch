@@ -129,6 +129,15 @@ Comparer le volume perçu des synthés sur une même phrase, et remonter les tro
 dotnet fsi bank/synthlevels.fsx <banque> <plugin.vst3> [--raise -36.5]   # une minute environ ; -36.5 LUFS : le niveau médian du 2026-12-29
 ```
 
+Toucher d’un synthé (`touch` dans son `vst`) : une table donne la vélocité à lui envoyer selon la hauteur et la vélocité écrite. Le synthé suit
+la force d’un piano à chaque hauteur, puis l’écart entre doux et fort est réduit en remontant le doux ; rien n’est propre à un morceau.
+Le relevé prend une minute au plus, la table se recalcule aussitôt (`--contrast 1` : tout l’écart du piano).
+
+```sh
+dotnet fsi bank/synthtouch.fsx measure <banque> wurlitzer
+dotnet fsi bank/synthtouch.fsx table <banque> wurlitzer --like ravel --contrast 0.45
+```
+
 Pour comparer à un enregistrement : `dotnet fsi bank/audioalign.fsx <mouvement>.mid <mouvement>.played.mid <audio>` aligne
 l'enregistrement sur la partition (chroma et DTW, décodage par `ffmpeg`) et donne, mesure par mesure, sa durée et son niveau
 en face des nôtres. L'enregistrement n'est ni copié ni modifié.

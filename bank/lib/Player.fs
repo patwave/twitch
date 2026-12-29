@@ -118,27 +118,32 @@ let private rendreResonance (voix: Voix[]) (chemin: string) =
         tmp
 
 /// Courbe de vélocité des sons (velocity_curve dans le catalogue) : les vélocités du fichier, réglées sur
-/// FluidR3, traduites pour le son de chaque voix (interpolation entre les points). Rend le chemin d'un fichier
+/// FluidR3, traduites pour le son de chaque voix (interpolation entre les points) ; ou son toucher (touch), qui
+/// dépend aussi de la hauteur. Rend le chemin d'un fichier
 /// temporaire, ou le fichier tel quel s'il n'y a rien à traduire.
 let private rendreVelocites (voix: Voix[]) (chemin: string) =
-    let courbes = voix |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1, v.Rendu.Courbe) |> Array.ofList) |> Array.filter (fun (_, c) -> not c.IsEmpty) |> Map.ofArray
-    if courbes.IsEmpty then chemin else
-    let traduire (pts: (float * float) list) (v: int) =
-        let x = float v
+    let traduit (v: Voix) = not v.Rendu.Courbe.IsEmpty || not v.Rendu.Toucher.IsEmpty
+    let rendus = voix |> Array.filter traduit |> Array.collect (fun v -> canauxDe v |> List.map (fun c -> c - 1, v.Rendu) |> Array.ofList) |> Map.ofArray
+    if rendus.IsEmpty then chemin else
+    let entre (pts: (float * float) list) (x: float) =
+        match pts |> List.pairwise |> List.tryFind (fun ((a, _), (b, _)) -> x >= a && x <= b) with
+        | Some((a, ya), (b, yb)) -> ya + (yb - ya) * (x - a) / (b - a)
+        | None -> if x < fst pts.Head then snd pts.Head else snd (List.last pts)
+    let traduire (r: Instrumentation.RenduSfont) (n: Midi.Note) =
+        let v = float n.Velocite
         let y =
-            match pts |> List.pairwise |> List.tryFind (fun ((a, _), (b, _)) -> x >= a && x <= b) with
-            | Some((a, ya), (b, yb)) -> ya + (yb - ya) * (x - a) / (b - a)
-            | None -> if x < fst pts.Head then snd pts.Head else snd (List.last pts)
+            if r.Toucher.IsEmpty then entre r.Courbe v
+            else entre [ for hauteur, pts in r.Toucher -> hauteur, entre pts v ] (float n.Hauteur)
         max 1 (min 127 (int (round y)))
     let f = Midi.lire chemin
     let pistes =
         f.Pistes |> List.map (fun p ->
             let ns, autres = Midi.notes p
-            if not (ns |> List.exists (fun n -> courbes.ContainsKey n.Canal)) then p
-            else Midi.piste p.Nom (ns |> List.map (fun n -> match courbes.TryFind n.Canal with Some c -> { n with Velocite = traduire c n.Velocite } | None -> n)) autres)
+            if not (ns |> List.exists (fun n -> rendus.ContainsKey n.Canal)) then p
+            else Midi.piste p.Nom (ns |> List.map (fun n -> match rendus.TryFind n.Canal with Some r -> { n with Velocite = traduire r n } | None -> n)) autres)
     let tmp = Path.Combine(Path.GetTempPath(), sprintf "bank-render-%s.mid" (Guid.NewGuid().ToString "N"))
     Midi.ecrire tmp { f with Pistes = pistes }
-    printfn "   velocities translated for %s" (String.Join(", ", voix |> Array.filter (fun v -> not v.Rendu.Courbe.IsEmpty) |> Array.map (fun v -> v.Son) |> Array.distinct))
+    printfn "   velocities translated for %s" (String.Join(", ", voix |> Array.filter traduit |> Array.map (fun v -> v.Son) |> Array.distinct))
     tmp
 
 /// Articulations des SFZ à keyswitches (articulations dans le catalogue) : une note répétée (même hauteur que
