@@ -34,7 +34,7 @@ RUN dotnet publish osc/TwitchOsc.fsproj -c Release -r linux-arm64 --self-contain
 # ── image finale ──
 FROM ubuntu:26.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      puredata-core pd-list-abs jackd2 jack-example-tools ffmpeg libicu78 ca-certificates \
+      puredata-core pd-list-abs pd-lua jackd2 jack-example-tools ffmpeg libicu78 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 # le Moog (CA-72) : vstplugin~, et l'écran virtuel sans lequel son interface ne s'ouvre pas ; le plugin lui-même est monté (compose.yaml)
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \

@@ -11,12 +11,14 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
                                          ├─► fondu ─► Twitch  ◄── son de secours (MUSIC_RTP_PORT)
 ```
 
-- **Deux plugins, libres : le Moog** (CA-72, GPL 3) **et le Wurlitzer** (OpenWurli, GPL 3). `BANK_VST=CA-72.vst3,openwurli.vst3` nomme les plugins du serveur ; tout autre son VST joue son repli
+- **Sept plugins, libres : le Moog** (CA-72, GPL 3), **le Wurlitzer** (OpenWurli, GPL 3) **et cinq de Wright Instruments** (MIT, `synths/wright`). `BANK_VST` (`compose.yaml`) nomme les plugins du serveur ; tout autre son VST joue son repli
   (`fallback` dans `instrumentation.toml` : le Ravel devient le Salamander) ; `BANK_VST=false` : aucun plugin. Il leur faut un écran, même
   virtuel (Xvfb, lancé par `music.sh`). Mesuré sur Oracle le 2026-12-28 : quatre Moog, 42 % d'un cœur et 240 Mo ; huit, environ un cœur.
-  Ils se compilent sur le Mac (Docker), `server/build-synth.sh moog` ou `wurlitzer`, puis se recopient dans `~/twitch/server/vst3`.
+  Ils se compilent sur le Mac (Docker), `server/build-synth.sh moog`, `wurlitzer` ou `wright`, puis se recopient dans `~/twitch/server/vst3`.
 - **Synthés par morceau** : quatre par cœur du conteneur (`cpuset`) en plus de celui de Pd, donc quatre avec deux cœurs, huit avec trois. Au-delà, les voix
-  les moins en vue jouent leur repli. Le compte se fait au lancement ; `SYNTH_LIMIT` l'impose. Aucune limite sur un poste sans `BANK_VST` (le Mac).
+  les moins en vue jouent leur repli. Le compte se fait au lancement ; `SYNTH_LIMIT` l'impose.
+  Mesuré sur Oracle le 2026-12-29, relais arrêté, au tutti de la mesure 224 du concerto de Beethoven : douze synthés de quatre sortes, 63 % de charge et aucun trou une fois lancés.
+  Les ouvrir a fait perdre 0,5 s, tenue par la réserve de son ; une fois, avec huit, 2 s : la réserve n'a pas suffi et le son s'est troué. Aucune limite sur un poste sans `BANK_VST` (le Mac).
 - **Pas de gravure** (`ENGRAVE=false`) : LilyPond n'est pas installé ; la partition reste sur le Mac.
   Pour que la vue du serveur trouve les partitions : `bank scores <dossier>` sur le Mac (une dizaine de Mo pour 63 mouvements), copié dans
   `/root/.local/share/bank-score/svg` du conteneur (pas encore monté). Le serveur les reconnaît tant que sa banque a les mêmes sources.
