@@ -1,6 +1,6 @@
 #N canvas 135 153 990 541 12;
 #X declare -path ../../stream-midi/soundfonts;
-#X text 10 5 lecteur : MIDI → voix → sfont~ \, sfz~ ou boite VST commune \, salle commune (convolution) — Pd 0.55-1 — v24;
+#X text 10 5 lecteur : MIDI → voix → sfont~ \, sfz~ ou boite VST commune \, salle commune (convolution) — Pd 0.55-1 — v25;
 #X obj 11 45 inlet;
 #N canvas 0 33 260 173 sequence 0;
 #X obj 10 10 r \$0.sequence;
@@ -448,7 +448,7 @@
 #X obj 10 60 expr ping_attend\$0 = 1;
 #X obj 10 95 t b;
 #X obj 200 60 r \$0.ouverture.change;
-#X obj 10 120 expr ping_attend\$0 && ouverture1x\$0 + ouverture2x\$0 + ouverture3x\$0 + ouverture4x\$0 + ouverture5x\$0 + ouverture6x\$0 + ouverture7x\$0 == 0;
+#X obj 10 120 expr ping_attend\$0 && ouverture1x\$0 + ouverture2x\$0 + ouverture3x\$0 + ouverture4x\$0 + ouverture5x\$0 + ouverture6x\$0 + ouverture7x\$0 + ouverture8x\$0 + ouverture9x\$0 + ouverture10x\$0 + ouverture11x\$0 + ouverture12x\$0 + ouverture13x\$0 + ouverture14x\$0 + ouverture15x\$0 + ouverture16x\$0 == 0, f 100;
 #X obj 10 145 select 1;
 #X obj 10 170 t b b;
 #X obj 38 195 expr ping_attend\$0 = 0;
@@ -462,6 +462,15 @@
 #X obj 300 295 value ouverture5x\$0;
 #X obj 300 320 value ouverture6x\$0;
 #X obj 300 345 value ouverture7x\$0;
+#X obj 480 195 value ouverture8x\$0;
+#X obj 480 220 value ouverture9x\$0;
+#X obj 480 245 value ouverture10x\$0;
+#X obj 480 270 value ouverture11x\$0;
+#X obj 480 295 value ouverture12x\$0;
+#X obj 660 195 value ouverture13x\$0;
+#X obj 660 220 value ouverture14x\$0;
+#X obj 660 245 value ouverture15x\$0;
+#X obj 660 270 value ouverture16x\$0;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;
@@ -668,6 +677,15 @@
 #X obj 611 418 vst \$0 5;
 #X obj 11 443 vst \$0 6;
 #X obj 161 443 vst \$0 7;
+#X obj 311 443 vst \$0 8;
+#X obj 461 443 vst \$0 9;
+#X obj 611 443 vst \$0 10;
+#X obj 11 468 vst \$0 11;
+#X obj 161 468 vst \$0 12;
+#X obj 311 468 vst \$0 13;
+#X obj 461 468 vst \$0 14;
+#X obj 611 468 vst \$0 15;
+#X obj 11 493 vst \$0 16;
 #X connect 1 0 32 0;
 #X connect 4 0 5 0;
 #X connect 4 1 6 0;

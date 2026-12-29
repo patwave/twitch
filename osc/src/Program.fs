@@ -184,6 +184,10 @@ let main args =
                 do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
         })) |> ignore
 
+    // charge du calcul du son du Pd de ce poste, jamais relayée au cerveau
+    DspLoad.demarrer ()
+    app.MapGet("/api/dsp-load", route (fun ctx -> ctx.Response.WriteAsJsonAsync(DspLoad.etat ()))) |> ignore
+
     // limiteur de sortie du Pd de ce poste, jamais relayé au cerveau non plus
     Limiter.demarrer ()
     app.MapGet("/api/limiter", route (fun ctx -> ctx.Response.WriteAsJsonAsync(Limiter.etat ()))) |> ignore

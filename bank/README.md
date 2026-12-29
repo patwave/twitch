@@ -113,7 +113,7 @@ dotnet fsi bank/wrightsounds.fsx <banque> [ensemble|hammond|keys|analog]   # 30 
 dotnet fsi bank/organpresets.fsx <banque>   # l'orgue : ses jeux sont replacés sur un seul clavier ; 20 s environ
 ```
 
-Les synthés s'ouvrent à la demande : sept boîtes par platine, réutilisées ; ceux du morceau suivant s'ouvrent pendant que l'autre platine joue, et la boîte la
+Les synthés s'ouvrent à la demande : seize boîtes par platine, réutilisées ; ceux du morceau suivant s'ouvrent pendant que l'autre platine joue, et la boîte la
 plus anciennement utilisée laisse la place. `preload = N` dans un `vst` du catalogue : ouvert N fois au lancement, pour un plugin long à préparer.
 Pas prêt au départ, le remplaçant joue, et le vrai son le relaie à une barre de mesure.
 

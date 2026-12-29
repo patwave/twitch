@@ -1018,6 +1018,41 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
 
 /// Voix d'un MIDI avec ces sons choisis (nomVoix → son).
 let voixAvec (sons: Map<string, string>) racineBanque midi = voixAvecParties sons [] racineBanque midi
+
+/// Synthés par morceau sur ce poste ; None : pas de limite (le Mac, qui joue le direct). Le serveur de secours, reconnu à BANK_VST, en permet
+/// quatre par cœur en plus de celui de Pd : huit, pendant l'enchaînement de deux morceaux, y prennent environ un cœur (mesuré sur Oracle avec
+/// le Moog). Un cœur de plus au serveur, et la limite monte au lancement suivant. SYNTH_LIMIT la fixe à la main.
+let limiteSynthes: int option =
+    match System.Int32.TryParse(System.Environment.GetEnvironmentVariable "SYNTH_LIMIT") with
+    | true, n when n >= 0 -> Some n
+    | _ when tousLesPlugins () -> None
+    | _ -> Some(4 * max 1 (System.Environment.ProcessorCount - 1))
+
+/// Les mêmes sons, où les synthés au-delà de `limite` laissent la place à leur remplaçant (`fallback`). Les plus en vue gardent le leur :
+/// la mélodie, puis le contrechant, la basse, l'harmonie. Rien n'est écrit : l'arrangement garde ses synthés pour un poste qui les tient.
+let limiterSynthes (limite: int option) (racineBanque: string) (midi: string) (sons: Map<string, string>) =
+    match limite with
+    | None -> sons
+    | Some limite ->
+        let piste (v: Voix) = let nom = nomVoix v in if estPartie nom then pisteDePartie nom else nom
+        // un synthé par piste et par preset, comme les boîtes du lecteur
+        let synthe (v: Voix) = v.Rendu.Vst, v.Rendu.Preset, piste v
+        let voix = voixAvec sons racineBanque midi |> List.filter (fun v -> v.Rendu.Vst <> "" && v.Rendu.Famille = "synths")
+        if (voix |> List.distinctBy synthe).Length <= limite then sons
+        else
+            let roles =
+                match Toml.ToModel(File.ReadAllText(Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml"))).TryGetValue "voices" with
+                | true, (:? TomlTableArray as l) -> Map.ofList [ for v in l -> string v["track"], (match v.TryGetValue "role" with | true, r -> string r | _ -> "") ]
+                | _ -> Map.empty
+            let rang (v: Voix) =
+                if (nomVoix v).Contains "/solo" then 0
+                else match roles.TryFind v.Piste with Some "melody" -> 0 | Some "countermelody" -> 1 | Some "bass" -> 2 | _ -> 3
+            let gardes = voix |> List.sortBy rang |> List.map synthe |> List.distinct |> List.truncate limite |> Set.ofList
+            let replis = lireReplis racineBanque
+            (sons, voix) ||> List.fold (fun sons v ->
+                match replis.TryFind v.Son with
+                | Some repli when not (gardes.Contains(synthe v)) -> Map.add (nomVoix v) repli sons
+                | _ -> sons)
 /// Voix d'un MIDI avec les sons de son descriptif.
 let voixPour racineBanque midi = voixAvec Map.empty racineBanque midi
 

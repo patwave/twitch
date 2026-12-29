@@ -67,11 +67,11 @@ Entrée, UDP 9000 :
 | `/lecteur/soundfont` | `i` 0 / 1, `s` fichier | déclare la soundfont 0 ou 1 (cherchée dans `stream-midi/soundfonts` par le `declare`) ; chaque voix qui la prend l'ouvre dans sa propre `[sfont~]` à `/lecteur/voix` (une copie en mémoire par voix : FluidR3 pèse 141 Mo) ; `bank play` les envoie au démarrage |
 | `/lecteur/voix` | `i` canal, `i` programme (0-127 ; le F# compte en GM 1-128 et retire 1), `i` banque, `s` nom, `i` soundfont 0 / 1, ou 2 pour le `sfz~` de la voix | instrument d'une voix (après `charger`) |
 | `/lecteur/sfz` | `i` canal, `s` fichier `.sfz` | charge un instrument SFZ dans le `sfz~` de la voix (cherché par le `declare`, comme les soundfonts) ; à envoyer avant `/lecteur/voix … 2` |
-| `/lecteur/plugin` | `i` boîte 1 à 7, `s` chemin du plugin, `i` attente en ms | ouvre le plugin dans une boîte VST du lecteur (`vst.pd`), dans son propre processus et sans attendre (`open -p -t … 1`) : Pd ne se fige pas. L'attente court entre l'ouverture et « prêt » : 4000 pour le Ravel, qui ne sonne que 3 s après, 500 pour un synthé. Déjà ouvert, sans effet. Jamais `-e` avec `-p` : Pd en meurt (mesuré, vstplugin~ 0.6.2, Ravel) |
+| `/lecteur/plugin` | `i` boîte 1 à 16, `s` chemin du plugin, `i` attente en ms | ouvre le plugin dans une boîte VST du lecteur (`vst.pd`), dans son propre processus et sans attendre (`open -p -t … 1`) : Pd ne se fige pas. L'attente court entre l'ouverture et « prêt » : 4000 pour le Ravel, qui ne sonne que 3 s après, 500 pour un synthé. Déjà ouvert, sans effet. Jamais `-e` avec `-p` : Pd en meurt (mesuré, vstplugin~ 0.6.2, Ravel) |
 | `/lecteur/prepare` | les mêmes que `/lecteur/plugin` | la même chose dans la platine au repos : le serveur y ouvre les plugins du morceau suivant pendant que l'autre joue |
 | `/lecteur/preload` | les mêmes que `/lecteur/plugin` | la même chose dans les deux platines : le serveur ouvre ainsi au lancement le piano et les sons marqués `preload` au catalogue, et les redemande toutes les 10 s au cas où `stream.pd` se rouvre |
 | `/lecteur/plugins` | — | répond `/lecteur/plugins.ready` quand aucun plugin de la platine n'est en train de s'ouvrir. Sans réponse en 300 ms (4 s quand ce ne sont que des synthés), le serveur joue ce morceau avec le son libre de remplacement (`fallback` du catalogue) ; `bank play` attend |
-| `/lecteur/vst` | `i` canal, `i` boîte 1 à 7 | la voix joue par cette boîte (un `/lecteur/sfz` la ramène à son `sfz~`) ; plusieurs voix peuvent prendre la même : les deux mains d'un piano. Un synthé ne joue qu'une note à la fois : le serveur donne une boîte à chaque voix. Une touche ne se lâche que quand aucune voix ne la tient ; au repos du lecteur, la boîte relâche tout (contrôleurs 64 à 0 puis 123 : le Ravel n'écoute ni 120 ni 121, mesuré) ; une voix qui relève la pédale la relève pour le piano, qui la reprend si une autre la tient encore ; salle, compression et place valent pour la boîte. À envoyer avant `/lecteur/voix … 2` |
+| `/lecteur/vst` | `i` canal, `i` boîte 1 à 16 | la voix joue par cette boîte (un `/lecteur/sfz` la ramène à son `sfz~`) ; plusieurs voix peuvent prendre la même : les deux mains d'un piano. Un synthé ne joue qu'une note à la fois : le serveur donne une boîte à chaque voix. Une touche ne se lâche que quand aucune voix ne la tient ; au repos du lecteur, la boîte relâche tout (contrôleurs 64 à 0 puis 123 : le Ravel n'écoute ni 120 ni 121, mesuré) ; une voix qui relève la pédale la relève pour le piano, qui la reprend si une autre la tient encore ; salle, compression et place valent pour la boîte. À envoyer avant `/lecteur/voix … 2` |
 | `/lecteur/touche` | `i` canal, `i` pas de vélocité | force des notes d'une voix dans sa boîte : le niveau d'une main par rapport à l'autre |
 | `/lecteur/vstpreset` | `i` boîte, `s` fichier de preset | `program_read` : réglage du plugin, lu dès qu'il est ouvert |
 | `/lecteur/vstparam` | `i` boîte, `i` numéro du paramètre, `f` valeur 0 à 1 | `param_set` : tourne un bouton du plugin sous la note tenue, que relire un preset couperait |
@@ -93,7 +93,19 @@ Entrée, UDP 9000 :
 | `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |
 | `/sortie/compression` | `i` seuil en dB, `i` ratio | compresseur du mélange (`else/compress~`, les deux canaux) ; au chargement −3 dB et 20 : un limiteur, que la musique de la banque (environ −29 dBFS efficaces) n'atteint presque jamais. Pour entendre une compression : seuil vers −35 à −25 dB |
 
-Sortie, UDP 9011 (9001 est le port OSC de Flash Guard dans OBS) : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en réponse au ping.
+Sortie, UDP 9011 (9001 est le port OSC de Flash Guard dans OBS) : `/lecteur/fin` à la fin du fichier, `/lecteur/pret` en réponse au ping,
+`/sortie/load` chaque seconde (`f` charge du calcul du son en %, `f` pire bloc en %, `f` retard sur le temps réel en ms), affichée au dock.
+
+## Charge du calcul du son
+
+`dsp.load.pd`, dans `[sortie]`, chronomètre chaque bloc de 64 échantillons du début du calcul jusqu'à la sortie (`dsp.end~.pd_lua`, demande
+pdlua). L'écart entre deux blocs ne dit rien : la carte son réveille Pd à chaque bloc, il vaut toujours 1,33 ms.
+Mesuré le 2026-12-29 (Mac M2, 48 kHz) :
+
+- aucune coupure jusqu'à 98 %, des pertes dès 100 %, avec 50 comme avec 300 ms de tampon ;
+- la même musique peut coûter presque deux fois plus quand macOS ralentit Pd : garder de la marge, viser 70 % au plus ;
+- concerto de Beethoven III : 48 % en samples (54 au pire), 27 % avec 13 voix sur 13 synthés différents (35 au pire, plus 0,7 cœur pour les synthés) ;
+- synthés Wright seuls : 72 ouverts, quatre notes tenues chacun, 5 % et aucune coupure (ils calculent sur les autres cœurs), 31 Mo chacun.
 
 ## Pièges mesurés
 

@@ -123,6 +123,7 @@
     <span class="vol" id="volval">85</span>
     <label title="Output limiter of the Pd on this computer (-3 dB, ratio 20). Off: no compression, for comparing by ear; only the safety clip at full scale stays."><input type="checkbox" id="limiter" checked disabled> Limiter</label>
   </div>
+  <div class="load" id="dsp" hidden title="How much of its time the Pd on this computer spends computing the sound, waiting for the synths included. At 100 % the sound breaks up; the same music can cost more when the computer slows its processor down."></div>
   <!-- trois vues : ce qui sert au direct, au travail d'un morceau, aux sons ; le lecteur au-dessus et la liste dessous ne bougent pas -->
   <div class="tabs" role="tablist">
     <button role="tab" data-tab="stream">Stream<span id="trouble" title="The chat or the server needs a look" hidden> ●</span></button>
@@ -1038,6 +1039,20 @@ for (const [id, step] of [['audiodown', -50], ['audioup', 50]]) $(id).onclick = 
 };
 audioCall();
 setInterval(audioCall, 5000);
+
+// charge du calcul du son du Pd de ce poste (pd/dsp.load.pd) : à 100 % le son se troue
+function renderDsp(d) {
+  const box = $('dsp'), playing = d && d.load !== null;
+  box.hidden = !d || (!playing && !d.dropouts);
+  if (box.hidden) return;
+  const value = v => `<b class="${level(v, 70, 90)}">${Math.round(v)} %</b>`;
+  box.innerHTML = (playing ? `DSP ${value(d.load)} · highest in a minute ${value(d.max)}` : 'DSP: nothing playing') +
+    ` · dropouts <b class="${d.dropouts ? 'bad' : ''}">${d.dropouts}</b>` +
+    (d.dropouts ? ` (${Math.round(d.lostMs)} ms lost, last at ${new Date(d.lastAt).toLocaleTimeString()})` : '');
+}
+const dspCall = () => fetch('/api/dsp-load').then(r => r.ok ? r.json() : null).then(renderDsp).catch(() => renderDsp(null));
+dspCall();
+setInterval(dspCall, 1000);
 
 // limiteur de sortie du Pd de ce poste : coupé, il le reste d'un morceau à l'autre
 const limiterCall = (query, method) => fetch('/api/limiter' + (query || ''), { method: method || 'GET' })

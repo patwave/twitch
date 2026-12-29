@@ -1165,12 +1165,13 @@ type Place =
     /// ne pas partir : la lecture est annulée
     | Abandon
 
-/// Boîtes VST du lecteur (pd/lecteur.pd) : sept emplacements par platine, où s'ouvrent les plugins du morceau, quel que soit leur nombre au
+/// Boîtes VST du lecteur (pd/lecteur.pd, le même nombre) : autant d’emplacements par platine, où s'ouvrent les plugins du morceau, quel que soit leur nombre au
 /// catalogue. Un piano est commun aux voix qui le jouent (ses deux mains) ; un synthé a ses réglages (et le Moog une seule note à la fois),
 /// donc chaque voix a le sien. Un plugin garde sa boîte d'un morceau à l'autre, et d'un runAvec à l'autre, jusqu'à ce qu'un autre en ait besoin.
 type private Boite = { Plugin: string; Preset: string; Voix: string }   // Voix : "" si le plugin est commun
-let private boites : Boite option [][] = Array.init 2 (fun _ -> Array.create 7 None)   // par platine
-let private derniersUsages : int64 [][] = Array.init 2 (fun _ -> Array.zeroCreate 7)
+let private nombreBoites = 16
+let private boites : Boite option [][] = Array.init 2 (fun _ -> Array.create nombreBoites None)   // par platine
+let private derniersUsages : int64 [][] = Array.init 2 (fun _ -> Array.zeroCreate nombreBoites)
 let mutable private usages = 0L
 /// La platine qui reçoit les commandes, comme dans stream.pd ; l'autre se prépare par /lecteur/prepare.
 let mutable private cote = 0
@@ -1236,7 +1237,7 @@ let private respirerSynthes (voix: Voix[]) (chemin: string) =
     Midi.ecrire sortie (SynthTone.respirer canaux (Midi.lire chemin))
     sortie
 
-/// Donne à chaque plugin de ces voix une boîte de cette platine. Au-delà de sept à la fois, le reste joue dans la dernière boîte.
+/// Donne à chaque plugin de ces voix une boîte de cette platine. Au-delà de nombreBoites à la fois, le reste joue dans la dernière boîte.
 let private attribuerBoites (cote: int) (voix: Voix[]) =
     let boites, derniersUsages = boites[cote], derniersUsages[cote]
     let voulus = voix |> Array.filter (fun v -> v.Rendu.Vst <> "") |> Array.map boiteVoulue |> Array.distinct
@@ -1273,6 +1274,9 @@ exception ErreurLecture of message: string * code: int
 /// Limiteur de sortie, coupé depuis le dock (osc/src/Limiter.fs) : le ratio devient 1, sans toucher aux réglages de bank play.
 let mutable limiteur = true
 let compressionSortie (seuil: int) (ratio: int) = [ I seuil; I (if limiteur then ratio else 1) ]
+
+/// Mesure de pd/dsp.load.pd, une par seconde pendant qu'on joue : charge du calcul du son en %, retard sur le temps réel en ms.
+let mutable surCharge: float -> float -> unit = fun _ _ -> ()
 
 /// La vue suit le son qu'on entend : ses changements passent par une file, exécutés `retardVue` ms plus tard (le
 /// tampon audio de Pd, « Delay » dans ses réglages audio : le son sort d'autant après avoir été calculé).
@@ -1330,7 +1334,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     let duree = opts.TryFind "--duration" |> Option.map float
     opts.TryFind "--audio-delay" |> Option.iter (fun ms -> retardVue <- max 0 (int ms))
 
-    // Retour de Pd : /lecteur/pret et /lecteur/fin, sans argument ; on ne décode que l'adresse.
+    // Retour de Pd : /lecteur/pret, /lecteur/fin…, sans argument ; /sortie/load finit par trois flottants (charge, pire bloc, retard).
     // libéré à la fin de la lecture : le serveur en enchaîne plusieurs
     // port encore pris : on insiste une seconde. Un processus lancé au même moment (gravure) peut garder une copie du
     // socket de la lecture précédente un court instant ; un suiveur ratait alors le début du morceau (2026-12-21).
@@ -1366,6 +1370,9 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                     if adresse = "/lecteur/pret" then pretRecu.Set() |> ignore
                     if adresse = "/lecteur/plugins.ready" then pluginsPrets.Set() |> ignore
                     if adresse = "/lecteur/demarre" then pdRelance.Set() |> ignore
+                    if adresse = "/sortie/load" && paquet.Length >= 36 then
+                        let nombre k = float (Buffers.Binary.BinaryPrimitives.ReadSingleBigEndian(ReadOnlySpan(paquet, paquet.Length - 12 + 4 * k, 4)))
+                        surCharge (nombre 0) (nombre 2)
                 with _ -> ()), IsBackground = true)
     ecoute.Start()
     // en fin de lecture (ou sur erreur) : arrêter l'écoute avant de fermer le socket (use retour, plus haut)
@@ -1449,6 +1456,12 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         envoyerPreset v tone
 
     let replis = lireReplis racine
+    /// Sur un poste qui ne tient pas tous les synthés du morceau, les moins en vue jouent leur remplaçant.
+    let limiter (midi: string) (sons: Map<string, string>) =
+        let permis = limiterSynthes limiteSynthes racine midi sons
+        for KeyValue(voix, son) in permis do
+            if sons.TryFind voix <> Some son then printfn "   %s plays %s: this machine allows %d synths in a piece" voix son (defaultArg limiteSynthes 0)
+        permis
     /// Un plugin met des secondes à charger ses sons (Ravel : une quinzaine la première fois). Pas prêt sur la platine qui va jouer :
     /// ce morceau joue le son libre qui le remplace, et part à l'heure ; le plugin finit de s'ouvrir pour la suite.
     /// Des synthés seuls s'attendent un peu (le plus lent, le Moog, s'ouvre en 2 à 3 s, mesuré), et d'habitude `preparerSuite` les a déjà ouverts ;
@@ -1509,9 +1522,10 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         // changer depuis (s répété sans bank run donnait 1,3 × 1,3 × 1,3) ; None : inconnu, on n'enregistre pas
         let echelleEntendue = if midi = partition then None else Banque.Etapes.echelleJouee racine partition
         // réglages en cours : son et volume de chaque voix, modifiables pendant la lecture
-        let sonsDemandes = seance.Sons partition
+        let sonsVoulus = seance.Sons partition
+        let sonsDemandes = limiter midi sonsVoulus
         let sonsChoisis = sonsPrets sonsDemandes (seance.Dosages partition) midi
-        let mutable sonsEntendus = sonsDemandes   // un changement en route les remplace
+        let mutable sonsEntendus = sonsVoulus   // un changement en route les remplace
         let mutable dosages = seance.Dosages partition
         let dosageDe (v: Voix) = dosages.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre
         let voix = ref (voixAvecParties sonsChoisis (partiesReglees dosages) racine midi |> List.map (fun v -> intentionsAvec (dosageDe v) v) |> Array.ofList)
@@ -1865,7 +1879,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                     let midi, sons = ensuite.Value
                     // la musique ne dépend pas de cette avance : au pire, le morceau suivant ouvre ses plugins lui-même
                     try
-                        let voix = voixAvec sons racine midi |> List.filter (fun v -> v.Rendu.Vst <> "") |> Array.ofList
+                        let voix = voixAvec (limiterSynthes limiteSynthes racine midi sons) racine midi |> List.filter (fun v -> v.Rendu.Vst <> "") |> Array.ofList
                         if voix.Length > 0 then
                             preparerPlugins pd voix
                             printfn "   next, %s: %s" (Path.GetFileNameWithoutExtension midi) (voix |> Array.distinctBy boiteVoulue |> Array.countBy (fun v -> v.Rendu.Vst) |> Array.map (fun (p, n) -> sprintf "%s x%d" p n) |> String.concat ", ")
@@ -1999,7 +2013,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 | Some(Changer(sons, voulus)) ->
                     let avant, dosagesAvant = Array.copy voix.Value, dosages
                     dosages <- voulus
-                    let nouvelles = voixAvecParties sons (partiesReglees voulus) racine midi |> List.map (fun v -> intentionsAvec (dosageDe v) v) |> Array.ofList
+                    let nouvelles = voixAvecParties (limiter midi sons) (partiesReglees voulus) racine midi |> List.map (fun v -> intentionsAvec (dosageDe v) v) |> Array.ofList
                     voix.Value <- nouvelles
                     if seule <> "" then isoler ()   // un passage de plus ou de moins change les canaux
                     if relayer None then
@@ -2210,7 +2224,7 @@ let prechauffer (racine: string) (hote: string) (port: int) =
 /// Ouvre d'avance les plugins de ce morceau avec ces sons, sur la platine qui va jouer : choisis dans le dock quand rien ne joue, ils sont
 /// prêts au départ.
 let ouvrirDAvance (racine: string) (hote: string) (port: int) (sons: Map<string, string>) (midi: string) =
-    let voix = voixAvec sons racine midi |> List.filter (fun v -> v.Rendu.Vst <> "") |> Array.ofList
+    let voix = voixAvec (limiterSynthes limiteSynthes racine midi sons) racine midi |> List.filter (fun v -> v.Rendu.Vst <> "") |> Array.ofList
     if voix.Length > 0 then preparerPlugins (Sender(hote, port)) voix
 
 /// Rien ne suit : chaque platine relâche ses notes, finit de résonner, puis cesse de calculer. Sans cela, la dernière à avoir joué

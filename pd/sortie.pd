@@ -1,5 +1,5 @@
 #N canvas 0 50 520 280 12;
-#X text 10 5 sortie <stream> : gain de 10 dB \, limiteur et out~ — Pd 0.55-1 — v4;
+#X text 10 5 sortie <stream> : gain de 10 dB \, limiteur et out~ — Pd 0.55-1 — v5;
 #X obj 10 30 inlet~;
 #X obj 300 30 inlet~;
 #X obj 10 105 else/compress~ -3 20 1 100 0 64;
@@ -19,11 +19,14 @@
 #X connect 13 0 4 0;
 #X connect 3 0 5 0;
 #X connect 4 0 6 0;
-#X connect 5 0 8 0;
-#X connect 6 0 8 1;
 #X connect 7 0 8 0;
 #X connect 9 0 10 0;
 #X connect 10 0 11 0;
 #X connect 11 0 3 0;
 #X connect 11 1 4 0;
 #X coords 0 -1 1 1 94 51 2 10 205;
+#X obj 300 155 dsp.load;
+#X obj 300 180 s \$1.dsp.load;
+#X connect 5 0 14 0;
+#X connect 6 0 14 0;
+#X connect 14 0 15 0;

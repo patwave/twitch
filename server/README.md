@@ -15,6 +15,8 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
   (`fallback` dans `instrumentation.toml` : le Ravel devient le Salamander) ; `BANK_VST=false` : aucun plugin. Il leur faut un écran, même
   virtuel (Xvfb, lancé par `music.sh`). Mesuré sur Oracle le 2026-12-28 : quatre Moog, 42 % d'un cœur et 240 Mo ; huit, environ un cœur.
   Ils se compilent sur le Mac (Docker), `server/build-synth.sh moog` ou `wurlitzer`, puis se recopient dans `~/twitch/server/vst3`.
+- **Synthés par morceau** : quatre par cœur du conteneur (`cpuset`) en plus de celui de Pd, donc quatre avec deux cœurs, huit avec trois. Au-delà, les voix
+  les moins en vue jouent leur repli. Le compte se fait au lancement ; `SYNTH_LIMIT` l'impose. Aucune limite sur un poste sans `BANK_VST` (le Mac).
 - **Pas de gravure** (`ENGRAVE=false`) : LilyPond n'est pas installé ; la partition reste sur le Mac.
   Pour que la vue du serveur trouve les partitions : `bank scores <dossier>` sur le Mac (une dizaine de Mo pour 63 mouvements), copié dans
   `/root/.local/share/bank-score/svg` du conteneur (pas encore monté). Le serveur les reconnaît tant que sa banque a les mêmes sources.
