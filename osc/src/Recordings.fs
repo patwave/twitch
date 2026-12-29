@@ -78,7 +78,7 @@ let isClosed (path: string) =
     with _ -> false
 
 /// ffmpeg, au plus bas de la priorité et sur un seul fil : la musique passe avant. Rend ce qu'il a écrit sur la sortie d'erreur.
-let private ffmpeg (args: string list) =
+let ffmpeg (args: string list) =
     let info = ProcessStartInfo("nice", RedirectStandardError = true, RedirectStandardInput = true)
     for a in [ "-n"; "19"; "ffmpeg"; "-hide_banner"; "-nostdin"; "-nostats"; "-y"; "-threads"; "1"; "-filter_threads"; "1" ] @ args do info.ArgumentList.Add a
     use p = Process.Start info
@@ -107,8 +107,8 @@ let encode (wav: string) (mp3: string) (t: Tags) =
 
 type private Take = { Id: int; Path: string; Tags: Tags }
 
-/// Les enregistrements, dans `folder` : A<numéro>.mp3, gardés `keep`. `still` : cet arrangement existe-t-il encore ?
-type Library(folder: string, keep: TimeSpan, still: int -> bool) =
+/// Les enregistrements, dans `folder` : A<numéro>.mp3, gardés `keep`. `still` : cet arrangement existe-t-il encore ? `fini` : le WAV, avant de l'encoder.
+type Library(folder: string, keep: TimeSpan, still: int -> bool, fini: string -> unit) =
     let verrou = obj ()
     let mutable enCours: Take option = None
     let encodage = new SemaphoreSlim(1)   // un seul à la fois
@@ -138,6 +138,7 @@ type Library(folder: string, keep: TimeSpan, still: int -> bool) =
                 let fin = DateTime.UtcNow.AddSeconds 60.0
                 while not (isClosed t.Path) && DateTime.UtcNow < fin do Thread.Sleep 500
                 if not (isClosed t.Path) then failwith "Pd did not finish the file"
+                fini t.Path
                 let partiel = t.Path + ".mp3"
                 try
                     encode t.Path partiel t.Tags

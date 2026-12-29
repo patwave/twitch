@@ -365,6 +365,7 @@ let private rattrapageMax = 0.02
 /// Démarre le suiveur : joue ce que le cerveau joue, sur le Pd de ce poste. Ne rend jamais la main au cerveau
 /// pour le son : une coupure de la liaison laisse le mouvement en cours continuer jusqu'à sa fin.
 let suivre (config: Config) =
+    let niveaux = Levels.Book config.StateDir
     let racine = Lieux.racine (if config.Music.Bank = "" then None else Some config.Music.Bank)
     View.demarrer false config.Music.ScorePort |> ignore
     Player.lirePartitions racine
@@ -449,7 +450,8 @@ let suivre (config: Config) =
                 envoyer {| ``type`` = "ready"; play = play; ok = true |}
                 printfn "session: ready for %s" mvt
               Place = (fun _ t -> place l t)
-              Record = fun _ -> "" }   // c'est le cerveau qui enregistre
+              Gain = fun partition signature -> niveaux.Gain((Path.GetFileName partition).Replace(".played.mid", ".mid"), signature)   // les mesures de ce poste
+              Record = fun _ _ -> "" }   // c'est le cerveau qui enregistre
         let publier (p: Player.Etat) =
             if p.Mouvement <> "" then
                 if l.Etat.IsNone then l.Depart <- DateTime.UtcNow

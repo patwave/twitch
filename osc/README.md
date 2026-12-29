@@ -108,6 +108,11 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `GET /api/audio-delay`, `POST /api/audio-delay?ms=300` | tampon audio du Pd de ce poste : gardé dans `state/audio-delay-ms`, donné à Pd par le script OBS à son ouverture (`-audiobuf`), et la partition est retardée d'autant |
 | `GET /api/limiter`, `POST /api/limiter?on=false` | limiteur de sortie du Pd de ce poste (case « Limiter » du dock) : coupé, le ratio passe à 1 tout de suite et le reste aux morceaux suivants, choix gardé dans `state/limiter` ; l'écrêtage à −0,2 dB de `pd/sortie.pd` ne se coupe pas |
 
+Volume d'ensemble des morceaux (`src/Levels.fs`) : une version jouée du début à la fin, sans pause ni réglage en route, est mesurée (EBU R128, `ffmpeg`) ; à partir de
+la lecture suivante elle part à un volume fixe, de −10 à +10 dB. Moyenne visée : de −24 LUFS pour la partition la plus calme à −19 pour la plus forte, sans que ses 400 ms
+les plus fortes dépassent −20 à −12 LUFS (même échelle) ni sa crête 0 dB. Changer un son, un volume ou la salle la fait mesurer de nouveau ; en attendant, elle prend le volume d'une version
+déjà mesurée du même morceau. Mesures dans `state/levels.json`, un fichier WAV provisoire dans `state/takes` ; un suiveur les lit sans en faire.
+
 ---
 
 ## Créer l'application sur dev.twitch.tv

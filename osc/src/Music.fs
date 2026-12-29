@@ -271,6 +271,7 @@ type Service(config: Config, racine: string) =
     // le lecteur annonce le fichier joué : la version interprétée si elle existe
     let joue (m: Doctor.Mouvement) = if File.Exists(Lieux.joue m.Mid) then Lieux.joue m.Mid else m.Mid
     let mutable relaisVers: Arrangements.Arrangement option option = None   // changement demandé en route
+    let niveaux = Levels.Book config.StateDir
     // les arrangements à télécharger (DOWNLOADS=true) ; un plugin fermé interdit de distribuer ce qu'il joue
     let enregistrements =
         if not config.Downloads then None
@@ -278,10 +279,12 @@ type Service(config: Config, racine: string) =
             eprintfn "downloads: off, they need BANK_VST to name the free plugins, or false (what a closed plugin plays cannot be redistributed)"
             None
         else
-            let l = Recordings.Library(Path.Combine(config.StateDir, "downloads"), TimeSpan.FromDays 7.0, fun id -> (arrangements.Find id).IsSome)
+            let l = Recordings.Library(Path.Combine(config.StateDir, "downloads"), TimeSpan.FromDays 7.0, (fun id -> (arrangements.Find id).IsSome), niveaux.Shared)
             printfn "downloads: arrangements are recorded as they play, kept 7 days"
             Some l
-    let jeter (pourquoi: string) = enregistrements |> Option.iter (fun l -> l.Drop pourquoi)
+    let jeter (pourquoi: string) =
+        niveaux.Drop()
+        enregistrements |> Option.iter (fun l -> l.Drop pourquoi)
     let mutable passagesJoues = "", ([]: (int * int * float) list)   // fichier joué, puis rang, tick et position (s) de ses passages
     /// Passages d'un fichier joué, par ordre d'entrée : rang, tick, position dans le fichier. Les mesures d'un passage sont celles de
     /// la partition gravée, pas toujours celles que compte le MIDI (cadences) : on passe par Excerpt.barStarts.
@@ -471,6 +474,7 @@ type Service(config: Config, racine: string) =
             elif p.Mouvement <> "" && p.Vitesse <> tempoGarde (if p.Mesure = -1 && not p.Enchaine then prepare else entendu) then jeter "played at another speed"
             // joué jusqu'au bout, et toujours tel qu'il est enregistré ?
             elif p.Enchaine then
+                if p.Position >= origine + longueur - 1.0 then niveaux.Complete()
                 match enregistrements, entendu with
                 | Some l, Some a when p.Position >= origine + longueur - 1.0
                                       && (match arrangements.Find a.Id with Some x -> x.Sounds = a.Sounds && x.Mix = a.Mix && x.Speed = a.Speed | None -> false) -> l.Complete()
@@ -724,17 +728,32 @@ type Service(config: Config, racine: string) =
                 while not arretDemande && passageEnBoucle.IsNone && DateTime.UtcNow - finEntendue < TimeSpan.FromMilliseconds(float config.Music.GapMs) do Thread.Sleep 20
                 hub.Pret(fun () -> arretDemande))
               Place = (fun _ _ -> hub.Place(fun () -> arretDemande))
-              Record = fun partition ->
-                match enregistrements, prepare with
-                | Some l, Some a when bornes = "" && not (Arrangements.estEssai a.Id) && etat.SoloMovement <> partitionDe partition && tempoDe (partitionDe partition) prepare = tempoGarde prepare ->
+              Gain = fun partition signature -> niveaux.Gain(partitionDe partition, signature)
+              Record = fun partition signature ->
+                let telechargement =
+                    match enregistrements, prepare with
+                    | Some l, Some a when bornes = "" && not (Arrangements.estEssai a.Id) && etat.SoloMovement <> partitionDe partition && tempoDe (partitionDe partition) prepare = tempoGarde prepare ->
+                        try
+                            match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = cle partition) |> Option.map (fun m -> Recordings.tagsFor racine m a.Sounds (arrangements.Credits a)) with
+                            | Some(Ok tags) -> l.Begin(a.Id, tags)
+                            | Some(Error pourquoi) -> printfn "downloads: A%d is not recorded, %s" a.Id pourquoi; ""
+                            | None -> ""
+                        // la musique ne dépend pas des téléchargements
+                        with e -> eprintfn "downloads: %s" e.Message; ""
+                    | _ -> ""
+                // le volume de cette version : mesuré à sa première lecture entière
+                let nom = partitionDe partition
+                if bornes <> "" || etat.SoloMovement = nom && etat.SoloVoice <> "" then telechargement
+                else
                     try
-                        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = cle partition) |> Option.map (fun m -> Recordings.tagsFor racine m a.Sounds (arrangements.Credits a)) with
-                        | Some(Ok tags) -> l.Begin(a.Id, tags)
-                        | Some(Error pourquoi) -> printfn "downloads: A%d is not recorded, %s" a.Id pourquoi; ""
-                        | None -> ""
-                    // la musique ne dépend pas des téléchargements
-                    with e -> eprintfn "downloads: %s" e.Message; ""
-                | _ -> "" }
+                        let fichier = Lieux.joue partition
+                        let fichier = if File.Exists fichier then fichier else partition
+                        let originale = prepare.IsNone
+                        if telechargement = "" then niveaux.Begin(nom, signature, originale, fichier)
+                        else
+                            niveaux.Share(nom, signature, originale, fichier, telechargement)
+                            telechargement
+                    with e -> eprintfn "levels: %s" e.Message; telechargement }
         /// Un silence (après une erreur), interrompu par Stop ou par une nouvelle lecture.
         let silence () =
             let fin = DateTime.UtcNow.AddSeconds(float config.Music.SilenceSeconds)

@@ -1213,8 +1213,20 @@ type Seance =
       Annoncer: string -> unit
       Pret: string -> unit
       Place: string -> DateTime -> Place
-      /// Au départ d'un morceau joué depuis son début (partition) : le fichier WAV où Pd écrit cette platine, "" : aucun
-      Record: string -> string }
+      /// Volume d'ensemble de cette partition, en dB, d'après la signature de la version (signatureDe)
+      Gain: string -> string -> float
+      /// Au départ d'un morceau joué depuis son début (partition, signature) : le fichier WAV où Pd écrit cette platine, "" : aucun
+      Record: string -> string -> string }
+
+/// Ce qui change le niveau d'une version, en une empreinte : notes, voix et leurs sons, presets, mixage, salle.
+let private signatureDe (racine: string) (midi: string) (voix: Voix[]) (dosages: Map<string, Dosage>) (salle: string) =
+    use h = Security.Cryptography.IncrementalHash.CreateHash Security.Cryptography.HashAlgorithmName.SHA256
+    h.AppendData(File.ReadAllBytes midi)
+    h.AppendData(Text.Encoding.UTF8.GetBytes(Text.Json.JsonSerializer.Serialize((voix, dosages, salle))))
+    for v in voix do
+        let preset = Path.Combine(racine, v.Rendu.Preset)
+        if v.Rendu.Vst <> "" && File.Exists preset then h.AppendData(File.ReadAllBytes preset)
+    Convert.ToHexString(h.GetHashAndReset()).Substring(0, 24)
 
 /// État de la lecture, publié à chaque changement (mouvement, mesure, pause, volume, fin).
 type Etat =
@@ -1625,10 +1637,17 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
         let fichier = rendreTrilles voix.Value fichier |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value |> respirerSynthes voix.Value
         seance.Annoncer partition
+        let signature () = signatureDe racine midi voix.Value dosages salle.Cle
+        /// Le volume d'ensemble de la version : fixé au départ, il ne bouge pas pendant qu'on l'entend.
+        let envoyerGain () =
+            let gain = seance.Gain partition (signature ())
+            if gain <> 0.0 then printfn "   level: %+.1f dB" gain
+            pd.Send("/lecteur/gain", [ F(float32 gain) ])
         // l'autre platine (stream.pd) : le morceau précédent joue encore pendant qu'on prépare celui-ci
         let chargement = Diagnostics.Stopwatch.StartNew()
         changerDePlatine pd
         pd.Send("/lecteur/charger", [ S fichier ])
+        envoyerGain ()
         for i in 0 .. voix.Value.Length - 1 do
             ligne i
             envoyerSon voix.Value[i]
@@ -1688,6 +1707,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts. Il efface aussi le
                         // volume et la place dans sfont~ (panic) : on les renvoie après
                         pd.Send("/lecteur/charger", [ S rendu ])
+                        envoyerGain ()
                         for v in voix.Value do
                             for c in canauxDe v do
                                 pd.Send("/lecteur/voix", [ I c; I (v.Rendu.Programme - 1); I v.Rendu.Banque; S v.Nom; I (indiceSoundfont v.Rendu) ])
@@ -1724,7 +1744,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             | En p when p > departSecondes + 0.05 ->
                 rejoindre None place |> Option.map (fun (s, m) -> printfn "   joined at bar %d" m; s)
             | En _ | Libre ->
-                (match seance.Record partition with "" -> () | fichier -> pd.Send("/lecteur/record", [ S fichier ]))
+                (match seance.Record partition (signature ()) with "" -> () | fichier -> pd.Send("/lecteur/record", [ S fichier ]))
                 // le précédent relâche ses notes et finit de résonner dans sa salle, sous le début de celui-ci
                 pd.Send("/lecteur/release", [])
                 finRecue.Reset() |> ignore
@@ -2251,7 +2271,7 @@ let run racine partitions opts interactif lire publier =
             s.Split([| ',' |], StringSplitOptions.RemoveEmptyEntries)
             |> Array.map (fun c -> match c.Split '=' with [| v; son |] -> v.Trim(), son.Trim() | _ -> echouer 2 "--sound %s: expected <voice>=<sound>" c)
             |> Map.ofArray
-    runAvec { Relais = ignore; Inserer = (fun () -> None); Ensuite = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Vitesse = (fun _ -> None); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Record = fun _ -> "" } racine partitions opts interactif lire publier
+    runAvec { Relais = ignore; Inserer = (fun () -> None); Ensuite = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Vitesse = (fun _ -> None); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Gain = (fun _ _ -> 0.0); Record = fun _ _ -> "" } racine partitions opts interactif lire publier
     // n sur le dernier morceau : personne ne prend la suite
     let texte k d = opts |> Map.tryFind k |> Option.defaultValue d
     endormir (texte "--host" "127.0.0.1") (int (texte "--port" "9000"))
