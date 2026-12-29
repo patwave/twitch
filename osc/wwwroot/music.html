@@ -575,7 +575,7 @@ const PLAYING = [
 ].map(k => ({ ...k, playing: true, min: 0, max: v => v.play.max, text: n => n + ' %' }));
 // Son d'un synthé, en écarts autour de son preset (bank/SynthTone.fs) ; on l'entend en tirant le curseur.
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
-const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0 };
+const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0, box: 0, chiff: 0, breath: 0, tremoloRate: 0, church: 0 };
 const MOOG_TONE = [
   { key: 'brightness', name: 'Brightness', min: -100, text: signed, title: 'Dark to bright: the filter' },
   { key: 'attack', name: 'Attack', min: -100, text: signed, title: 'Sharp to soft: how slowly a note comes in' },
@@ -593,7 +593,16 @@ const WURLITZER_TONE = [
   { key: 'amp', name: 'Amp volume', min: -100, text: signed, title: 'The volume knob of the instrument itself: it changes the loudness, and high it distorts on strong notes. Volume above only changes the loudness' },
   { key: 'correction', name: 'Correction', min: 0, max: 1, text: n => n ? 'on' : 'off', title: 'Adjusts each note to recordings of a real Wurlitzer; heard on the next notes' },
 ];
-const TONES = { moog: MOOG_TONE, wurlitzer: WURLITZER_TONE };
+const ORGAN_TONE = [
+  { key: 'box', name: 'Expression box', min: 0, text: n => n ? n + ' % closed' : 'open', title: 'The shutters in front of the pipes: closed, the sound is softer and darker' },
+  { key: 'brightness', name: 'Brightness', min: -100, text: signed, title: 'Round to edgy: how the pipes are voiced' },
+  { key: 'chiff', name: 'Pipe attack', min: -100, text: signed, title: 'The small puff as a pipe starts to speak' },
+  { key: 'breath', name: 'Breath', min: -100, text: signed, title: 'The air heard in the held notes' },
+  { key: 'tremolo', name: 'Tremulant', min: -100, text: signed, title: 'How deep the wind trembles; at 0, as in the preset' },
+  { key: 'tremoloRate', name: 'Tremulant speed', min: -100, text: signed, title: 'How fast the wind trembles' },
+  { key: 'church', name: 'Church', min: 0, text: n => n ? n + ' %' : 'off', title: 'A church of its own, on top of the hall of the piece' },
+];
+const TONES = { moog: MOOG_TONE, wurlitzer: WURLITZER_TONE, organ: ORGAN_TONE };
 const LFO_TARGETS = [['pitch', 'pitch (vibrato)'], ['brightness', 'brightness (wah)'], ['volume', 'volume (tremolo)']];
 const toneOf = v => v.mix.tone || v.tone || TONE_NEUTRAL;   // ceux de cette version, sinon ceux que le morceau garde
 const openTones = new Set();   // voix dont les réglages de son sont dépliés
@@ -644,7 +653,7 @@ $('voices').addEventListener('input', e => {
   const i = e.target;
   if (!i.dataset.tone || i.type !== 'range') return;
   dragging = true;
-  i.nextElementSibling.textContent = Object.values(TONES).flat().find(k => k.key === i.dataset.tone).text(Number(i.value));
+  i.nextElementSibling.textContent = TONES[voices.voices.find(v => v.voice === i.dataset.of).synth].find(k => k.key === i.dataset.tone).text(Number(i.value));
   if (i.dataset.tone === 'dynamics' || i.dataset.tone === 'correction') return;   // le synthé relit son preset, ce qui coupe la note : une seule fois, en lâchant
   toneLast = [i.dataset.of, mixWithTone(i.dataset.of, { [i.dataset.tone]: Number(i.value) })];
   toneTimer ??= setTimeout(() => { toneTimer = null; sendMix(...toneLast, true); }, 100);

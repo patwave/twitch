@@ -1,0 +1,24 @@
+# L'orgue Pipewright seul, tiré de Wright Instruments (MIT), dont le plugin d'origine réunit 55 instruments dans un fichier.
+# Les sources de Wright ne sont pas modifiées : synths/build-organ.sh les récupère à la version ci-dessous.
+[package]
+name = "pipewright"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wright-core = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
+wright-shell = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
+wright-keys = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
+nice-plug = { version = "=0.4.2", default-features = false, features = ["vst3", "editor"] }
+
+[workspace]
+
+# comme Wright Instruments
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

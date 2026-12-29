@@ -13,13 +13,14 @@ const NOMS = {
   'violin-section-stroke': 'Violons, archet court', 'violin-section-stroke-2': '', 'viola-section-stroke': 'Altos, archet court', 'cello-section-stroke': 'Violoncelles, archet court',
   'harpsichord': 'Clavecin', 'organ': 'Orgue', 'piano': 'Piano', 'grand-piano': 'Piano à queue', 'ravel': 'Piano de concert',
   'moog-bass': 'Moog basse', 'moog-lead': 'Moog solo', 'moog-soft': 'Moog doux', 'wurlitzer': 'Wurlitzer',
+  'organ-flutes': 'Orgue, flûtes', 'organ-cromorne': 'Orgue, cromorne', 'organ-oboe': 'Orgue, hautbois tremblant', 'organ-principal': 'Orgue, principal', 'organ-plenum': 'Orgue, grand plein jeu', 'organ-pedal': 'Orgue, pédale de 16 pieds',
   'flute': 'Flûte', 'oboe': 'Hautbois', 'clarinet': 'Clarinette', 'bassoon': 'Basson', 'french-horn': 'Cor', 'trumpet': 'Trompette', 'timpani': 'Timbales',
 };
 const MOTS = { vibraphone: 'Vibraphone', 'vibraphone-no-trem': 'Vibraphone sans trémolo', 'bowed-glass': 'Verre frotté', 'bright-saw-stack': 'Synthé brillant', 'mystery-pad': 'Nappe mystérieuse', fiddle: 'Violon folk', 'slow-strings': 'Cordes très lentes' };
 const FAMILLES = { keyboards: 'Claviers', mallets: 'Lames', strings: 'Cordes', winds: 'Vents', percussion: 'Percussions', voices: 'Voix', synths: 'Synthés', effects: 'Effets' };
 // Catégories des synthés (« Moog · bass ») ; un son de synthé garde le nom de son auteur.
 const CATEGORIES = { bass: 'basses', lead: 'solos', pads: 'nappes', strings: 'cordes', brass: 'cuivres', woodwind: 'bois', keys: 'claviers', bells: 'cloches', arpeggios: 'arpèges', drums: 'batterie', effects: 'effets' };
-const nomGroupe = g => { const [synthe, c] = g.split(' · '); return c ? `${synthe}, ${CATEGORIES[c] || c}` : synthe; };
+const nomGroupe = g => { const [nom, c] = g.split(' · '), synthe = nom === 'Organ' ? 'Orgue' : nom; return c ? `${synthe}, ${CATEGORIES[c] || c}` : synthe; };
 const nomSon = s => {
   if (NOMS[s] !== undefined) return NOMS[s];
   const court = s.replace(/^(fluidr3-gm|generaluser-gs)-([\d]+-)*/, '');
@@ -27,13 +28,22 @@ const nomSon = s => {
 };
 
 // Son d'un synthé, en écarts autour du son choisi (bank/SynthTone.fs). dynamics se règle au dock seulement : celui de la version de départ reste.
-const SON_NEUTRE = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0 };
+const SON_NEUTRE = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0, box: 0, chiff: 0, breath: 0, tremoloRate: 0, church: 0 };
 const ecart = (moins, plus) => n => !n ? 'normale' : `${n < 0 ? moins : plus} ${Math.abs(n)}`;
 // correction se règle au dock seulement, comme dynamics.
 const REGLAGES_WURLITZER = [
   ['tremolo', 'Trémolo', 0, n => n ? n + ' %' : 'aucun', 'Le balancement du vrai Wurlitzer, toujours à la même vitesse'],
   ['speaker', 'Haut-parleur', -100, n => !n ? 'normal' : n < 0 ? 'plus direct ' + -n : 'plus chaud ' + n, 'Un son direct, ou celui de ses petits haut-parleurs'],
   ['amp', 'Ampli', -100, n => !n ? 'normal' : n < 0 ? 'plus doux ' + -n : 'plus poussé ' + n, 'Son propre bouton de volume : poussé, les notes fortes saturent'],
+];
+const REGLAGES_ORGUE = [
+  ['box', 'Boîte d’expression', 0, n => n ? 'fermée à ' + n + ' %' : 'ouverte', 'Des volets devant les tuyaux : fermés, le son est plus doux et plus sombre'],
+  ['brightness', 'Brillance', -100, ecart('ronde', 'mordante')],
+  ['chiff', 'Attaque des tuyaux', -100, ecart('lisse', 'marquée'), 'Le petit souffle au début de chaque note'],
+  ['breath', 'Souffle', -100, n => !n ? 'normal' : (n < 0 ? 'moins ' : 'plus ') + Math.abs(n), 'L’air qu’on entend dans les notes tenues'],
+  ['tremolo', 'Tremblant', -100, n => !n ? 'normal' : (n < 0 ? 'plus léger ' : 'plus fort ') + Math.abs(n), 'L’air tremble, et le son avec lui'],
+  ['tremoloRate', 'Vitesse du tremblant', -100, n => !n ? 'normale' : (n < 0 ? 'plus lente ' : 'plus rapide ') + Math.abs(n)],
+  ['church', 'Église', 0, n => n ? n + ' %' : 'aucune', 'L’écho d’une église, en plus de la salle du morceau'],
 ];
 const REGLAGES = [
   ['brightness', 'Brillance', -100, ecart('sombre', 'brillante')],
@@ -134,7 +144,7 @@ async function ouvrir(movement, from, neuf, replace = false) {
 
 // ---- 2. les instruments
 const change = x => (brouillon.sounds[x.voice] || '') !== x.chosen || JSON.stringify(propre(brouillon.mix[x.voice])) !== JSON.stringify(propre(x.mix));
-const synthe = x => (voix.sounds.find(s => s.sound === (brouillon.sounds[x.voice] || x.original)) || {}).synth || '';   // 'moog', 'wurlitzer' ou ''
+const synthe = x => (voix.sounds.find(s => s.sound === (brouillon.sounds[x.voice] || x.original)) || {}).synth || '';   // 'moog', 'wurlitzer', 'organ' ou ''
 // Un établi : ce qu'on règle (sounds, mix, speed) et ce qu'on fait à chaque changement. L'atelier règle le brouillon ; le direct, ce qui joue.
 const atelier = { get reglages() { return brouillon; }, garder: () => garder(), deplies: new Set() };   // deplies : voix dont le volet du synthé est ouvert
 // Change le mixage d'une voix.
@@ -174,8 +184,9 @@ const curseursMixage = (etabli, x, ensuite) => el('div', { className: 'sliders' 
 const SYNTHES = {
   moog: { image: 'moog.webp', width: 880, height: 428, nom: 'Minimoog', dit: 'Synthétiseur des années 70', lien: 'https://github.com/idlefoundry/ca-72', logiciel: 'CA-72' },
   wurlitzer: { image: 'wurlitzer.webp', width: 880, height: 313, nom: 'Wurlitzer 200A', dit: 'Piano électrique des années 70', lien: 'https://github.com/hal0zer0/openwurli', logiciel: 'OpenWurli' },
+  organ: { image: 'organ.webp', width: 339, height: 640, nom: 'Orgue', dit: 'Orgue d’église, calculé tuyau par tuyau', lien: 'https://github.com/diellirexhaj/wright-instruments', logiciel: 'Pipewright' },
 };
-// Le volet des réglages d'un synthé (modele : 'moog', 'wurlitzer' ; '' : pas de volet), réécrit quand un choix en montre ou en cache d'autres.
+// Le volet des réglages d'un synthé (modele : 'moog', 'wurlitzer', 'organ' ; '' : pas de volet), réécrit quand un choix en montre ou en cache d'autres.
 function voletSon(etabli, x, volet, change, modele) {
   volet.hidden = !modele;
   if (!modele) { volet.replaceChildren(); return; }
@@ -201,7 +212,7 @@ function voletSon(etabli, x, volet, change, modele) {
   volet.ontoggle = () => etabli.deplies[volet.open ? 'add' : 'delete'](x.voice);
   volet.replaceChildren(
     el('summary', {}, el('img', { src: s.image, width: s.width, height: s.height, alt: '' }), el('span', {}, el('strong', {}, s.nom), el('span', { className: 'soft' }, s.dit))),
-    el('div', { className: 'sliders' }, ...(modele === 'wurlitzer' ? REGLAGES_WURLITZER : REGLAGES).map(k => bouton(k))),
+    el('div', { className: 'sliders' }, ...({ wurlitzer: REGLAGES_WURLITZER, organ: REGLAGES_ORGUE }[modele] || REGLAGES).map(k => bouton(k))),
     ...(modele === 'moog' ? [el('fieldset', {}, el('legend', {}, 'Vibration'), el('div', { className: 'sliders' }, force, ...vibre))] : []),
     el('div', { className: 'foot' }, el('p', { className: 'soft' }, 'Ici, un logiciel libre, ', el('a', { href: s.lien, target: '_blank', rel: 'noopener noreferrer' }, s.logiciel), ', imite son son.'), origine));
 }

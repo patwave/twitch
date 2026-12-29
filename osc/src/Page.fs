@@ -297,7 +297,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         // les fichiers de la page, lus une fois : aucun chemin ne vient du visiteur
         let dePage (nom: string) = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
         let arbre (nom: string) = Text.Encoding.UTF8.GetBytes(View.fichierArbre nom)
-        for nom in [ "moog.webp"; "wurlitzer.webp" ] do
+        for nom in [ "moog.webp"; "wurlitzer.webp"; "organ.webp" ] do
             let image = dePage nom
             app.MapGet("/" + nom, RequestDelegate(fun ctx ->
                 ctx.Response.ContentType <- "image/webp"
@@ -354,7 +354,8 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                 Some { Brightness = entier t "brightness"; Attack = entier t "attack"; Length = entier t "length"; Dynamics = ou "dynamics" n.Dynamics
                        Glide = entier t "glide"; LfoTarget = texte t "lfoTarget"; LfoRate = ou "lfoRate" n.LfoRate
                        LfoDepth = entier t "lfoDepth"; LfoRamp = ou "lfoRamp" n.LfoRamp; Movement = ou "movement" n.Movement
-                       Tremolo = ou "tremolo" n.Tremolo; Speaker = ou "speaker" n.Speaker; Amp = ou "amp" n.Amp; Correction = ou "correction" n.Correction }
+                       Tremolo = ou "tremolo" n.Tremolo; Speaker = ou "speaker" n.Speaker; Amp = ou "amp" n.Amp; Correction = ou "correction" n.Correction
+                       Box = ou "box" n.Box; Chiff = ou "chiff" n.Chiff; Breath = ou "breath" n.Breath; TremoloRate = ou "tremoloRate" n.TremoloRate; Church = ou "church" n.Church }
             | true, t when t.ValueKind <> JsonValueKind.Null -> raise (JsonException())
             | _ -> None
 

@@ -1,5 +1,5 @@
 #N canvas 0 50 850 440 12;
-#X text 10 5 vst <lecteur> <boite> : un plugin commun aux voix qui le prennent — Pd 0.55-1 — v5;
+#X text 10 5 vst <lecteur> <boite> : un plugin commun aux voix qui le prennent — Pd 0.55-1 — v6;
 #X obj 10 30 r \$1.vst.\$2;
 #X obj 10 55 route note;
 #N canvas 0 33 900 345 note 0;
@@ -336,11 +336,13 @@
 #X msg 10 330 0;
 #X obj 10 355 s \$0.ouverture.en.cours;
 #X obj 10 245 del 4000;
-#X text 10 270 annonce ouvert \, le Ravel charge encore ses sons (3 s mesurees), f 26;
+#X text 10 270 annonce ouvert \, le Ravel charge encore ses sons (3 s mesurees) : le delai vient du serveur, f 26;
+#X obj 190 220 r \$0.delai.pret;
 #X obj 330 85 route program_read;
 #X obj 330 110 s \$0.preset.lu;
-#X connect 2 1 19 0;
-#X connect 19 0 20 0;
+#X connect 2 1 20 0;
+#X connect 20 0 21 0;
+#X connect 19 0 17 1;
 #X connect 0 0 1 0;
 #X connect 1 0 3 0;
 #X connect 1 1 2 0;
@@ -554,3 +556,13 @@
 #X restore 740 355 pd mouvement;
 #X connect 18 1 35 0;
 #X connect 35 0 36 0;
+#X obj 830 380 route attente;
+#N canvas 0 33 260 110 attente 0;
+#X obj 10 10 inlet;
+#X msg 10 35 \$1;
+#X obj 10 60 s \$0.delai.pret;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X restore 830 405 pd attente;
+#X connect 35 1 37 0;
+#X connect 37 0 38 0;

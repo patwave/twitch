@@ -99,7 +99,18 @@ dotnet fsi bank/synthtwin.fsx <banque>/synths/<nom>.toml --listen <dossier>   # 
 
 Wurlitzer 200A (piano électrique) : [OpenWurli](https://github.com/hal0zer0/openwurli) 0.10.0, calculé, polyphonique, GPL 3. Dans son clone : `cargo xtask bundle openwurli --release`,
 puis copier `target/bundled/openwurli.vst3` dans `~/Library/Audio/Plug-Ins/VST3`. Il joue du la 1 au do 7 (notes 33 à 96) ; hors de là, une note se tait.
-Ses réglages (`synth` d'une voix) : `{ tremolo, speaker, amp, correction }`, en écarts autour de `presets/wurlitzer.vstpreset`. Chaque voix a le sien ; deux restent ouverts.
+Ses réglages (`synth` d'une voix) : `{ tremolo, speaker, amp, correction }`, en écarts autour de `presets/wurlitzer.vstpreset`. Chaque voix a le sien.
+
+Orgue à tuyaux : Pipewright 0.2.0 ([Wright Instruments](https://github.com/diellirexhaj/wright-instruments), MIT), polyphonique, compilé seul et installé par
+`synths/build-organ.sh`. Ses six sons (`organ-*`) viennent d'`organpresets.fsx`. Ses réglages : `{ box, brightness, chiff, breath, tremolo, tremolo_rate, church }`.
+
+```sh
+dotnet fsi bank/organpresets.fsx <banque>   # 20 s environ
+```
+
+Les synthés s'ouvrent à la demande : sept boîtes par platine, réutilisées ; ceux du morceau suivant s'ouvrent pendant que l'autre platine joue, et la boîte la
+plus anciennement utilisée laisse la place. `preload = N` dans un `vst` du catalogue : ouvert N fois au lancement, pour un plugin long à préparer.
+Pas prêt au départ, le remplaçant joue, et le vrai son le relaie à une barre de mesure.
 
 Presets d'usine de CA-72 : `synthpresets.fsx` les récupère tous, les met au même niveau et affiche leurs entrées de catalogue.
 

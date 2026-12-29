@@ -112,7 +112,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .soundpicker:has(.sounds) + .tone { border-top: 1px solid var(--trait); border-radius: 4px; }
 .tone summary { display: flex; align-items: center; gap: 18px; padding: 12px 16px; cursor: pointer; list-style: none; }
 .tone summary::-webkit-details-marker { display: none; }
-.tone summary img { width: 132px; height: auto; flex: none; }
+.tone summary img { width: 132px; height: auto; max-height: 124px; object-fit: contain; flex: none; }
 .tone summary > span { flex: 1; min-width: 0; }
 .tone summary strong { display: block; font-weight: 600; }
 .tone summary::after { content: "Régler ▾"; flex: none; color: var(--action); font-size: .87rem; }

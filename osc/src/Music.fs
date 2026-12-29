@@ -406,6 +406,14 @@ type Service(config: Config, racine: string) =
     let mutable tour: Doctor.Mouvement list = []
     let voirTour () = lock verrou (fun () -> (if tour.IsEmpty then tour <- parDefaut ()); tour)
     let prendreTour () = lock verrou (fun () -> (let t = voirTour () in tour <- []; t))
+    /// Ce que la liste jouera si personne ne demande rien.
+    let prochainDeFond () =
+        if not etat.Playing || (etat.Background && conversation.RefuseDepuis.IsSome) then None
+        else
+            match suite |> List.tryItem etat.Rank with
+            | Some m -> Some m
+            | None when enBoucle && not etat.Background -> List.tryHead suite
+            | None -> voirTour () |> List.tryHead |> Option.map (fun m -> m.Mid)
 
     /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours. La musique ne s'arrête jamais
     /// d'elle-même : une erreur devient un silence de SILENCE_SECONDS puis la suite repart au mouvement suivant,
@@ -642,6 +650,22 @@ type Service(config: Config, racine: string) =
                 prepare <- pris |> Option.bind fst
                 insere <- pris.IsSome
                 pris |> Option.map snd)
+              Ensuite = (fun () ->
+                // le même ordre qu'Inserer, sans rien retirer ; la musique de fond, sauf pendant un refus (le tirage se fait au départ)
+                let trouver nom = Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = nom)
+                let avec (nom: string) (arrangement: int) = trouver nom |> Option.map (fun m -> joue m, sonsDe arrangement)
+                match passageEnBoucle, demandes, arrangements.Queue with
+                | Some b, _, _ -> avec b.Movement b.Arrangement
+                | None, d :: _, _ when not arrangements.FirstIsSubmitted -> avec d.Movement d.Arrangement
+                | None, _, id :: _ -> arrangements.Find id |> Option.bind (fun a -> avec a.Movement a.Id)
+                | None, _, [] ->
+                    match (if etat.Background then conversation.Next(mouvementJoue, derniersJoues ()) else []), fil with
+                    | c :: _, _ -> avec c.Movement c.Arrangement
+                    | [], d :: _ -> avec d.Movement d.Arrangement
+                    | [], [] ->
+                        prochainDeFond () |> Option.bind (fun mid ->
+                            let nom = cle mid
+                            avec nom (versionEnBoucle nom |> Option.map (fun a -> a.Id) |> Option.defaultValue 0)))
               // demandé en premier : un morceau de la suite prend ici sa version
               Sons = fun partition ->
                 if not insere then prepare <- versionEnBoucle (partitionDe partition)
@@ -1013,13 +1037,7 @@ type Service(config: Config, racine: string) =
            trial = (arrangements.Trial |> Option.map (fun e -> box {| id = e.Id; movement = e.Movement; from = e.From |}) |> Option.toObj)
            queue = file; submitted = arrangements.FirstIsSubmitted; asked = demandes |> List.map (fun d -> { d with Then = [] }); chain = fil
            // ce que la boucle jouera si le chat ne demande rien ; inconnu pendant un refus (le tirage se fait à chaque morceau)
-           background = (if not etat.Playing || (etat.Background && conversation.RefuseDepuis.IsSome) then ""
-                         else
-                             match suite |> List.tryItem etat.Rank with
-                             | Some m -> Some m
-                             | None when enBoucle && not etat.Background -> List.tryHead suite
-                             | None -> voirTour () |> List.tryHead |> Option.map (fun m -> m.Mid)
-                             |> Option.bind (fun m -> noms.TryFind(cle m)) |> Option.defaultValue "")
+           background = (prochainDeFond () |> Option.bind (fun m -> noms.TryFind(cle m)) |> Option.defaultValue "")
            conversation = {| on = conversation.On; next = conversation.Next(mouvementJoue, derniersJoues ()); refused = conversation.Refused; unknown = conversation.Unknown |} |}
 
     /// Ce qu'on refuse, et la réponse au chat ; "" si c'était déjà refusé.

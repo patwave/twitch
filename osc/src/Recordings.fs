@@ -23,7 +23,8 @@ let private sources =
       "GeneralUser", "GeneralUser GS, S. Christian Collins"
       // la GPL couvre le synthé, pas la musique qu'on en tire
       "plugin CA-72.vst3", "CA-72, Idle Foundry (GPL 3)"
-      "plugin openwurli.vst3", "OpenWurli, hal0zer0 (GPL 3)" ]
+      "plugin openwurli.vst3", "OpenWurli, hal0zer0 (GPL 3)"
+      "plugin pipewright.vst3", "Pipewright, Wright Instruments, Dielli Rexhaj (MIT)" ]
 
 /// Ce qu'on écrit dans le fichier. License : celle de la saisie quand elle s'impose à ce qu'on en tire (CC BY-SA), sinon "".
 type Tags = { Title: string; Composer: string; Arrangers: string list; License: string; Credits: string }

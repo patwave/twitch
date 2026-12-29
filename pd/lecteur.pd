@@ -1,6 +1,6 @@
 #N canvas 135 153 990 541 12;
 #X declare -path ../../stream-midi/soundfonts;
-#X text 10 5 lecteur : MIDI → voix → sfont~ \, sfz~ ou boite VST commune \, salle commune (convolution) — Pd 0.55-1 — v23;
+#X text 10 5 lecteur : MIDI → voix → sfont~ \, sfz~ ou boite VST commune \, salle commune (convolution) — Pd 0.55-1 — v24;
 #X obj 11 45 inlet;
 #N canvas 0 33 260 173 sequence 0;
 #X obj 10 10 r \$0.sequence;
@@ -587,7 +587,7 @@
 #X obj 1160 46 route plugin;
 #N canvas 0 33 300 144 plugin 0;
 #X obj 10 10 inlet;
-#X msg 10 35 \$1 open \$2;
+#X msg 10 35 \$1 attente \$3 \, \$1 open \$2;
 #X obj 10 60 s \$0.vers.vst;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;
