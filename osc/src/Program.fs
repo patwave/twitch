@@ -241,6 +241,37 @@ let main args =
         radio.Set((match string ctx.Request.Query["on"] with "true" -> Some true | "false" -> Some false | _ -> None), number ctx "volume"))) |> ignore
     app.MapPost("/api/radio/test", radioAction (fun ctx -> radio.Test(string ctx.Request.Query["kind"]))) |> ignore
 
+    // les pièces audio, jouées par la page de présentation ; un suiveur n'en joue pas (c'est le cerveau qui fait la pause)
+    let pieces = Pieces.Service config
+    let mutable musicPlaying = fun () -> false
+    let piecesState () = {| pieces.State with here = (config.Music.Brain = ""); musicPlaying = musicPlaying () |}
+    let piecesAction (action: HttpContext -> unit) =
+        route (fun ctx ->
+            task {
+                try
+                    action ctx
+                    do! ctx.Response.WriteAsJsonAsync(piecesState ())
+                with ex ->
+                    ctx.Response.StatusCode <- 400
+                    do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+            })
+    app.MapGet("/api/pieces", piecesAction ignore) |> ignore
+    app.MapPost("/api/pieces", piecesAction (fun ctx -> number ctx "volume" |> Option.iter pieces.SetVolume)) |> ignore
+    app.MapPost("/api/pieces/play", piecesAction (fun ctx -> pieces.Ask(string ctx.Request.Query["id"], not (musicPlaying ())))) |> ignore
+    app.MapPost("/api/pieces/stop", piecesAction (fun _ -> pieces.Stop())) |> ignore
+    app.MapPost("/api/pieces/page", route (fun ctx ->
+        let q name = string ctx.Request.Query[name]
+        let position = match Double.TryParse(q "position", Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture) with | true, v -> v | _ -> 0.0
+        let play = match Int32.TryParse(q "play") with | true, v -> v | _ -> 0
+        let order = pieces.Report(q "page", (q "obs" = "true"), play, q "status", position, q "message")
+        ctx.Response.WriteAsJsonAsync {| order = Option.toObj (Option.map box order) |})) |> ignore
+    app.MapGet("/api/pieces/media/{id}", route (fun ctx ->
+        match pieces.Media(string ctx.Request.RouteValues["id"]) with
+        | Some file -> Results.File(file, Pieces.mediaType file, enableRangeProcessing = true).ExecuteAsync ctx
+        | None ->
+            ctx.Response.StatusCode <- 404
+            Task.CompletedTask)) |> ignore
+
     // relais du stream sur le serveur : diffuse en continu ; le dock peut l'arrêter et le relancer (par SSH)
     let relais = Relay.Service config
     let relaisJson (ctx: HttpContext) (e: Relay.State) =
@@ -337,9 +368,10 @@ let main args =
                 app.Map(chemin, route relayer) |> ignore
     else
         app.UseWebSockets(WebSocketOptions(KeepAliveInterval = TimeSpan.FromSeconds 5.0, KeepAliveTimeout = TimeSpan.FromSeconds 10.0)) |> ignore
-        match Music.start config applause radio with
+        match Music.start config applause radio pieces with
         | None -> ()
         | Some music ->
+            musicPlaying <- fun () -> (fst (music.Snapshot())).Playing
             // le bot répond tout de suite au premier qui parle de quelque chose, sans commenter toute la discussion
             let derniereReponse = ref DateTime.MinValue
             ecouter <- fun nom message ->

@@ -109,6 +109,7 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `GET /api/audio-delay`, `POST /api/audio-delay?ms=300` | tampon audio du Pd de ce poste : gardé dans `state/audio-delay-ms`, donné à Pd par le script OBS à son ouverture (`-audiobuf`), et la partition est retardée d'autant |
 | `GET /api/applause`, `POST /api/applause?on=true&volume=50`, `POST /api/applause/test?people=5` | applaudissements du Pd de ce poste (ligne « Applause » du dock) : marche, volume, nombre de viewers lu, essai |
 | `GET /api/radio`, `POST /api/radio?on=true&volume=50`, `POST /api/radio/test?kind=comment` | la radio, par le Pd de ce poste (ligne « Radio » du dock) : marche, volume de la voix, essai (`comment`, `aside` ou `announcement`) |
+| `GET /api/pieces`, `POST /api/pieces?volume=70`, `POST /api/pieces/play?id=…`, `POST /api/pieces/stop` | les pièces audio et les clips, joués par `stage.html` (ligne « Audio pieces » du dock) |
 | `GET /api/limiter`, `POST /api/limiter?on=false` | limiteur de sortie du Pd de ce poste (case « Limiter » du dock) : coupé, le ratio passe à 1 tout de suite et le reste aux morceaux suivants, choix gardé dans `state/limiter` ; l'écrêtage à −0,2 dB de `pd/sortie.pd` ne se coupe pas |
 
 Applaudissements (`src/Applause.fs`) : après une œuvre jouée jusqu'au bout (toujours si au moins deux de ses mouvements viennent de se suivre, sinon une fois sur trois), autant de personnes qu'il y a de viewers (au plus 60), une seconde après la
@@ -125,6 +126,12 @@ Les phrases viennent de `voices/voices.toml` dans la banque (dossiers `comments`
 y dit quels morceaux une annonce peut précéder : `"Bach/Air"` pour toute l'œuvre, `"Vivaldi/Spring/spring-1-allegro"` pour un seul mouvement.
 `ffmpeg` prépare chaque phrase dans `state/radio`, et Pd la joue avec le lecteur des applaudissements (`/applause/play`). Réglages et phrases déjà dites dans
 `state/radio.json`. Un suiveur (`MUSIC_BRAIN`) n'en joue pas.
+
+Pièces audio (`src/Pieces.fs`) : un MP3 (ou FLAC, OGG, AAC) ou un clip (MP4 H.264), décrit par `originals/<dossier>/piece.toml` dans la banque (`title`, `composer`,
+`rights`, `sound`, `clip`). C'est `stage.html`, dans OBS, qui le joue, pas Pd : le clip couvre l'écran, un son seul montre le titre. Demandée au dock, une pièce passe
+dans la pause entre deux œuvres (après les applaudissements et la voix, qui l'annonce si `voices.toml` a une annonce `before = ["originals/<dossier>"]`), ou tout de
+suite si la musique est arrêtée. Elle est applaudie, puis la musique reprend. Next et Stop la coupent ; si la page ne répond plus, la musique repart au bout de 10 s.
+Dans OBS, cocher « Contrôler l'audio via OBS » sur la source de `stage.html`. Un suiveur (`MUSIC_BRAIN`) n'en joue pas.
 
 Volume d'ensemble des morceaux (`src/Levels.fs`) : une version jouée du début à la fin, sans pause ni réglage en route, est mesurée (EBU R128, `ffmpeg`) ; à partir de
 la lecture suivante elle part à un volume fixe, de −15 à +10 dB. Moyenne visée : de −24 LUFS pour la partition la plus calme à −19 pour la plus forte, sans que ses 400 ms

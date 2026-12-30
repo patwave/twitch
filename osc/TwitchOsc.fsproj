@@ -30,6 +30,7 @@
     <Compile Include="src/Levels.fs" />
     <Compile Include="src/Applause.fs" />
     <Compile Include="src/Radio.fs" />
+    <Compile Include="src/Pieces.fs" />
     <Compile Include="src/Session.fs" />
     <Compile Include="src/Arrangements.fs" />
     <Compile Include="src/Conversation.fs" />

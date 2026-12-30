@@ -162,6 +162,14 @@
     <select id="radioKind" style="flex:none" title="What the test says"><option value="comment">Comment</option><option value="aside">Fun fact</option><option value="announcement">Announcement</option></select>
     <button id="radioTest" style="flex:none;padding:4px 8px">Test</button>
   </div>
+  <div class="row relay" id="piecesrow" title="A recorded piece, or its clip, played by the stage page (stage.html) in OBS: between two works, or at once when the music is stopped. Next skips it" hidden>
+    <span>Audio pieces</span>
+    <select id="pieceChoice" title="Pieces of the bank (originals)"></select>
+    <button id="piecePlay" style="flex:none;padding:4px 8px"></button>
+    <button id="pieceStop" style="flex:none;padding:4px 8px">Stop</button>
+    <input type="range" id="pieceVolume" min="0" max="100" step="1" title="Volume of the audio pieces">
+    <span id="pieceInfo"></span>
+  </div>
   <div class="row relay" id="alertrow" title="Shows a made-up alert on the stage page (stage.html)"><span>Alert test</span><button data-alert="follow" style="flex:none;padding:4px 8px">Follow</button><button data-alert="subscribe" style="flex:none;padding:4px 8px">Sub</button><button data-alert="gift" style="flex:none;padding:4px 8px">Gift</button><button data-alert="raid" style="flex:none;padding:4px 8px">Raid</button><button data-alert="tip" style="flex:none;padding:4px 8px">Tip</button></div>
   </div>
   <div data-view="practice">
@@ -1194,6 +1202,33 @@ $('radioVolume').onchange = e => { e.target.blur(); radioCall('?volume=' + e.tar
 $('radioTest').onclick = () => radioCall('/test?kind=' + $('radioKind').value, 'POST');
 radioCall();
 setInterval(radioCall, 5000);
+
+// les pièces audio, jouées par stage.html dans OBS
+const minutes = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+let pieceList = '';
+const piecesCall = (path, method) => fetch('/api/pieces' + (path || ''), { method: method || 'GET' })
+  .then(r => r.json()).then(a => {
+    if (a.error && !a.pieces) return showError(a.error);
+    $('piecesrow').hidden = !a.here || !a.pieces.length;
+    const list = JSON.stringify(a.pieces);
+    if (list !== pieceList) {
+      pieceList = list;
+      const chosen = $('pieceChoice').value;
+      $('pieceChoice').replaceChildren(...a.pieces.map(p => new Option(p.title + (p.composer ? ', ' + p.composer : '') + (p.clip ? ' (clip)' : ''), p.id)));
+      if (a.pieces.some(p => p.id === chosen)) $('pieceChoice').value = chosen;
+    }
+    if (document.activeElement !== $('pieceVolume')) $('pieceVolume').value = a.volume;
+    $('piecePlay').textContent = a.musicPlaying ? 'Play after this work' : 'Play';
+    $('piecePlay').disabled = !!a.playing || !a.page;
+    $('pieceStop').hidden = !a.playing && !a.waiting;
+    $('pieceStop').textContent = a.playing ? 'Stop' : 'Cancel';
+    $('pieceInfo').textContent = a.playing ? minutes(a.position) : a.waiting ? 'waiting for the end of this work' : !a.page ? 'open stage.html in OBS' : a.error;
+  }).catch(e => { if (method) showError(String(e)); });
+$('piecePlay').onclick = () => piecesCall('/play?id=' + encodeURIComponent($('pieceChoice').value), 'POST');
+$('pieceStop').onclick = () => piecesCall('/stop', 'POST');
+$('pieceVolume').onchange = e => { e.target.blur(); piecesCall('?volume=' + e.target.value, 'POST'); };
+piecesCall();
+setInterval(piecesCall, 2000);
 
 // charge d'Oracle : machine, cœurs, Pd (un seul fil : 100 % = décrochages), décrochages datés ; toutes les 2 s
 const level = (v, warn, bad) => v >= bad ? 'bad' : v >= warn ? 'warn' : '';

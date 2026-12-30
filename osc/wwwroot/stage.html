@@ -41,6 +41,16 @@
   .fade { transition: opacity .8s; }
   .out { opacity: 0; }
 
+  /* une pièce audio, ou son clip, couvre la partition et le bas ; les alertes passent devant */
+  #piece { position: fixed; inset: 0; background: var(--paper); display: grid; place-content: center; text-align: center; opacity: 0; transition: opacity 2s ease; pointer-events: none; }
+  #piece.on { opacity: 1; }
+  #piece video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #piece.clip video { background: #000; }
+  #piece.clip > :not(video) { display: none; }
+  #pieceTitle { font-size: 2.75rem; line-height: 1.15; font-weight: 400; max-width: 40rem; text-wrap: balance; }
+  #pieceBy { color: var(--gold); font-size: 1.25rem; margin-top: 0.75rem; }
+  #piece i { height: 2px; width: 20rem; max-width: 60vw; margin: 2rem auto 0; background: var(--cursor); transform-origin: left; transform: scaleX(0); }
+  #alert, #live { z-index: 1; }
   #alert { position: absolute; left: 1.25rem; right: 1.25rem; bottom: 10.125rem; padding: 0.8125rem 1.25rem 0.875rem; background: var(--card); border-left: 3px solid var(--gold);
            opacity: 0; transform: translateY(0.875rem); transition: opacity 1s ease, transform 1s ease; pointer-events: none; }
   #alert.on { opacity: 1; transform: none; }
@@ -73,6 +83,7 @@
     <p id="words" class="one"></p>
   </section>
 </footer>
+<div id="piece"><video id="media" playsinline></video><h1 id="pieceTitle" class="serif"></h1><p id="pieceBy"></p><i id="pieceProgress"></i></div>
 <div id="veil"></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -245,6 +256,60 @@ function alerts() {
   alive();
 }
 alerts();
+
+// Pièces audio (Pieces.fs) : la page demande ce qu'elle doit jouer et dit où elle en est ; une seule page a le son (`mine`).
+const pageId = Math.random().toString(36).slice(2), media = $('media');
+let piece = null, status = '', failure = '', fading = 0;
+const loudness = v => (v / 100) ** 2;
+function fadeOut() {
+  clearInterval(fading);
+  const from = media.volume, began = performance.now();
+  fading = setInterval(() => {
+    const left = Math.max(0, 1 - (performance.now() - began) / 1500);
+    media.volume = from * left;
+    if (!left) { clearInterval(fading); fading = 0; media.pause(); media.removeAttribute('src'); media.load(); }
+  }, 30);
+}
+function showPiece(o) {
+  if (!o) {
+    if (!piece) return;
+    piece = null; status = '';
+    $('piece').classList.remove('on');
+    fadeOut();
+    return;
+  }
+  if (!piece || piece.play !== o.play) {
+    clearInterval(fading); fading = 0;
+    status = ''; failure = '';
+    media.pause(); media.removeAttribute('src');
+    $('pieceTitle').textContent = o.title; $('pieceBy').textContent = o.composer;
+    $('pieceProgress').style.transform = 'scaleX(0)';
+    $('piece').classList.toggle('clip', o.video);
+    $('piece').classList.add('on');
+  }
+  // les autres pages montrent le clip sans son
+  if ((o.mine || o.video) && !media.hasAttribute('src')) {
+    media.muted = !o.mine;
+    media.src = o.url;
+    media.play().catch(e => { status = 'failed'; failure = e.message; });
+  }
+  piece = o;
+  media.volume = loudness(o.volume);
+}
+media.onplaying = () => { if (piece) status = 'playing'; };
+media.onended = () => { if (piece) status = 'ended'; };
+media.onerror = () => { if (piece && media.hasAttribute('src')) { status = 'failed'; failure = media.error ? media.error.message : ''; } };
+media.ontimeupdate = () => { if (media.duration) $('pieceProgress').style.transform = `scaleX(${(media.currentTime / media.duration).toFixed(4)})`; };
+async function pieces() {
+  try {
+    const q = new URLSearchParams({ page: pageId, obs: !!window.obsstudio, play: piece ? piece.play : 0, status, position: media.currentTime || 0, message: failure });
+    const r = await fetch('/api/pieces/page?' + q, { method: 'POST' });
+    // un autre serveur (Oracle) ne connaît pas les pièces : rien à montrer
+    showPiece(r.ok ? (await r.json()).order : null);
+  } catch (e) { showPiece(null); }
+  setTimeout(pieces, 500);
+}
+pieces();
 </script>
 </body>
 </html>
