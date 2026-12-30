@@ -1,0 +1,346 @@
+diff --git a/crates/ca72/src/light.rs b/crates/ca72/src/light.rs
+index 51c5171..71b28a2 100644
+--- a/crates/ca72/src/light.rs
++++ b/crates/ca72/src/light.rs
+@@ -349,8 +349,8 @@ pub mod laws {
+     pub const GLIDE_RATE: f64 = 9.76e7;
+     pub const GLIDE_FALLING: f64 = 0.535;
+     /// The keys the keyboard circuit plays (F to C, MIDI); beyond them the plug-in adds the
+-    /// rest of the scale after it, moving through GLIDE's resistance and the hold's 1 uF alone
+-    /// (an RC, not the slide), while a key is down (voice.rs's `beyond`).
++    /// rest of the scale after it, sliding on at the same rate (voice.rs's `beyond`); with
++    /// GLIDE off, through the hold's own 330 ohm and 1 uF, at once.
+     pub const KEYBOARD_KEYS: (f64, f64) = (41.0, 84.0);
+     pub const GLIDE_FARADS: f64 = 1e-6;
+     /// Where a fresh voice's pitch rests, as a key: the keyboard's output before any key.
+@@ -1270,8 +1270,9 @@ struct Setting {
+     swing_bias: f32,
+     mod_swing: f32,
+     mod_centre: f32,
+-    /// GLIDE's slide a control step, semitones (rising, falling), and its RC's share left a
+-    /// control step (beyond the keyboard's keys); the external input's gain to the output.
++    /// GLIDE's slide a control step, semitones (rising, falling), and the hold's RC's share
++    /// left a control step (beyond the keyboard's keys, GLIDE off); the external input's gain
++    /// to the output.
+     glide: (f64, f64),
+     beyond: f64,
+     ext_gain: f64,
+@@ -2082,8 +2083,16 @@ impl Light {
+             self.foot = key - self.target;
+             // (The track-and-hold follows while a key is down.)
+             let (up, down) = self.set.glide;
+-            self.pitch += (self.target - self.pitch).clamp(-down, up);
+-            self.beyond = self.foot + (self.beyond - self.foot) * self.set.beyond;
++            if self.panel.glide_on {
++                // (One slide across the keyboard's ends: its own keys, then those beyond.)
++                let at = self.pitch + self.beyond;
++                let at = at + (key - at).clamp(-down, up);
++                self.pitch = at.clamp(lo, hi);
++                self.beyond = at - self.pitch;
++            } else {
++                self.pitch += (self.target - self.pitch).clamp(-down, up);
++                self.beyond = self.foot + (self.beyond - self.foot) * self.set.beyond;
++            }
+         }
+         let pitch = self.pitch + self.beyond;
+         let wheel = self.panel.pitch_wheel * crate::modulation::PITCH_WHEEL_SEMITONES;
+@@ -2911,10 +2920,9 @@ mod tests {
+         }
+     }
+ 
+-    /// Beyond the keyboard's keys (F to C) the rest of a glide is GLIDE's RC alone, as the
+-    /// circuit's voice has it: at GLIDE 6, from key 36 held a second to 43, still 2.14
+-    /// semitones short after 0.4 s (the circuit's 2.14); and the slide holds once the key is
+-    /// let go (the keyboard's track-and-hold).
++    /// Beyond the keyboard's keys (F to C) a glide goes on at the rate it has on them: at
++    /// GLIDE 6, octaves below, across and above them take as long, within a control step; and the
++    /// slide holds once the key is let go (the keyboard's track-and-hold).
+     #[test]
+     fn glide_beyond_the_keys_and_held_once_let_go() {
+         let mut l = Light::new(48_000.0);
+@@ -2922,13 +2930,40 @@ mod tests {
+         p.glide = 0.6;
+         p.glide_on = true;
+         l.set_panel(&p);
+-        l.note(36, true);
+-        run(&mut l, 48_000);
++        let steps = |l: &mut Light, from: i32, to: i32| {
++            l.note(from, true);
++            run(l, 48_000);
++            l.note(to, true);
++            l.note(from, false);
++            run(l, l.lead_samples as usize);
++            let mut n = 0u32;
++            while (l.pitch + l.beyond - f64::from(to)).abs() > 1e-6 {
++                l.control();
++                n += 1;
++                assert!(n < 48_000, "{from} to {to}: the slide did not finish");
++            }
++            l.note(to, false);
++            n
++        };
++        for falling in [false, true] {
++            let octave = |low: i32| {
++                if falling {
++                    (low + 12, low)
++                } else {
++                    (low, low + 12)
++                }
++            };
++            let on = steps(&mut l, octave(60).0, octave(60).1);
++            for low in [24, 35, 78, 90] {
++                let n = steps(&mut l, octave(low).0, octave(low).1);
++                assert!(
++                    n.abs_diff(on) <= 1,
++                    "from {low}: {n} steps, {on} on the keys"
++                );
++            }
++        }
+         l.note(43, true);
+-        l.note(36, false);
+-        run(&mut l, 19_200);
+-        let short = 43.0 - (l.pitch + l.beyond);
+-        assert!((short - 2.14).abs() < 0.1, "{short} semitones short");
++        run(&mut l, 48_000);
+         // Let go mid-slide in the keyboard's own range: the pitch holds there.
+         l.note(72, true);
+         l.note(43, false);
+@@ -2941,8 +2976,8 @@ mod tests {
+         assert!((l.pitch + l.beyond - at).abs() < 1e-9, "slid on from {at}");
+     }
+ 
+-    /// LONG divides the measured slide's rate by five, rising and falling, and multiplies
+-    /// the beyond-the-keys RC by five. The middle of the travel excludes the contacts' lead.
++    /// LONG divides the measured slide's rate by five, rising and falling, on the keys and
++    /// beyond them. The middle of the travel excludes the contacts' lead.
+     #[test]
+     fn long_glide_takes_five_times_as_long_in_the_light_voice() {
+         let middle = |setting: f64, long: bool, falling: bool, beyond: bool| {
+@@ -2991,7 +3026,6 @@ mod tests {
+             });
+             assert!((normal.set.glide.0 / long.set.glide.0 - 5.0).abs() < 1e-12);
+             assert!((normal.set.glide.1 / long.set.glide.1 - 5.0).abs() < 1e-12);
+-            assert!((normal.set.beyond.ln() / long.set.beyond.ln() - 5.0).abs() < 1e-9);
+             // The in-range slide at 0 finishes within one control tick.
+             if setting == 0.0 {
+                 continue;
+diff --git a/crates/ca72/src/voice.rs b/crates/ca72/src/voice.rs
+index f23381b..0784eba 100644
+--- a/crates/ca72/src/voice.rs
++++ b/crates/ca72/src/voice.rs
+@@ -30,6 +30,7 @@ use crate::a440::A440;
+ use crate::contour::{ContourCircuit, Contours, Controls, Panel as ContourPanel};
+ use crate::expo::Input;
+ use crate::keyboard::{Keyboard, KeyboardCircuit, Load};
++use crate::light::laws;
+ use crate::modulation::{LineLoads, MOD_WHEEL_FULL, Modulation, mod_wheel_r, pitch_wheel_volts};
+ use crate::noise::{Gauss, Noise, NoiseCircuit, NoiseLoads, NoiseOut};
+ use crate::preamp::{InLoop, Preamp, PreampCircuit};
+@@ -1085,10 +1086,12 @@ pub struct KeyboardPart {
+     to: f64,
+     /// The keyboard's output's volts a key over the instrument's keys (the string's scale as
+     /// its current, the amplifier and the load give it), and the keys beyond the string's
+-    /// ends in volts as they stand, gliding as the hold capacitor does (decisions.md, "The
+-    /// full MIDI range": the plug-in's extension).
++    /// ends in volts as they stand, sliding at the circuit's rate (decisions.md, "The
++    /// full MIDI range": the plug-in's extension); the output with the end keys (F, C)
++    /// held, V, where the one slide takes over from the other.
+     step: f64,
+     beyond: f64,
++    ends: (f64, f64),
+ }
+ 
+ /// The contour generators at their sub-rate, interpolated, and the noise source: what
+@@ -1378,6 +1381,12 @@ impl Voice {
+                 (k, v)
+             })
+             .collect();
++        let end = |k: i32| {
++            keyboard
++                .static_out(k as usize)
++                .unwrap_or(f64::from(k) * crate::tuning::KEY_STEP)
++        };
++        let ends = (end(0), end(KEYS - 1));
+         let volts = |k: u32| {
+             played
+                 .iter()
+@@ -1476,6 +1485,7 @@ impl Voice {
+                 count: 0,
+                 step: (volts(HIGH_A) - volts(LOW_A)) / f64::from(HIGH_A - LOW_A),
+                 beyond: 0.0,
++                ends,
+             },
+             ctl,
+             bias,
+@@ -2127,9 +2137,10 @@ impl KeyboardPart {
+             self.keyboard.set_glide(glide_r(p.glide, p.glide_on));
+             self.keyboard.set_load(keyboard_load(p));
+             self.from = self.to;
+-            self.to = self.keyboard.tick(c.keys, c.gate);
+             if c.foot != 0 || self.beyond != 0.0 {
+-                self.to += self.beyond(p, c);
++                self.to = self.beyond(p, c);
++            } else {
++                self.to = self.keyboard.tick(c.keys, c.gate);
+             }
+         }
+         self.count += 1;
+@@ -2143,26 +2154,54 @@ impl KeyboardPart {
+         v_kbd
+     }
+ 
+-    /// The keys beyond the string's ends, in volts at the keyboard's output, a tick on
+-    /// (decisions.md, "The full MIDI range": the plug-in's extension, not the circuit's). The circuit plays the
+-    /// end key, and this adds the keys between it and the key sounding at the output's own
+-    /// volts a key, so the scale continues. While the trigger contact is closed it moves as
+-    /// the circuit's output does, through R61 and GLIDE onto the hold capacitor C6; while it
+-    /// is open, it holds, as C6 does.
++    /// The keyboard's output, V, a tick on, with keys beyond the string's ends sounding or
++    /// left behind (decisions.md, "The full MIDI range": the plug-in's extension, not the
++    /// circuit's). The circuit plays the end key, and this adds the keys between it and the
++    /// key sounding at the output's own volts a key, so the scale continues. While the
++    /// trigger contact is closed they slide at the circuit's own rate for GLIDE
++    /// ([`laws::GLIDE_RATE`]); while it is open they hold, as C6 does. One slide after the
++    /// other: outwards once the circuit is at its end key, and back to that key before the
++    /// circuit leaves it. With GLIDE off they move with the circuit, through R61 alone onto
++    /// C6: a third of a millisecond.
+     fn beyond(&mut self, p: &Panel, c: Contacts) -> f64 {
+         let target = self.step * f64::from(c.foot);
+-        if c.gate {
+-            let k = &self.keyboard.circuit;
+-            let farads = if p.glide_long { k.c6 * 5.0 } else { k.c6 };
+-            let tau = (k.r61 + glide_r(p.glide, p.glide_on)) * farads;
+-            let h = self.every as f64 / self.rate;
+-            let a = crate::ulp::exp(-h / tau);
+-            self.beyond = target + (self.beyond - target) * a;
+-            if (self.beyond - target).abs() < 1e-12 {
+-                self.beyond = target;
++        if !p.glide_on {
++            let out = self.keyboard.tick(c.keys, c.gate);
++            if c.gate {
++                let k = &self.keyboard.circuit;
++                let farads = if p.glide_long { k.c6 * 5.0 } else { k.c6 };
++                let tau = (k.r61 + glide_r(p.glide, p.glide_on)) * farads;
++                let h = self.every as f64 / self.rate;
++                let a = crate::ulp::exp(-h / tau);
++                self.beyond = target + (self.beyond - target) * a;
++                if (self.beyond - target).abs() < 1e-12 {
++                    self.beyond = target;
++                }
+             }
++            return out + self.beyond;
++        }
++        // The end the keys beyond are past, and whether they have to come back to it first.
++        let back = c.gate && c.keys.is_some() && self.beyond * target <= 0.0 && self.beyond != 0.0;
++        let end = if self.beyond > 0.0 { KEYS - 1 } else { 0 } as usize;
++        let keys = if back { Some((end, end)) } else { c.keys };
++        let before = self.keyboard.out();
++        let out = self.keyboard.tick(keys, c.gate);
++        if c.gate {
++            // At its end key: within half a key, or no longer moving (the loads move the
++            // output a little from where it was measured).
++            let to = if c.foot > 0 { self.ends.1 } else { self.ends.0 };
++            let there = (out - to).abs() < 0.5 * self.step || (out - before).abs() < 1e-9;
++            let goal = if back || (self.beyond == 0.0 && !there) {
++                0.0
++            } else {
++                target
++            };
++            let long = if p.glide_long { 5.0 } else { 1.0 };
++            let ohms = self.keyboard.circuit.r61 + glide_r(p.glide, p.glide_on);
++            let up = self.step * laws::GLIDE_RATE / (ohms * long) * self.every as f64 / self.rate;
++            self.beyond += (goal - self.beyond).clamp(-up * laws::GLIDE_FALLING, up);
+         }
+-        self.beyond
++        out + self.beyond
+     }
+ }
+ 
+diff --git a/crates/ca72/tests/glide_beyond.rs b/crates/ca72/tests/glide_beyond.rs
+new file mode 100644
+index 0000000..c0adb4c
+--- /dev/null
++++ b/crates/ca72/tests/glide_beyond.rs
+@@ -0,0 +1,82 @@
++//! GLIDE takes as long beyond the instrument's 44 keys as on them (decisions.md, "The full
++//! MIDI range"): an octave on the keys, an octave across the string's end and one beyond it.
++
++use ca72::voice::{Panel, Quality, Voice};
++
++const RATE: f64 = 48_000.0;
++
++/// How long the slide from `from` to `to` takes to come within 0.3 semitone and stay, s.
++fn slide(quality: Quality, glide: f64, from: i32, to: i32) -> f64 {
++    let mut v = Voice::new(
++        RATE,
++        Panel {
++            quality,
++            ..Panel::default()
++        },
++    );
++    let settle = |v: &mut Voice, key: i32| {
++        v.note(key, true);
++        for _ in 0..(0.1 * RATE) as usize {
++            v.tick();
++        }
++        let at = v.probe().0;
++        v.note(key, false);
++        for _ in 0..480 {
++            v.tick();
++        }
++        at
++    };
++    // Where the two notes stand, GLIDE off.
++    let (end, start) = (settle(&mut v, to), settle(&mut v, from));
++    let near = (end - start).abs() / f64::from((to - from).abs()) * 0.3;
++    v.panel = Panel {
++        quality,
++        glide,
++        glide_on: true,
++        ..Panel::default()
++    };
++    v.note(to, true);
++    let mut late = 0;
++    let n = (1.2 * RATE) as usize;
++    for i in 0..n {
++        v.tick();
++        if (v.probe().0 - end).abs() > near {
++            late = i;
++        }
++    }
++    assert!(late < n - 1, "{from} to {to}: the slide did not finish");
++    late as f64 / RATE
++}
++
++#[test]
++fn glide_takes_as_long_beyond_the_keys_as_on_them() {
++    for quality in [Quality::HighFidelity] {
++        for glide in [0.22, 0.5] {
++            for falling in [false, true] {
++                let time = |low: i32| {
++                    let (a, b) = if falling {
++                        (low + 12, low)
++                    } else {
++                        (low, low + 12)
++                    };
++                    slide(quality, glide, a, b)
++                };
++                let on = time(60);
++                for low in [24, 35, 78, 90] {
++                    let t = time(low);
++                    eprintln!(
++                        "{quality:?} GLIDE {glide}, falling {falling}, from {low}: {:.1} ms (on the keys {:.1})",
++                        t * 1e3,
++                        on * 1e3
++                    );
++                    assert!(
++                        (t - on).abs() < 0.4 * on,
++                        "{quality:?} GLIDE {glide}, falling {falling}, octave from {low}: {:.1} ms, on the keys {:.1} ms",
++                        t * 1e3,
++                        on * 1e3
++                    );
++                }
++            }
++        }
++    }
++}

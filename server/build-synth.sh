@@ -3,7 +3,7 @@
 #   server/build-synth.sh moog|wurlitzer|wright [dossier de travail]     → server/vst3/<plugin>.vst3 (hors du dépôt)
 # Moog : CA-72 (Idle Foundry, GPL 3) ; Wurlitzer : OpenWurli (hal0zer0, GPL 3).
 # wright : les instruments de Wright Instruments (MIT) décrits dans synths/wright, un plugin chacun.
-# Sources non modifiées (sauf celles de wright : synths/wright/*.patch), à la version installée sur le Mac : les presets de la banque sont faits pour elle.
+# Sources non modifiées (sauf celles de wright, synths/wright/*.patch, et le glide du Moog, ca72-glide.patch, proposé dans idlefoundry/ca-72#244), à la version installée sur le Mac : les presets de la banque sont faits pour elle.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PACKAGES="git pkg-config python3 cmake clang libasound2-dev libjack-jackd2-dev libgl-dev libx11-dev libx11-xcb-dev libxcb1-dev
@@ -36,7 +36,10 @@ case "${1:-}" in
     *) echo "usage: server/build-synth.sh moog|wurlitzer|wright [work folder]" >&2; exit 2 ;;
 esac
 WORK="${2:-$(mktemp -d)}"
-[ -d "$WORK/src" ] || git clone --depth 1 --branch "$VERSION" "$URL" "$WORK/src"
+if [ ! -d "$WORK/src" ]; then
+    git clone --depth 1 --branch "$VERSION" "$URL" "$WORK/src"
+    if [ "$1" = moog ]; then git -C "$WORK/src" apply "$HERE/ca72-glide.patch"; fi
+fi
 docker run --rm --platform linux/arm64 -e PACKAGE="$PACKAGE" -e PLUGIN="$PLUGIN" -e PACKAGES="$PACKAGES" -v "$WORK:/w" rust:1.97.1-bookworm bash -c '
     set -e
     apt-get update -qq
