@@ -3,7 +3,7 @@
 #   server/build-synth.sh moog|wurlitzer|wright [dossier de travail]     → server/vst3/<plugin>.vst3 (hors du dépôt)
 # Moog : CA-72 (Idle Foundry, GPL 3) ; Wurlitzer : OpenWurli (hal0zer0, GPL 3).
 # wright : les instruments de Wright Instruments (MIT) décrits dans synths/wright, un plugin chacun.
-# Sources non modifiées, à la version installée sur le Mac : les presets de la banque sont faits pour elle.
+# Sources non modifiées (sauf celles de wright : synths/wright/*.patch), à la version installée sur le Mac : les presets de la banque sont faits pour elle.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PACKAGES="git pkg-config python3 cmake clang libasound2-dev libjack-jackd2-dev libgl-dev libx11-dev libx11-xcb-dev libxcb1-dev
@@ -11,6 +11,7 @@ PACKAGES="git pkg-config python3 cmake clang libasound2-dev libjack-jackd2-dev l
     libfontconfig-dev libdbus-1-dev libudev-dev libwayland-dev"
 if [ "${1:-}" = wright ]; then
     WORK="${2:-$(mktemp -d)}"
+    "$HERE/../synths/wright/fetch.sh"
     docker run --rm --platform linux/arm64 -e PACKAGES="$PACKAGES" -v "$HERE/../synths/wright:/src:ro" -v "$WORK:/w" rust:1.97.1-bookworm bash -c '
         set -e
         apt-get update -qq

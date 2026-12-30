@@ -2704,7 +2704,6 @@ dependencies = [
 [[package]]
 name = "wright-core"
 version = "0.2.0"
-source = "git+https://github.com/diellirexhaj/wright-instruments?rev=de26400601ae07e5978bb0b1f5393baf70f4868d#de26400601ae07e5978bb0b1f5393baf70f4868d"
 dependencies = [
  "egui",
  "hound",
@@ -2716,7 +2715,6 @@ dependencies = [
 [[package]]
 name = "wright-dsp"
 version = "0.2.0"
-source = "git+https://github.com/diellirexhaj/wright-instruments?rev=de26400601ae07e5978bb0b1f5393baf70f4868d#de26400601ae07e5978bb0b1f5393baf70f4868d"
 dependencies = [
  "realfft",
 ]
@@ -2724,7 +2722,6 @@ dependencies = [
 [[package]]
 name = "wright-keys"
 version = "0.2.0"
-source = "git+https://github.com/diellirexhaj/wright-instruments?rev=de26400601ae07e5978bb0b1f5393baf70f4868d#de26400601ae07e5978bb0b1f5393baf70f4868d"
 dependencies = [
  "wright-core",
  "wright-dsp",
@@ -2733,7 +2730,6 @@ dependencies = [
 [[package]]
 name = "wright-shell"
 version = "0.2.0"
-source = "git+https://github.com/diellirexhaj/wright-instruments?rev=de26400601ae07e5978bb0b1f5393baf70f4868d#de26400601ae07e5978bb0b1f5393baf70f4868d"
 dependencies = [
  "egui",
  "nice-plug",
@@ -2747,7 +2743,6 @@ dependencies = [
 [[package]]
 name = "wright-synths"
 version = "0.2.0"
-source = "git+https://github.com/diellirexhaj/wright-instruments?rev=de26400601ae07e5978bb0b1f5393baf70f4868d#de26400601ae07e5978bb0b1f5393baf70f4868d"
 dependencies = [
  "wright-core",
  "wright-dsp",

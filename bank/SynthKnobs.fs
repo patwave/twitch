@@ -8,10 +8,10 @@ open Tomlyn
 open Tomlyn.Model
 
 /// Params : nom et numéro VST. Min : -100 ou 0. Reach : part du chemin vers le bout faite à 100. Pick : positions au lieu d'un curseur.
-/// Less, More, Zero : ce que dit la valeur ; "" : la page a ses mots.
+/// Group : boutons montrés ensemble (envelope), "" pour les autres. Less, More, Zero : ce que dit la valeur ; "" : la page a ses mots.
 type Bouton =
     { Key: string; Params: (string * int) list; Min: int; Max: int; Invert: bool; Reach: float; Pick: string list; PickFr: string list
-      Name: string; Title: string; Less: string; More: string; Zero: string
+      Group: string; Name: string; Title: string; Less: string; More: string; Zero: string
       NameFr: string; TitleFr: string; LessFr: string; MoreFr: string; ZeroFr: string }
 type Synthe =
     { Id: string; Plugin: string; NameFr: string; SaidFr: string; Software: string; Link: string
@@ -32,11 +32,11 @@ let lire (toml: string) : Synthe list =
                 let pick = liste k "pick"
                 { Key = texte k "key"
                   Params = k["params"] :?> TomlArray |> Seq.map parametre |> List.ofSeq
-                  Min = (if pick.IsEmpty then entier k "min" -100 else 0); Max = (if pick.IsEmpty then 100 else pick.Length)
+                  Min = (if pick.IsEmpty then entier k "min" -100 else 0); Max = (if pick.IsEmpty then entier k "max" 100 else pick.Length)
                   Invert = (match k.TryGetValue "invert" with | true, (:? bool as b) -> b | _ -> false)
                   Reach = (match k.TryGetValue "reach" with | true, (:? float as x) -> x | _ -> 1.0)
                   Pick = pick; PickFr = liste k "pick_fr"
-                  Name = texte k "name"; Title = texte k "title"; Less = texte k "less"; More = texte k "more"; Zero = texte k "zero"
+                  Group = texte k "group"; Name = texte k "name"; Title = texte k "title"; Less = texte k "less"; More = texte k "more"; Zero = texte k "zero"
                   NameFr = texte k "name_fr"; TitleFr = texte k "title_fr"; LessFr = texte k "less_fr"; MoreFr = texte k "more_fr"; ZeroFr = texte k "zero_fr" } ]
           SoundsFr =
             (match t.TryGetValue "sounds" with

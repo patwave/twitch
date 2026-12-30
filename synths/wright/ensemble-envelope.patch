@@ -1,0 +1,150 @@
+diff --git a/crates/keys/src/ens/face.rs b/crates/keys/src/ens/face.rs
+index fa565ed..68c98f0 100644
+--- a/crates/keys/src/ens/face.rs
++++ b/crates/keys/src/ens/face.rs
+@@ -156,14 +156,15 @@ fn strings(pn: &mut Panel, y: f32) {
+     pn.group(16.0, y, 566.0, 140.0, "Keys");
+     pn.choice(KEYING, 330.0, y + 9.0, 240.0, 24.0);
+     pn.knob_grid(
+-        &[ATTACK as usize, RELEASE as usize, TOUCH as usize, STAIRS as usize, DRIFT as usize],
++        &[ATTACK as usize, DECAY as usize, SUSTAIN as usize, RELEASE as usize, TOUCH as usize, STAIRS as usize, DRIFT as usize],
+         22.0,
+         y + 78.0,
+         554.0,
+-        5,
++        7,
+         24.0,
+         70.0,
+     );
++    pn.choice(AGAIN, 78.0, y + 9.0, 240.0, 24.0);
+     pn.group(16.0, y + 148.0, 566.0, 148.0, "Vibrato and low strings");
+     pn.knob_grid(
+         &[VIB_DEEP as usize, VIB_SPEED as usize, VIB_WAIT as usize, LOW_BELOW as usize, CLAV_TIME as usize],
+diff --git a/crates/keys/src/ens/mod.rs b/crates/keys/src/ens/mod.rs
+index b03ac89..53e39aa 100644
+--- a/crates/keys/src/ens/mod.rs
++++ b/crates/keys/src/ens/mod.rs
+@@ -23,6 +23,7 @@ use wright_dsp::{Pole, Rng, corner, db, mix, soft, span};
+ pub const ENSEMBLES: &[&str] = &["Off", "One point", "Wide", "Two lines", "Slow only", "Worn out"];
+ pub const VOWELS: [&str; 5] = ["oo", "oh", "ah", "eh", "ee"];
+ pub const KEYINGS: &[&str] = &["Every key", "All together"];
++pub const REPEATS: &[&str] = &["Repeats ring on", "Start again"];
+ pub const WAVES: &[&str] = &["Saw", "Pulse", "Triangle", "Saw and sub"];
+ pub const PLAYS: &[&str] = &["Chords", "Up", "Down", "Up and down", "By chance", "As played"];
+ pub const RATES: &[&str] = &["1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"];
+@@ -110,7 +111,11 @@ params! { P {
+         PULSE = Def::pct("pulse", "Strings pulse", 0.0),
+         PULSE_RATE = Def::pick("pulse_rate", "Pulse steps", RATES, 4),
+         PULSE_SOFT = Def::pct("pulse_soft", "Pulse edges", 0.3),
+-        LEVEL = Def::db("level", "Level", -24.0, 24.0, 0.0)
++        LEVEL = Def::db("level", "Level", -24.0, 24.0, 0.0),
++        // At the end, so that the numbers a host knows stay the same.
++        DECAY = Def::secs("decay", "Decay", 0.02, 10.0, 0.4),
++        SUSTAIN = Def::pct("sustain", "Held level", 1.0),
++        AGAIN = Def::pick("again", "Repeated keys", REPEATS, 0)
+     }
+ } }
+ 
+@@ -160,6 +165,12 @@ struct Key {
+     kept: bool,
+     vel: f32,
+     env: f32,
++    /// How loud the key is held, from 1 at the peak down to the held level.
++    held: f32,
++    /// The crescendo has reached its peak.
++    peaked: bool,
++    /// Struck again while it rang: it falls silent within milliseconds, then starts over.
++    again: bool,
+     clav: f32,
+     /// The clavichord as it is heard: it follows `clav` within two milliseconds, without a click.
+     pluck: f32,
+@@ -303,9 +314,12 @@ impl Machine {
+             self.down += 1;
+         }
+         (k.down, k.kept, k.vel, k.clav) = (true, false, vel, 1.0);
++        k.peaked = false;
++        k.again = k.live && !together && v.pick(P::AGAIN) == 1;
+         if !k.live {
+             k.live = true;
+             k.env = 0.0;
++            k.held = 1.0;
+             self.live.push(key);
+         }
+     }
+@@ -546,6 +560,7 @@ impl Engine for Machine {
+         let together = v.pick(P::KEYING) == 1;
+         let per = |seconds: f32| 1.0 - (-dt / seconds.max(0.0005)).exp();
+         let (up, down, quick) = (per(v[P::ATTACK] * 0.45), per(v[P::RELEASE] * 0.3), per(0.008));
++        let (fall, hush) = (per(v[P::DECAY] * 0.3), per(0.0015));
+         let gate = (self.down > 0) as u8 as f32;
+         self.together += (1.15 * gate - self.together) * if gate > 0.0 { up } else { down };
+         self.together = self.together.min(1.0);
+@@ -574,16 +589,25 @@ impl Engine for Machine {
+         while k < self.live.len() {
+             let key = self.live[k] as usize;
+             let c = &mut self.keys[key];
+-            let was = c.env * if together { 1.0 } else { c.env.sqrt() };
++            let was = c.held * c.env * if together { 1.0 } else { c.env.sqrt() };
+             let clav_was = c.pluck;
+             if together {
+                 let to = (c.down || self.down == 0) as u8 as f32;
+                 c.env += (to - c.env) * quick;
++            } else if c.again {
++                c.env -= c.env * hush;
++                if c.env < 2e-3 {
++                    (c.again, c.held) = (false, 1.0);
++                }
+             } else {
+                 c.env = (c.env + (1.15 * c.down as u8 as f32 - c.env) * if c.down { up } else { down }).min(1.0);
+             }
++            if !together && c.down && !c.again {
++                c.peaked |= c.env >= 1.0;
++                c.held += if c.peaked { (v[P::SUSTAIN] - c.held) * fall } else { (1.0 - c.held) * up };
++            }
+             c.clav *= if c.down { fade } else { fade * 0.75 };
+-            let now = c.env * if together { 1.0 } else { c.env.sqrt() };
++            let now = c.held * c.env * if together { 1.0 } else { c.env.sqrt() };
+             c.pluck += (c.clav - c.pluck) * 0.4;
+             let clav_now = c.pluck;
+             let loud = mix(1.0, 0.25 + 0.95 * c.vel, touch);
+diff --git a/crates/keys/src/ens/tests.rs b/crates/keys/src/ens/tests.rs
+index 2057abd..e83d9f7 100644
+--- a/crates/keys/src/ens/tests.rs
++++ b/crates/keys/src/ens/tests.rs
+@@ -152,3 +152,36 @@ fn the_pulse_follows_its_steps() {
+     let s = rig.play(&[(0.0, on(60))], 2.0, None);
+     assert!(s.cut(0.2, 0.45).rms() > 30.0 * s.cut(0.7, 0.95).rms() && s.cut(1.2, 1.45).rms() > 30.0 * s.cut(1.7, 1.95).rms());
+ }
++
++/// Six repeated notes, 650 ms apart, 10 ms between them.
++fn repeated(mut r: Rig) -> wright_core::harness::Sound {
++    let mut play = Vec::new();
++    for k in 0..6 {
++        play.push((0.65 * k as f32, on(48)));
++        play.push((0.65 * k as f32 + 0.64, off(48)));
++    }
++    r.play(&play, 4.2, None)
++}
++
++/// The loudness of 30 ms, dB.
++fn loud(s: &wright_core::harness::Sound, at: f32) -> f32 {
++    20.0 * s.cut(at, at + 0.03).rms().max(1e-6).log10()
++}
++
++#[test]
++fn a_repeated_key_starts_again_when_asked() {
++    let bare = repeated(plain(1).with(ATTACK, 0.05).with(RELEASE, 0.5));
++    let again = repeated(plain(1).with(ATTACK, 0.05).with(RELEASE, 0.5).with(AGAIN, 1.0));
++    for k in 2..5 {
++        let at = 0.65 * k as f32;
++        assert!(loud(&bare, at - 0.1) - loud(&bare, at + 0.005) < 3.0);
++        assert!(loud(&again, at - 0.1) - loud(&again, at + 0.005) > 6.0);
++    }
++}
++
++#[test]
++fn a_held_key_falls_to_its_held_level() {
++    let s = plain(1).with(ATTACK, 0.02).with(DECAY, 0.3).with(SUSTAIN, 0.25).note(48, 0.8, 1.5, 1.6);
++    let fall = loud(&s, 0.03) - loud(&s, 1.2);
++    assert!((fall - 12.0).abs() < 2.0, "{fall} dB");
++}

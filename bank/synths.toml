@@ -5,8 +5,9 @@
 #                image, width, height : sa photo (osc/page/), facultative ; lift : dB ajoutés à ses presets (wrightsounds.fsx).
 # [[synth.knob]] key : la clé dans `synth = { … }` d'un descriptif ; params : [nom, numéro VST] des paramètres qu'il bouge ensemble ;
 #                de -100 à 100, en écart autour du son choisi : à -100 le paramètre va au bout, à 100 à l'autre bout.
-#                min = 0 : seulement vers le haut ; invert : dans l'autre sens ; reach : part du chemin faite à 100 (1 sans elle).
+#                min = 0 : seulement vers le haut ; max = 0 : seulement vers le bas ; invert : dans l'autre sens ; reach : part du chemin faite à 100 (1 sans elle).
 #                pick : une liste de positions du paramètre au lieu d'un curseur ; 0 : celle du son choisi.
+#                group = "envelope" : montré à part, sous « Enveloppe », dans l'atelier ;
 #                name, title : au dock ; name_fr, title_fr : dans l'atelier ; less, more, zero (et _fr) : ce que dit la valeur.
 # [synth.sounds] nom au catalogue = { preset : son d'usine, name_fr, set : paramètres changés } (wrightsounds.fsx).
 
@@ -135,6 +136,7 @@ zero_fr = "normal"
 
 [[synth.knob]]
 key = "attack"
+group = "envelope"
 params = [["attack", 23]]
 reach = 0.6
 name = "Attack"
@@ -143,8 +145,34 @@ name_fr = "Attaque"
 less_fr = "nette"
 more_fr = "douce"
 
+# decay, sustain et again : ajoutés au synthé par synths/wright/ensemble-envelope.patch.
+[[synth.knob]]
+key = "decay"
+group = "envelope"
+params = [["decay", 87]]
+name = "Decay"
+title = "How long a note takes to fall from its attack to its held level. Heard once Sustain is below 0"
+name_fr = "Chute"
+title_fr = "Le temps que met la note à redescendre après son attaque ; s’entend quand la tenue est baissée"
+less_fr = "courte"
+more_fr = "longue"
+zero_fr = "normale"
+
+[[synth.knob]]
+key = "sustain"
+group = "envelope"
+params = [["sustain", 88]]
+max = 0
+name = "Sustain"
+title = "The level a held note falls to after its attack: 0 stays at the top, -100 falls to silence. The lower, the more the attack stands out"
+name_fr = "Tenue"
+title_fr = "Le niveau d’une note tenue après son attaque : plus il est bas, plus l’attaque ressort"
+less_fr = "basse"
+zero_fr = "pleine"
+
 [[synth.knob]]
 key = "release"
+group = "envelope"
 params = [["release", 24]]
 reach = 0.6
 name = "Release"
@@ -153,6 +181,19 @@ name_fr = "Traîne"
 title_fr = "Ce qui reste d’une note après sa fin"
 less_fr = "courte"
 more_fr = "longue"
+
+[[synth.knob]]
+key = "again"
+group = "envelope"
+params = [["again", 89]]
+pick = ["ring on", "start again"]
+pick_fr = ["fondues", "attaquées"]
+name = "Repeats"
+title = "The same note struck again while it still rings: it goes on, or starts over with its attack"
+zero = "preset"
+name_fr = "Répétitions"
+title_fr = "La même note rejouée pendant qu’elle résonne : elle continue, ou refait son attaque"
+zero_fr = "du son"
 
 [[synth.knob]]
 key = "shimmer"

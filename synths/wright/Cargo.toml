@@ -1,6 +1,6 @@
 # Des instruments de Wright Instruments (MIT), un par plugin, alors que le plugin d'origine en réunit 55 dans un fichier.
-# Les sources de Wright ne sont pas modifiées : synths/build-wright.sh les récupère à la version ci-dessous et choisit
-# l'instrument par une « feature ». En ajouter un : une feature ici, une ligne dans src/lib.rs, son nom dans build-wright.sh.
+# Les sources viennent de fetch.sh (dossier source/, hors du dépôt) : la version choisie, plus nos correctifs (*.patch).
+# synths/build-wright.sh choisit l'instrument par une « feature ». En ajouter un : une feature ici, une ligne dans src/lib.rs, son nom dans build-wright.sh.
 [package]
 name = "wright"
 version = "0.2.0"
@@ -18,14 +18,15 @@ hammerwright = []
 analogwright = []
 
 [dependencies]
-wright-core = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
-wright-shell = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
-wright-keys = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
-wright-synths = { git = "https://github.com/diellirexhaj/wright-instruments", rev = "de26400601ae07e5978bb0b1f5393baf70f4868d" }
+wright-core = { path = "source/crates/core" }
+wright-shell = { path = "source/crates/shell" }
+wright-keys = { path = "source/crates/keys" }
+wright-synths = { path = "source/crates/synths" }
 nice-plug = { version = "=0.4.2", default-features = false, features = ["vst3", "editor"] }
 serde_json = "1"
 
 [workspace]
+exclude = ["source"]   # son propre espace de travail
 
 # comme Wright Instruments
 [profile.release]
