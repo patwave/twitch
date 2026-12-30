@@ -556,7 +556,15 @@ type Service(config: Config, racine: string, applause: Applause.Service) =
                     Volume = p.Volume
                     Speed = p.Vitesse
                     Error = if p.Mouvement <> "" then "" else e.Error })
-        let lire () = match commandes.TryDequeue() with | true, c -> Some c | _ -> lireDirect ()
+        // un bouton qu'on tourne envoie ses positions plus vite que le lecteur ne les prend : une plus récente attend, celle-ci ne sert plus
+        let rec lire () =
+            match commandes.TryDequeue() with
+            | true, c ->
+                match c, commandes.TryPeek() with
+                | Player.Doser(ce, _), (true, Player.Doser(suivant, _)) when ce = suivant -> lire ()
+                | Player.Volume _, (true, Player.Volume _) | Player.Vitesse _, (true, Player.Vitesse _) -> lire ()
+                | _ -> Some c
+            | _ -> lireDirect ()
         let seance: Player.Seance =
             { Relais = (fun sons ->
                 jeter "changed while playing"
