@@ -27,7 +27,7 @@ let private calmTarget, strongTarget = -24.0, -19.0   // LUFS
 // les 400 ms les plus fortes : au piano la moyenne paraît basse (les notes s'éteignent) alors que chaque attaque est forte
 let private calmLoudest, strongLoudest = -20.0, -12.0
 let private peakAllowed = 0.0        // le limiteur (seuil −3 dB) ne reprend que des pointes brèves
-let private maxChange = 10.0
+let private mostCut, mostBoost = 15.0, 10.0
 
 /// Force écrite d'un fichier joué, en dB : l'énergie des notes qui sonnent ensemble, en moyenne sur le morceau.
 let strength (played: string) =
@@ -46,7 +46,7 @@ let strength (played: string) =
 let gainFor (m: Measure) =
     let force = (max calmest (min strongest m.Strength) - calmest) / (strongest - calmest)
     let between low high = low + (high - low) * force
-    between calmTarget strongTarget - m.Mean |> min (between calmLoudest strongLoudest - m.Loudest) |> min (peakAllowed - m.Peak) |> max -maxChange |> min maxChange
+    between calmTarget strongTarget - m.Mean |> min (between calmLoudest strongLoudest - m.Loudest) |> min (peakAllowed - m.Peak) |> max -mostCut |> min mostBoost
 
 let private number (s: string) = Double.Parse(s, CultureInfo.InvariantCulture)
 
