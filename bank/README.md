@@ -103,8 +103,8 @@ Ses réglages (`synth` d'une voix) : `{ tremolo, speaker, amp, correction }`, en
 
 [Wright Instruments](https://github.com/diellirexhaj/wright-instruments) 0.2.0 (MIT), polyphoniques : Pipewright (orgue à tuyaux, `organ-*`), Ensemblewright (cordes
 électroniques, `ensemble-*`), Wheelwright (Hammond, `hammond-*`), Hammerwright (clavecins et pianos, `keys-*`), Analogwright (synthé analogique, `analog-*`).
-`synths/build-wright.sh [instrument…]` compile et installe chacun dans son plugin. Leurs réglages et leurs sons sont décrits dans `synths.toml`, lu par
-`SynthKnobs.fs` : le dock et l'atelier en tirent leurs curseurs. Dans un descriptif, `synth = { … }` prend les clés de l'instrument joué.
+`synths/build-wright.sh [instrument…]` récupère les sources, y applique nos correctifs (`synths/wright/*.patch`), compile et installe chacun dans son plugin. Leurs réglages et leurs sons sont décrits dans `synths.toml`, lu par
+`SynthKnobs.fs` : le dock et l'atelier en tirent leurs boutons. Dans un descriptif, `synth = { … }` prend les clés de l'instrument joué.
 Ajouter un son d'usine : une ligne dans `synths.toml`, `wrightsounds.fsx`, une entrée au catalogue. Ajouter un instrument : une `feature` dans `synths/wright`,
 un `[[synth]]`, les mêmes étapes, et son crédit dans `osc/src/Recordings.fs`.
 

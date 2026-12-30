@@ -60,6 +60,7 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 - **Changer de son** (onglet *Sounds*) : un clic sur le nom du son ouvre l'arborescence, repliée. *Samples* (sfz, soundfont, piano Ravel) est rangé
   par famille, *Synths* par synthé et catégorie. Le champ au-dessus cherche dans les noms, les dossiers et les étiquettes (`category`, `tags` du catalogue). ◀ ▶ passent au voisin de la même famille ou du même synthé. Si le morceau joue, on l'entend à une mesure suivante ; l'ancien son continue pendant que le plugin s'ouvre.
   La page des spectateurs a le même choix (`soundPicker`, dans `bank/cli/src/tree.js`) ; chaque page n'y met que ses mots.
+  Les réglages d’une voix sont des boutons rotatifs, au dock comme dans l’atelier : une classe commune, `Knob` (`bank/cli/src/knob.js`, `knob.css`, `knob.svg`), posée sur un vrai `<input type="range">`.
   Le Moog ne joue qu'une note à la fois : il n'est proposé qu'aux voix sans accords (5 % de notes en accord au plus, `Midi.monophonique`), et le
   serveur le refuse ailleurs. Une version qui l'avait déjà sur une telle voix le garde.
 - **Validation** : dans la liste du dock, « Validate » valide un mouvement (décocher « validated » pour voir ceux qui
@@ -116,7 +117,7 @@ même chat éteint). Les mains sont de vrais claps (`voices/claps` de la banque,
 mélangés à chaque fois dans `state/applause` ; sans eux, personne n'applaudit ; réglages dans `state/applause.json`. Un suiveur (`MUSIC_BRAIN`) n'en joue pas.
 
 Volume d'ensemble des morceaux (`src/Levels.fs`) : une version jouée du début à la fin, sans pause ni réglage en route, est mesurée (EBU R128, `ffmpeg`) ; à partir de
-la lecture suivante elle part à un volume fixe, de −10 à +10 dB. Moyenne visée : de −24 LUFS pour la partition la plus calme à −19 pour la plus forte, sans que ses 400 ms
+la lecture suivante elle part à un volume fixe, de −15 à +10 dB. Moyenne visée : de −24 LUFS pour la partition la plus calme à −19 pour la plus forte, sans que ses 400 ms
 les plus fortes dépassent −20 à −12 LUFS (même échelle) ni sa crête 0 dB. Changer un son, un volume ou la salle la fait mesurer de nouveau ; en attendant, elle prend le volume d'une version
 déjà mesurée du même morceau. Mesures dans `state/levels.json`, un fichier WAV provisoire dans `state/takes` ; un suiveur les lit sans en faire.
 

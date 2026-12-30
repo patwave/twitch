@@ -44,7 +44,7 @@ function decrire(synths) {
   for (const s of synths || []) {
     Object.assign(NOMS, s.soundsFr);
     SYNTHES[s.id] ??= { image: s.image, width: s.width, height: s.height, nom: s.nameFr, dit: s.saidFr, lien: s.link, logiciel: s.software,
-      reglages: s.knobs.map(k => [k.key, k.nameFr, k.min, ditBouton(k), k.titleFr, k.max]) };
+      reglages: s.knobs.map(k => [k.key, k.nameFr, k.min, ditBouton(k), k.titleFr, k.max, k.pickFr.length > 0, k.group]) };
   }
 }
 const REGLAGES = [
@@ -187,6 +187,12 @@ const curseur = (nom, min, max, valeur, dit, change, zero) => {
   r.oninput = () => { remplir(r); o.textContent = dit(+r.value); change(+r.value); };
   return el('label', {}, nom, o, r);
 };
+// Un bouton rotatif (Knob, dans knob.js) : pour ce qui se règle voix par voix.
+const molette = (nom, min, max, valeur, dit, change, { aide = '', crans = false } = {}) => {
+  const b = new Knob({ name: nom, title: aide, min, max, value: valeur, text: dit, steps: crans });
+  b.input.addEventListener('input', () => change(+b.input.value));
+  return b.element;
+};
 const signe = n => (n > 0 ? '+' : '') + n;
 const curseurTempo = (etabli, ensuite) => curseur('Tempo', 50, 150, etabli.reglages.speed, n => n === 100 ? 'normal' : n + ' %', n => { etabli.reglages.speed = n; etabli.garder(); ensuite(); }, 100);
 // Toute la réverbération ensemble : le curseur montre la moyenne des voix et les déplace d'autant, sans changer leurs écarts. `liste` : où sont leurs curseurs,
@@ -209,11 +215,11 @@ function curseurReverb(etabli, voix, ensuite, liste, redessiner) {
   liste.onchange = () => { r.value = moyenne(); remplir(r); c.querySelector('output').textContent = dit(+r.value); };   // une voix réglée seule déplace la moyenne
   return c;
 }
-const curseursMixage = (etabli, x, ensuite) => el('div', { className: 'sliders' }, ...[
+const curseursMixage = (etabli, x, ensuite) => el('div', { className: 'knobs' }, ...[
   ['level', 'Volume', -12, 6, n => signe(n) + ' dB'],
   ['reverb', 'Réverbération', -127, 127, n => n ? signe(Math.round(n / 1.27)) + ' %' : 'normale'],
-  ['pan', 'Place', -100, 100, n => !n ? 'normale' : (n < 0 ? 'vers la gauche ' : 'vers la droite ') + Math.abs(n)],
-].map(([cle, nom, min, max, dit]) => curseur(nom, min, max, (etabli.reglages.mix[x.voice] || NEUTRE)[cle], dit, n => { regler(etabli, x, { [cle]: n }); ensuite(); })));
+  ['pan', 'Place', -100, 100, n => !n ? 'normale' : (n < 0 ? 'gauche ' : 'droite ') + Math.abs(n)],
+].map(([cle, nom, min, max, dit]) => molette(nom, min, max, (etabli.reglages.mix[x.voice] || NEUTRE)[cle], dit, n => { regler(etabli, x, { [cle]: n }); ensuite(); })));
 
 // Un synthé tel que la page le présente.
 const SYNTHES = {
@@ -228,12 +234,11 @@ function voletSon(etabli, x, volet, change, modele) {
   const regle = () => (etabli.reglages.mix[x.voice] || {}).tone, gardes = () => (etabli.reglages.sounds || {})[x.voice] ? null : x.tone,   // ceux du morceau, pour son propre son
     son = () => ({ ...SON_NEUTRE, ...(regle() || gardes()) });
   const mettre = quoi => { regler(etabli, x, { tone: { ...son(), ...quoi } }); change(); origine.hidden = !regle(); };
-  const bouton = ([cle, nom, min, dit, aide, max], ensuite) => {
+  const bouton = ([cle, nom, min, dit, aide, max, crans], ensuite) => {
     const valeur = s.reglages ? (son().knobs || {})[cle] || 0 : son()[cle];
-    const c = curseur(nom, min, max || 100, valeur, dit, n => { mettre(s.reglages ? { knobs: { ...son().knobs, [cle]: n } } : { [cle]: n }); if (ensuite) ensuite(); });
-    if (aide) c.title = aide;
-    return c;
+    return molette(nom, min, max ?? 100, valeur, dit, n => { mettre(s.reglages ? { knobs: { ...son().knobs, [cle]: n } } : { [cle]: n }); if (ensuite) ensuite(); }, { aide, crans });
   };
+  const tous = s.reglages || { wurlitzer: REGLAGES_WURLITZER }[modele] || REGLAGES, enveloppe = tous.filter(k => k[7] === 'envelope');
   const origine = el('button', { type: 'button', hidden: !regle() }, 'Son d’origine');
   origine.onclick = () => { regler(etabli, x, { tone: null }); change(); voletSon(etabli, x, volet, change, modele); };
   const cible = el('select', {}, ...VIBRE.map(([v, nom]) => new Option(nom, v)));
@@ -247,8 +252,9 @@ function voletSon(etabli, x, volet, change, modele) {
   volet.ontoggle = () => etabli.deplies[volet.open ? 'add' : 'delete'](x.voice);
   volet.replaceChildren(
     el('summary', {}, ...(s.image ? [el('img', { src: s.image, width: s.width, height: s.height, alt: '' })] : []), el('span', {}, el('strong', {}, s.nom), el('span', { className: 'soft' }, s.dit))),
-    el('div', { className: 'sliders' }, ...(s.reglages || { wurlitzer: REGLAGES_WURLITZER }[modele] || REGLAGES).map(k => bouton(k))),
-    ...(modele === 'moog' ? [el('fieldset', {}, el('legend', {}, 'Vibration'), el('div', { className: 'sliders' }, force, ...vibre))] : []),
+    el('div', { className: 'knobs' }, ...tous.filter(k => k[7] !== 'envelope').map(k => bouton(k))),
+    ...(enveloppe.length ? [el('fieldset', {}, el('legend', {}, 'Enveloppe'), el('div', { className: 'knobs' }, ...enveloppe.map(k => bouton(k))))] : []),
+    ...(modele === 'moog' ? [el('fieldset', {}, el('legend', {}, 'Vibration'), el('div', { className: 'knobs' }, force, ...vibre))] : []),
     el('div', { className: 'foot' }, el('p', { className: 'soft' }, 'Ici, un logiciel libre, ', el('a', { href: s.lien, target: '_blank', rel: 'noopener noreferrer' }, s.logiciel), ', imite son son.'), origine));
 }
 

@@ -305,7 +305,8 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                 ctx.Response.Body.WriteAsync(image).AsTask())) |> ignore
         for chemin, contenu, genre in
             [ "/", dePage "index.html", "text/html"; "/page.js", dePage "page.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
-              "/tree.js", arbre "tree.js", "text/javascript"; "/tree.css", arbre "tree.css", "text/css" ] do
+              "/tree.js", arbre "tree.js", "text/javascript"; "/tree.css", arbre "tree.css", "text/css"
+              "/knob.js", arbre "knob.js", "text/javascript"; "/knob.css", arbre "knob.css", "text/css"; "/knob.svg", arbre "knob.svg", "image/svg+xml" ] do
             app.MapGet(chemin, RequestDelegate(fun ctx ->
                 ctx.Response.ContentType <- genre + "; charset=utf-8"
                 ctx.Response.Body.WriteAsync(contenu).AsTask())) |> ignore

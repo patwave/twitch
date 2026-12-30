@@ -91,6 +91,10 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .voice > div { display: grid; gap: 18px; min-width: 0; }
 .warn { color: var(--action); font-size: .87rem; margin-top: 8px; }
 .sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 28px; }
+/* les boutons rotatifs (knob.css) d'une voix */
+.voice { --knob: 50px; --knob-cell: 78px; --knob-text: var(--texte); --knob-soft: var(--doux); --knob-lit: var(--action); }
+.knob { font-size: .8rem; }
+.knobs > label:not(.knob) { grid-column: 1 / -1; font-size: .87rem; color: var(--doux); }
 .sliders label { font-size: .87rem; color: var(--doux); }
 .sliders output { float: right; color: var(--texte); font-variant-numeric: tabular-nums; }
 
@@ -118,10 +122,10 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .tone summary strong { display: block; font-weight: 600; }
 .tone summary::after { content: "Régler ▾"; flex: none; color: var(--action); font-size: .87rem; }
 .tone[open] summary::after { content: "Replier ▴"; }
-.tone .sliders { grid-template-columns: 1fr 1fr; padding: 10px 18px 16px; }
+.tone .knobs { padding: 10px 18px 16px; }
 .tone fieldset { min-width: 0; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid #2c2a27; }
 .tone legend { float: left; width: 100%; padding: 0 18px; font-weight: 600; font-size: .87rem; }
-.tone fieldset .sliders { clear: both; }
+.tone fieldset .knobs { clear: both; }
 .tone .foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 54px; padding: 8px 18px; border-top: 1px solid #2c2a27; }
 .tone button { flex: none; }
 
@@ -165,7 +169,6 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
   .from { flex-wrap: wrap; }
   .tone summary { gap: 12px; padding: 12px; }
   .tone summary img { width: 96px; }
-  .tone .sliders { grid-template-columns: minmax(0, 1fr); }
   .tone .foot { flex-wrap: wrap; }
   .send { flex-wrap: wrap; }
   .send p { flex-basis: 100%; }

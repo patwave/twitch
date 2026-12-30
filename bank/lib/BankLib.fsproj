@@ -45,6 +45,9 @@
   <ItemGroup>
     <EmbeddedResource Include="../cli/src/tree.js" LogicalName="tree.js" />
     <EmbeddedResource Include="../cli/src/tree.css" LogicalName="tree.css" />
+    <EmbeddedResource Include="../cli/src/knob.js" LogicalName="knob.js" />
+    <EmbeddedResource Include="../cli/src/knob.css" LogicalName="knob.css" />
+    <EmbeddedResource Include="../cli/src/knob.svg" LogicalName="knob.svg" />
     <EmbeddedResource Include="../synths.toml" LogicalName="synths.toml" />
   </ItemGroup>
 

@@ -7,7 +7,9 @@
   <!-- Dock d'OBS (Docks > Docks de navigateur personnalisés) : pilote le serveur de musique (src/Music.fs).
        Étroit et sombre comme les docks d'OBS ; aucune bibliothèque. -->
   <link rel="stylesheet" href="tree.css">
+  <link rel="stylesheet" href="knob.css">
   <script src="tree.js"></script>
+  <script src="knob.js"></script>
   <style>
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -80,6 +82,8 @@
     .mark button { flex: none; box-sizing: border-box; width: 3.6em; padding: 2px 0; font-size: 11px; } .mark button.none { visibility: hidden; } .mark .next { color: #e3b341; }
     .field { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
     .field select { flex: 1; min-width: 0; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
+    .voice { --knob: 34px; --knob-cell: 60px; --knob-text: #e4e4e8; --knob-soft: #a0a0aa; --knob-lit: #e3b341; }
+    .voice .knobs { margin-top: 6px; } .voice .knob { font-size: 10.5px; } .voice .knobs .level { grid-column: 1 / -1; }
     .voice .level { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
     .voice .level span { width: 5.5em; color: #a0a0aa; }
     .voice .level input { flex: 1; min-width: 0; } .voice .level output { width: 4.5em; text-align: right; color: #a0a0aa; }
@@ -613,8 +617,9 @@ function renderVoices() {
   $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: the next one takes its place.' : !shown ? '' :
     `Credits: ${esc(shown.credits.join(' · '))}` + (shown.from ? ` · made from A${shown.from}` : '') + (shown.speed && shown.speed !== 100 ? ` · tempo ${shown.speed} %` : '') +
     '<br>A change starts a trial from this version.';
-  if ($('arranging').contains(document.activeElement) && document.activeElement.tagName === 'SELECT' || dragging) return;   // une liste ouverte, un curseur tenu : rien ne bouge sous la souris
-  const held = document.activeElement.dataset.knob, heldVoice = document.activeElement.dataset.of;
+  if ($('arranging').contains(document.activeElement) && document.activeElement.tagName === 'SELECT' || dragging) { missed = true; return; }   // une liste ouverte, un curseur tenu : rien ne bouge sous la souris
+  missed = false;
+  const { knob: held, tone: heldTone, of: heldVoice } = document.activeElement.dataset;
   $('version').innerHTML = `<option value="0">Original</option>` +
     (trial && trial.movement === voices.movement ? `<option value="${trial.id}" ${trial.id === voices.arrangement ? 'selected' : ''}>Trial, not saved</option>` : '') + arrangements.filter(a => a.movement === voices.movement).map(a =>
     `<option value="${a.id}" ${a.id === voices.arrangement ? 'selected' : ''}>A${a.id} · ${esc(a.signature)}</option>`).join('');
@@ -637,17 +642,15 @@ function renderVoices() {
       hands && v === hands[0] && !passagesApart(hands) ? '<button class="solo" data-hands="together" title="The left hand takes the sound and settings of the right hand">Join hands</button>' : '';
     const solo = canSolo && !v.hands ? `<button class="solo" data-solo="${esc(v.voice)}" title="Hear this voice alone, until the next piece; nothing is saved">Solo</button>` : '';
     return `<div class="voice${v.of ? ' part' : ''}">${esc(v.name)}${solo}${handsButton}${remove} <span class="state">${state}</span><div class="picker"></div>` +
-      knobs.map(k => {
-        const base = k.base(v), at = valueOf(k, v);
-        return `<div class="level"><span>${k.name}</span><input type="range" data-knob="${k.key}" data-of="${esc(v.voice)}" data-base="${base}" min="${typeof k.min === 'function' ? k.min(v) : k.min}" max="${k.max(v)}" step="1" value="${at}" title="${k.title}${k.playing ? `, and never more than ${k.limit(v)} ms with this sound` : ''}; double-click: back to the ${k.playing ? 'sound' : 'piece'}'s own"><output>${k.text(at)}</output></div>`;
-      }).join('') + tonePanel(v) + addPassage + `</div>`;
+      `<div class="knobs">${knobs.map(k => knobPlace('knob', k, v)).join('')}</div>` + tonePanel(v) + addPassage + `</div>`;
   }).join('');
+  $('voices').querySelectorAll('[data-place]').forEach(place => place.replaceWith(voiceKnob(ordered.find(v => v.voice === place.dataset.of), place.dataset.place, place.dataset.key).element));
   $('voices').querySelectorAll('.picker').forEach((box, i) => {
     const v = ordered[i];
     showSounds(box, { key: v.voice, sounds: voices.sounds, families: voices.families, wanted: v.chosen || v.sound, original: v.sound, mono: v.mono, lowest: v.lowest, highest: v.highest, pick: sound => chooseSound(v.voice, sound) });
   });
   markSolo();
-  if (held) $('voices').querySelector(`[data-knob="${held}"][data-of="${CSS.escape(heldVoice)}"]`)?.focus({ preventScroll: true });   // le clavier continue sur le même curseur
+  if (held || heldTone) $('voices').querySelector(`[data-${held ? 'knob' : 'tone'}="${held || heldTone}"][data-of="${CSS.escape(heldVoice)}"]`)?.focus({ preventScroll: true });   // le clavier continue sur le même bouton
 }
 // Un clic sur un son le fait entendre ; la liste reste ouverte (soundPicker, dans tree.js).
 const showSounds = soundPicker({
@@ -657,10 +660,12 @@ const showSounds = soundPicker({
 });
 // Mixage d'une voix : niveau (dB, autour de l'équilibre du morceau), envoi vers la salle, place. On l'entend pendant qu'on tire le
 // curseur (si c'est la version qui joue), et il s'enregistre quand on le lâche. Le serveur reçoit des écarts avec l'origine.
+// Ce que le morceau a déjà gardé : un synthé montre son vrai niveau, morceau validé ou non, et va donc toujours jusqu'à +6 dB.
+const keptLevel = v => (v.synth ? v.balance : v.kept) || 0;
 const KNOBS = [
-  { key: 'level', name: 'Volume', min: -24, max: () => 6, base: v => v.kept || 0,   // plage fixe : un même volume est toujours au même endroit
-    stop: v => (v.kept || 0) + Math.max(v.top, v.mix.level),   // un son déjà fort s'arrête avant le bout
-    title: 'Volume, around the balance of the piece (a piece not validated yet: 0 dB is the sound as the catalog has it, so what you kept stays shown)',
+  { key: 'level', name: 'Volume', min: -24, max: () => 6, base: keptLevel,   // plage fixe : un même volume est toujours au même endroit
+    stop: v => keptLevel(v) + Math.max(v.top, v.mix.level),   // un son déjà fort s'arrête avant le bout
+    title: 'Volume. For a synth, or in a piece not validated yet, 0 dB is the sound as the catalog has it, so what you kept stays shown; otherwise, 0 dB is the balance of the piece',
     text: d => (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d) + ' dB' },
   { key: 'reverb', name: 'Reverb', min: 0, max: () => 127, base: v => v.reverb, title: 'How much of the hall: close to far', text: n => Math.round(n / 1.27) + ' %' },
   { key: 'pan', name: 'Balance', min: -100, max: () => 100, base: v => v.pan, title: 'Left to right', text: n => n === 0 ? 'center' : (n < 0 ? 'L ' : 'R ') + Math.abs(n) },
@@ -690,12 +695,12 @@ const WURLITZER_TONE = [
   { key: 'tremolo', name: 'Tremolo', min: 0, text: n => n ? n + ' %' : 'off', title: 'The slow swing of the real instrument, always at the same speed' },
   { key: 'speaker', name: 'Speaker', min: -100, text: signed, title: 'Clear and direct to warm and boxy, through its own small speakers' },
   { key: 'amp', name: 'Amp volume', min: -100, text: signed, title: 'The volume knob of the instrument itself: it changes the loudness, and high it distorts on strong notes. Volume above only changes the loudness' },
-  { key: 'correction', name: 'Correction', min: 0, max: 1, text: n => n ? 'on' : 'off', title: 'Adjusts each note to recordings of a real Wurlitzer; heard on the next notes' },
+  { key: 'correction', name: 'Correction', min: 0, max: 1, steps: true, text: n => n ? 'on' : 'off', title: 'Adjusts each note to recordings of a real Wurlitzer; heard on the next notes' },
 ];
 const TONES = { moog: MOOG_TONE, wurlitzer: WURLITZER_TONE };
 // Les synthés décrits par des données (bank/synths.toml) : le serveur donne leurs réglages, gardés dans « knobs », par clé.
 const knobText = k => n => k.pick.length ? (n ? k.pick[n - 1] : k.zero || 'preset') : !n && k.zero ? k.zero : k.min < 0 ? signed(n) : n ? n + ' %' + (k.more ? ' ' + k.more : '') : 'off';
-const describeSynths = list => { for (const s of list || []) TONES[s.id] ??= s.knobs.map(k => ({ key: k.key, name: k.name, min: k.min, max: k.max, text: knobText(k), title: k.title, described: true })); };
+const describeSynths = list => { for (const s of list || []) TONES[s.id] ??= s.knobs.map(k => ({ key: k.key, name: k.name, min: k.min, max: k.max, text: knobText(k), title: k.title, steps: k.pick.length > 0, described: true })); };
 const toneKnob = (v, key) => TONES[v.synth].find(k => k.key === key);
 const toneValue = (v, k) => k.described ? (toneOf(v).knobs || {})[k.key] || 0 : toneOf(v)[k.key];
 const toneChange = (voice, key, value) => {
@@ -705,14 +710,25 @@ const toneChange = (voice, key, value) => {
 const LFO_TARGETS = [['pitch', 'pitch (vibrato)'], ['brightness', 'brightness (wah)'], ['volume', 'volume (tremolo)']];
 const toneOf = v => v.mix.tone || v.tone || TONE_NEUTRAL;   // ceux de cette version, sinon ceux que le morceau garde
 const openTones = new Set();   // voix dont les réglages de son sont dépliés
+// La place d'un bouton dans le texte de la page ; renderVoices y met ensuite le vrai (Knob, dans knob.js).
+const knobPlace = (place, k, v) => `<span data-place="${place}" data-key="${k.key}" data-of="${esc(v.voice)}"></span>`;
+const voiceKnob = (v, place, key) => {
+  if (place === 'tone') {
+    const k = toneKnob(v, key);
+    return new Knob({ name: k.name, title: `${k.title}; double-click: back to the preset's own`, min: k.min, max: k.max ?? 100, value: toneValue(v, k), home: TONE_NEUTRAL[key] ?? 0, text: k.text, steps: k.steps, data: { tone: key, of: v.voice } });
+  }
+  const k = knobOf(key);
+  return new Knob({ name: k.name, title: `${k.title}${k.playing ? `, and never more than ${k.limit(v)} ms with this sound` : ''}; double-click: back to the ${k.playing ? 'sound' : 'piece'}'s own`,
+    min: k.min, max: k.max(v), limit: k.stop?.(v), value: valueOf(k, v), home: k.base(v), text: k.text, data: { knob: key, of: v.voice, base: k.base(v) } });
+};
 const tonePanel = v => !v.synth ? '' :
   `<details class="tone" data-toneof="${esc(v.voice)}" ${openTones.has(v.voice) ? 'open' : ''}><summary>Synth settings${v.mix.tone ? ' <span class="next">changed</span>' : ''}</summary>` +
-  TONES[v.synth].map(k => `${k.key === 'lfoDepth' ? `<div class="level"><span>LFO on</span><select data-tone="lfoTarget" data-of="${esc(v.voice)}">${LFO_TARGETS.map(([id, name]) => `<option value="${id}" ${toneOf(v).lfoTarget === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>` : ''}` +
-    `<div class="level"><span>${k.name}</span><input type="range" data-tone="${k.key}" data-of="${esc(v.voice)}" min="${k.min}" max="${k.max ?? 100}" step="1" value="${toneValue(v, k)}" title="${esc(k.title)}; double-click: back to the preset's own"><output>${k.text(toneValue(v, k))}</output></div>`).join('') +
+  `<div class="knobs">${TONES[v.synth].map(k => `${k.key === 'lfoDepth' ? `<div class="level"><span>LFO on</span><select data-tone="lfoTarget" data-of="${esc(v.voice)}">${LFO_TARGETS.map(([id, name]) => `<option value="${id}" ${toneOf(v).lfoTarget === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>` : ''}` +
+    knobPlace('tone', k, v)).join('')}</div>` +
   (v.mix.tone ? `<button class="remove" data-resettone="${esc(v.voice)}" title="${v.tone ? 'Back to the settings kept in the piece' : 'Back to the preset'}">Reset</button>` : '') + '</details>';
 const knobOf = key => [...KNOBS, ...PLAYING].find(k => k.key === key);
 const valueOf = (k, v) => k.playing ? v.mix[k.key] ?? k.base(v) : k.base(v) + v.mix[k.key];
-let dragging = false, previewTimer = null, previewLast = null;
+let dragging = false, missed = false, previewTimer = null, previewLast = null;   // missed : la liste a changé pendant qu'un bouton était tenu
 const mixOf = (input, offset) => ({ ...voices.voices.find(v => v.voice === input.dataset.of).mix, ...(offset === null ? {} : { [input.dataset.knob]: offset }) });
 const sendMix = (voice, mix, preview) => preview ? targets(voice).forEach(voice => post('mix', { movement: voices.movement, arrangement: voices.arrangement, voice, ...mix, author: $('author').value, preview })) :
   postEach(targets(voice), () => [['mix', { ...mix, preview }]]);
@@ -721,9 +737,6 @@ $('voices').addEventListener('input', e => {
   const i = e.target;
   if (!i.dataset.knob) return;
   dragging = true;
-  const stop = knobOf(i.dataset.knob).stop?.(voices.voices.find(v => v.voice === i.dataset.of));
-  if (stop !== undefined && Number(i.value) > stop) i.value = stop;
-  i.nextElementSibling.textContent = knobOf(i.dataset.knob).text(Number(i.value));
   if (knobOf(i.dataset.knob).playing) return;   // rien à entendre avant de le lâcher
   previewLast = [i.dataset.of, mixOf(i, offsetOf(i))];   // dix essais par seconde au plus, le dernier toujours envoyé
   previewTimer ??= setTimeout(() => { previewTimer = null; sendMix(...previewLast, true); }, 100);
@@ -744,16 +757,19 @@ $('allreverb').addEventListener('pointerup', () => setTimeout(() => { if (draggi
 // l'essai est unique : partir d'une autre version le remplace, donc on demande d'abord
 const mayReplaceTrial = () => !trial || trial.id === voices.arrangement ||
   confirm(`This replaces the unsaved trial${trial.movement === voices.movement ? '' : ' of ' + shortTitle((bank.find(m => m.file === trial.movement) || { title: trial.movement }).title)}: its sounds and settings will be lost. Go on?`);
+// Un réglage lâché est gardé, l'un après l'autre : chacun repart de ce que le précédent a donné, même si on tourne vite plusieurs boutons.
+let lastKept = Promise.resolve();
+function keepMix(voice, mix) {
+  const movement = voices.movement;
+  lastKept = lastKept.then(() => {
+    if (voices.movement !== movement) return;
+    if (!mayReplaceTrial()) { renderVoices(); return; }
+    return sendMix(voice, mix(), false).then(v => showMade(movement, v));
+  }).catch(e => showError(String(e)));
+}
 function commitMix(input, offset) {
-  const voice = input.dataset.of, movement = voices.movement;
   clearTimeout(previewTimer); previewTimer = null; dragging = false;
-  if (!mayReplaceTrial()) { renderVoices(); return; }
-  sendMix(voice, mixOf(input, offset), false).then(v => {
-    if (!v || !v.voices) { renderVoices(); return; }
-    voicesAsked++;
-    selected = movement; showVoices(v);
-    loadArrangements();
-  });
+  keepMix(input.dataset.of, () => mixOf(input, offset));
 }
 // réglages de son : entendus pendant qu'on tire (dix fois par seconde au plus), gardés quand on lâche
 let toneTimer = null, toneLast = null;
@@ -765,27 +781,26 @@ $('voices').addEventListener('input', e => {
   const i = e.target;
   if (!i.dataset.tone || i.type !== 'range') return;
   dragging = true;
-  i.nextElementSibling.textContent = toneKnob(voices.voices.find(v => v.voice === i.dataset.of), i.dataset.tone).text(Number(i.value));
   if (i.dataset.tone === 'dynamics' || i.dataset.tone === 'correction') return;   // le synthé relit son preset, ce qui coupe la note : une seule fois, en lâchant
   toneLast = [i.dataset.of, mixWithTone(i.dataset.of, toneChange(i.dataset.of, i.dataset.tone, Number(i.value)))];
   toneTimer ??= setTimeout(() => { toneTimer = null; sendMix(...toneLast, true); }, 100);
 });
-function commitTone(voice, change) {
-  const movement = voices.movement;
+function commitTone(voice, change) {   // change : () => ce qui change, ou null pour revenir au preset
   clearTimeout(toneTimer); toneTimer = null; dragging = false;
-  if (!mayReplaceTrial()) { renderVoices(); return; }
-  sendMix(voice, mixWithTone(voice, change), false).then(v => showMade(movement, v));
+  keepMix(voice, () => mixWithTone(voice, change && change()));
 }
 $('voices').addEventListener('change', e => {
   const i = e.target;
-  if (i.dataset.tone) commitTone(i.dataset.of, toneChange(i.dataset.of, i.dataset.tone, i.type === 'range' ? Number(i.value) : i.value));
+  if (!i.dataset.tone) return;
+  const { of: voice, tone } = i.dataset, value = i.type === 'range' ? Number(i.value) : i.value;
+  commitTone(voice, () => toneChange(voice, tone, value));
 });
-$('voices').addEventListener('dblclick', e => { const k = e.target.dataset.tone; if (k && e.target.type === 'range') commitTone(e.target.dataset.of, toneChange(e.target.dataset.of, k, TONE_NEUTRAL[k] ?? 0)); });
 $('voices').addEventListener('click', e => { const b = e.target.closest('[data-resettone]'); if (b) commitTone(b.dataset.resettone, null); });
 $('voices').addEventListener('toggle', e => { const d = e.target; if (d.dataset.toneof) openTones[d.open ? 'add' : 'delete'](d.dataset.toneof); }, true);
-$('voices').addEventListener('dblclick', e => { const k = e.target.dataset.knob; if (k) commitMix(e.target, knobOf(k).playing ? Number(e.target.dataset.base) : 0); });
 // lâché là où il était : aucun « change », mais la liste peut se redessiner
-$('voices').addEventListener('pointerup', () => setTimeout(() => { if (dragging) { dragging = false; renderVoices(); } }, 0));
+for (const end of ['pointerup', 'pointercancel']) $('voices').addEventListener(end, () => setTimeout(() => { if (dragging) { dragging = false; if (missed) renderVoices(); } }, 0));
+// un bouton est tenu dès l'appui : la liste ne se redessine plus sous la souris
+$('voices').addEventListener('pointerdown', e => { if (!e.button && e.target.closest('.dial')) dragging = true; });
 $('author').value = localStorage.getItem('author') || '';
 $('author').addEventListener('input', e => localStorage.setItem('author', e.target.value));
 $('keywords').addEventListener('change', e => { if (voices && voices.arrangement) post('keywords', { id: voices.arrangement, keywords: e.target.value }); });
@@ -799,7 +814,7 @@ function showMade(movement, v) {
   if (!v || !v.voices) { renderVoices(); return; }
   voicesAsked++;   // une relecture partie avant cette réponse montrerait encore l'ancienne version
   selected = movement; showVoices(v);
-  loadArrangements();
+  return loadArrangements();
 }
 $('voices').addEventListener('click', e => {
   const h = e.target.closest('[data-hands]');
@@ -889,7 +904,8 @@ $('removesounds').onclick = () => {
   const a = arrangement(voices.arrangement);
   if (a && confirm(`Delete A${a.id}, ${a.signature}?`)) { version = a.from && arrangement(a.from) ? a.from : 0; post('arrangements/remove', { id: a.id }); }
 };
-$('voices').addEventListener('focusout', () => setTimeout(renderVoices, 0));   // ce qui a changé pendant qu'une liste était ouverte
+// ce qui a changé pendant qu'une liste était ouverte ; pas pour un bouton : redessiner l'enlève, il perd le focus, et la page tournerait en rond
+$('voices').addEventListener('focusout', e => { if (e.target.tagName === 'SELECT') setTimeout(renderVoices, 0); });
 
 // la partition vient toujours de ce poste, même quand le dock parle au serveur
 let scorePort = 0;

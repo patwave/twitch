@@ -27,7 +27,7 @@ let mutable private dernierAppel = DateTime.MinValue
 let private json (s: string) =
     "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n") + "\""
 
-/// L'arborescence des morceaux (tree.js, tree.css), le même fichier pour toutes les pages qui en montrent une.
+/// Fichiers communs aux pages : l'arborescence des morceaux (tree.js, tree.css), le bouton rotatif (knob.js, knob.css, knob.svg).
 let fichierArbre (nom: string) =
     use s = Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream nom
     use r = new StreamReader(s, Encoding.UTF8)
