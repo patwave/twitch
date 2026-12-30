@@ -1135,6 +1135,28 @@ let enregistrerReglages (midi: string) (voix: Voix list) =
     File.WriteAllLines(descriptif, res)
     descriptif
 
+/// Crochets et accolades ouverts moins fermés dans une ligne de TOML, hors chaînes et commentaire.
+let private ouverts (l: string) =
+    let mutable n, chaine, i = 0, false, 0
+    while i < l.Length do
+        match l[i] with
+        | '\\' when chaine -> i <- i + 1
+        | '"' -> chaine <- not chaine
+        | '#' when not chaine -> i <- l.Length
+        | '[' | '{' when not chaine -> n <- n + 1
+        | ']' | '}' when not chaine -> n <- n - 1
+        | _ -> ()
+        i <- i + 1
+    n
+
+/// Les lignes d'une table, une entrée par clé : une valeur écrite sur plusieurs lignes (`bounce = [` … `]`) part ou reste entière.
+let private enEntrees (bloc: string[]) =
+    let res, reste = ResizeArray<string>(), ref 0
+    for l in bloc do
+        if reste.Value > 0 then res[res.Count - 1] <- res[res.Count - 1] + "\n" + l else res.Add l
+        reste.Value <- reste.Value + ouverts l
+    res.ToArray()
+
 /// Écrit dans le descriptif d'un MIDI une version choisie à l'écoute (sons et mixage par voix) : elle devient le morceau. Seules les lignes `sound`,
 /// `volume`, `level`, `synth`, `hall`, `place` et `play` des voix changées bougent, et les réglages que le nouveau son ne sait pas jouer partent, comme à l'écoute
 /// (changerSon). Le fichier est relu : s'il ne donne pas la version entendue, il est remis comme il était et c'est une erreur.
@@ -1206,7 +1228,7 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
     let debuts = [ for i in 0 .. lignes.Length - 1 do if lignes[i].StartsWith "[" then yield i ] @ [ lignes.Length ]
     let res = ResizeArray<string>(lignes |> Array.take debuts.Head)
     for (a, b) in List.pairwise debuts do
-        let bloc = lignes[a .. b - 1]
+        let bloc = lignes[a .. b - 1] |> enEntrees
         let piste = bloc |> Array.tryFind (fun l -> cle l = "track") |> Option.map (fun l -> l.Split('"')[1])
         let solo = piste |> Option.bind (fun p -> solos |> List.tryFind (fun v -> v.Piste = p && aReecrire v))
         match bloc[0].Trim(), piste |> Option.bind (fun p -> principales |> List.tryFind (fun v -> v.Piste = p && aReecrire v)) with
