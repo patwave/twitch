@@ -94,7 +94,7 @@ Entrée, UDP 9000 :
 | `/lecteur/ping` | — | répond `/lecteur/pret` tout de suite, une fois les messages d'avant traités |
 | `/sortie/volume` | `i` 0 à 100 | curseur de `[else/out~]`, envoyé en `set` (échelle quartique de out~) |
 | `/sortie/dsp` | `i` 1 / 0 | allume / éteint le DSP |
-| `/applause/play` | `s` chemin absolu d'un `.wav` à 48 kHz | joue ce fichier par-dessus la musique, avant le gain et le limiteur de sortie ; `readsf~` ne convertit pas la fréquence |
+| `/applause/play` | `s` chemin absolu d'un `.wav` à 48 kHz | joue ce fichier (applaudissements, voix de la radio) par-dessus la musique, avant le gain et le limiteur de sortie ; `readsf~` ne convertit pas la fréquence |
 | `/applause/stop` | — | le fait taire en 30 ms |
 | `/sortie/compression` | `i` seuil en dB, `i` ratio | limiteur du mélange (`limiter.stereo~`, les deux canaux ensemble, 5 ms de retard) ; au chargement −3 dB et 20 : un limiteur, que la musique de la banque (environ −29 dBFS efficaces) n'atteint presque jamais. Pour entendre une compression : seuil vers −35 à −25 dB |
 

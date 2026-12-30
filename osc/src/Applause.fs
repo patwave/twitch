@@ -173,8 +173,10 @@ type Service(config: Config, osc: Osc.Sender) =
     member _.After(ending: DateTime) =
         if not settings.On || settings.Volume = 0 || viewers = 0 || claps.Value.Length = 0 then ending
         else
-            play viewers (ending.AddSeconds delay)
-            ending.AddSeconds(delay + duration viewers)
+            // la préparation du morceau suivant peut avoir pris plus longtemps que ce silence
+            let start = max (ending.AddSeconds delay) DateTime.UtcNow
+            play viewers start
+            start.AddSeconds(duration viewers)
 
     /// Essai du dock, à tout moment.
     member _.Test(people: int) =

@@ -223,6 +223,24 @@ let main args =
         applause.Set((match string ctx.Request.Query["on"] with "true" -> Some true | "false" -> Some false | _ -> None), number ctx "volume"))) |> ignore
     app.MapPost("/api/applause/test", applauseAction (fun ctx -> applause.Test(number ctx "people" |> Option.defaultValue 1 |> max 1))) |> ignore
 
+    // la radio : une voix entre deux œuvres, par le Pd de ce poste, comme les applaudissements
+    let radio = Radio.Service(config, osc)
+    let radioState () = {| radio.State with here = (config.Music.Brain = "") |}
+    let radioAction (action: HttpContext -> unit) =
+        route (fun ctx ->
+            task {
+                try
+                    action ctx
+                    do! ctx.Response.WriteAsJsonAsync(radioState ())
+                with ex ->
+                    ctx.Response.StatusCode <- 400
+                    do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+            })
+    app.MapGet("/api/radio", route (fun ctx -> ctx.Response.WriteAsJsonAsync(radioState ()))) |> ignore
+    app.MapPost("/api/radio", radioAction (fun ctx ->
+        radio.Set((match string ctx.Request.Query["on"] with "true" -> Some true | "false" -> Some false | _ -> None), number ctx "volume"))) |> ignore
+    app.MapPost("/api/radio/test", radioAction (fun ctx -> radio.Test(string ctx.Request.Query["kind"]))) |> ignore
+
     // relais du stream sur le serveur : diffuse en continu ; le dock peut l'arrêter et le relancer (par SSH)
     let relais = Relay.Service config
     let relaisJson (ctx: HttpContext) (e: Relay.State) =
@@ -319,7 +337,7 @@ let main args =
                 app.Map(chemin, route relayer) |> ignore
     else
         app.UseWebSockets(WebSocketOptions(KeepAliveInterval = TimeSpan.FromSeconds 5.0, KeepAliveTimeout = TimeSpan.FromSeconds 10.0)) |> ignore
-        match Music.start config applause with
+        match Music.start config applause radio with
         | None -> ()
         | Some music ->
             // le bot répond tout de suite au premier qui parle de quelque chose, sans commenter toute la discussion

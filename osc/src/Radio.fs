@@ -1,0 +1,182 @@
+/// La radio : une voix entre deux œuvres. D'abord un commentaire ou un petit fait, une pause sur deux ; puis une annonce, si l'œuvre qui
+/// arrive en a une.
+///
+/// - Les phrases sont enregistrées d'avance dans la banque (voices/voices.toml et ses MP3) : rien n'est fabriqué pendant le stream.
+/// - Une phrase ne revient qu'après toutes les autres ; une annonce, pas avant trois heures.
+/// - ffmpeg prépare un WAV au bon volume dans <état>/radio ; Pd le joue avec le lecteur des applaudissements (/applause/play, pd/stream.pd).
+/// Quand parler, c'est Music.fs qui le décide. Réglages et phrases déjà dites : <état>/radio.json.
+module TwitchOsc.Radio
+
+open System
+open System.IO
+open System.Text.Json
+open System.Threading
+open Tomlyn.Model
+open TwitchOsc.Config
+
+/// Une phrase enregistrée. Before : les morceaux que cette annonce peut précéder (« Bach/Air ») ; vide pour les autres phrases.
+type Phrase = { File: string; Before: string list }
+
+/// Said : les commentaires et petits faits dits depuis le début du tour. Announced : l'heure de la dernière diffusion de chaque annonce.
+type State = { On: bool; Volume: int; Said: string list; Announced: Map<string, DateTime> }
+
+let private betweenAnnouncements = TimeSpan.FromHours 3.0
+let private pause = 800          // entre deux phrases, et avant la musique (ms)
+/// Niveau du fichier au volume 50 : les voix de la banque sont à −20 LUFS, et pd/sortie.pd ajoute 10 dB.
+let private baseGain = -13.0
+
+let load (voices: string) : Phrase list =
+    let file = Path.Combine(voices, "voices.toml")
+    if not (File.Exists file) then []
+    else
+        match Tomlyn.Toml.ToModel(File.ReadAllText file).TryGetValue "phrases" with
+        | true, (:? TomlTableArray as phrases) ->
+            [ for p in phrases do
+                let before =
+                    match p.TryGetValue "before" with
+                    | true, (:? TomlArray as l) -> [ for x in l -> string x ]
+                    | _ -> []
+                { File = string p["file"]; Before = before } ]
+            |> List.filter (fun p -> File.Exists(Path.Combine(voices, p.File)))
+        | _ -> []
+
+let private isIn (folders: string list) (p: Phrase) = folders |> List.exists (fun f -> p.File.StartsWith(f + "/"))
+/// Les autres dossiers (theatrical, neutral, trials) sont gardés au cas où, mais jamais lus.
+let isRemark p = isIn [ "comments"; "asides"; "asides-cheerful" ] p
+let isAnnouncement p = isIn [ "announcements" ] p
+
+/// Un commentaire ou un petit fait au hasard, parmi ceux qui restent à dire ; et ce qui est dit après lui.
+let pickRemark (rnd: Random) (said: string list) (phrases: Phrase list) =
+    match phrases |> List.filter isRemark with
+    | [] -> None
+    | all ->
+        let left, said =
+            match all |> List.filter (fun p -> not (List.contains p.File said)) with
+            // le tour est fini : tout peut revenir, sauf la dernière dite
+            | [] -> (match all |> List.filter (fun p -> Some p.File <> List.tryHead said) with [] -> all | l -> l), []
+            | l -> l, said
+        let p = left[rnd.Next left.Length]
+        Some(p, p.File :: said)
+
+/// L'annonce de ce morceau (« Vivaldi/Spring/spring-1-allegro »), sauf si on l'a entendue il y a moins de trois heures.
+let pickAnnouncement (now: DateTime) (announced: Map<string, DateTime>) (piece: string) (phrases: Phrase list) =
+    phrases
+    |> List.filter isAnnouncement
+    |> List.tryFind (fun p -> p.Before |> List.exists (fun b -> piece = b || piece.StartsWith(b + "/")))
+    |> Option.filter (fun p ->
+        match announced.TryFind p.File with
+        | Some at -> now - at >= betweenAnnouncements
+        | None -> true)
+
+type Service(config: Config, osc: Osc.Sender) =
+    let folder = Path.GetFullPath(Path.Combine(config.StateDir, "radio"))   // absolu : Pd ne tourne pas dans ce dossier
+    let file = Path.Combine(config.StateDir, "radio.json")
+    let voices = lazy (Path.Combine(Banque.Lieux.racine (if config.Music.Bank = "" then None else Some config.Music.Bank), "voices"))
+    let sync = obj ()
+    let mutable state =
+        try JsonSerializer.Deserialize<State>(File.ReadAllText file) with _ -> { On = true; Volume = 50; Said = []; Announced = Map.empty }
+    let mutable turn = 0            // prise de parole en cours ; une nouvelle, ou un arrêt, annule la précédente
+    let mutable talking = false     // de la demande au silence qui suit la dernière phrase
+    let mutable sounding = false    // Pd joue une phrase en ce moment
+    let mutable files = 0
+
+    let change f =
+        lock sync (fun () ->
+            state <- f state
+            Directory.CreateDirectory config.StateDir |> ignore
+            File.WriteAllText(file, JsonSerializer.Serialize state))
+
+    /// Un WAV stéréo à 48 kHz (readsf~ ne convertit pas), au volume réglé. Rend son chemin et sa durée (ms).
+    let prepare (p: Phrase) =
+        Directory.CreateDirectory folder |> ignore
+        // deux fichiers en alternance : Pd peut encore lire le précédent
+        let path = Path.Combine(folder, sprintf "%d.wav" (Interlocked.Increment &files % 2))
+        let gain = baseGain + 40.0 * log10 (float state.Volume / 50.0)
+        let filter = String.Format(Globalization.CultureInfo.InvariantCulture, "aresample=48000,volume={0:0.0}dB,pan=stereo|c0=c0|c1=c0", gain)
+        Recordings.ffmpeg [ "-i"; Path.Combine(voices.Value, p.File); "-map_metadata"; "-1"; "-af"; filter; "-c:a"; "pcm_s16le"; "-bitexact"; path ] |> ignore
+        path, int (FileInfo(path).Length / 192L)
+
+    /// Dit ces phrases l'une après l'autre, à partir de cette heure. `said` : appelé quand une phrase commence.
+    let say (phrases: Phrase list) (start: DateTime) (said: Phrase -> unit) =
+        let mine =
+            lock sync (fun () ->
+                turn <- turn + 1
+                talking <- true
+                turn)
+        let current () = turn = mine
+        let rec waitUntil (at: DateTime) = if current () && DateTime.UtcNow < at then (Thread.Sleep 20; waitUntil at)
+        Thread((fun () ->
+            try
+                try
+                    let mutable at = start
+                    for p in phrases do
+                        if current () then
+                            let path, length = prepare p
+                            waitUntil at
+                            let started =
+                                lock sync (fun () ->
+                                    if current () then
+                                        osc.Send("/applause/play", [ Osc.S path ])
+                                        sounding <- true
+                                    current ())
+                            if started then
+                                printfn "radio: %s" p.File
+                                said p
+                                // Pd ouvre le fichier 100 ms avant de le jouer
+                                waitUntil (DateTime.UtcNow.AddMilliseconds(float (length + 100)))
+                                lock sync (fun () -> if current () then sounding <- false)
+                                at <- DateTime.UtcNow.AddMilliseconds(float pause)
+                    waitUntil at
+                with e -> eprintfn "radio: %s" e.Message
+            finally
+                lock sync (fun () -> if current () then (talking <- false; sounding <- false))), IsBackground = true, Name = "radio").Start()
+
+    let remember (p: Phrase) =
+        if isAnnouncement p then change (fun s -> { s with Announced = s.Announced.Add(p.File, DateTime.UtcNow) })
+
+    /// La musique attend que ce soit faux.
+    member _.Talking = talking
+
+    member _.State = {| on = state.On; volume = state.Volume |}
+
+    member this.Set(on: bool option, volume: int option) =
+        change (fun s -> { s with On = defaultArg on s.On; Volume = defaultArg volume s.Volume |> max 0 |> min 100 })
+        if not state.On || state.Volume = 0 then this.Stop()
+
+    /// Une œuvre vient de finir et le silence revient à `start`. `next` : le morceau qui arrive, s'il peut être annoncé.
+    member _.Between(start: DateTime, next: string option) =
+        if state.On && state.Volume > 0 then
+            // la musique ne dépend pas de la voix
+            try
+                let phrases = load voices.Value
+                let remark = if Random.Shared.Next 2 = 0 then pickRemark Random.Shared state.Said phrases else None
+                let announcement = next |> Option.bind (fun piece -> pickAnnouncement DateTime.UtcNow state.Announced piece phrases)
+                match List.choose id [ Option.map fst remark; announcement ] with
+                | [] -> ()
+                | toSay ->
+                    say toSay start (fun p ->
+                        match remark with
+                        | Some(r, said) when r = p -> change (fun s -> { s with Said = said })
+                        | _ -> remember p)
+            with e -> eprintfn "radio: %s" e.Message
+
+    /// Essai du dock, à tout moment ; il ne compte pas comme une phrase dite.
+    member _.Test(kind: string) =
+        if state.Volume = 0 then failwith "the voice volume is 0"
+        let folders =
+            match kind with
+            | "comment" -> [ "comments" ]
+            | "aside" -> [ "asides"; "asides-cheerful" ]
+            | "announcement" -> [ "announcements" ]
+            | _ -> failwith "kind is comment, aside or announcement"
+        match load voices.Value |> List.filter (isIn folders) with
+        | [] -> failwith "no such phrase in the bank (voices/voices.toml)"
+        | l -> say [ l[Random.Shared.Next l.Length] ] DateTime.UtcNow ignore
+
+    /// Coupe la voix seule : ni la musique, ni les applaudissements.
+    member _.Stop() =
+        lock sync (fun () ->
+            turn <- turn + 1
+            talking <- false
+            if sounding then osc.Send("/applause/stop", [])
+            sounding <- false)

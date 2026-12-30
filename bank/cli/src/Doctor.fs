@@ -87,6 +87,11 @@ let dossiers (m: Mouvement) =
     | _statut :: compositeur :: oeuvre :: _ -> compositeur, oeuvre
     | l -> List.last l, ""
 
+/// Le chemin d'un mouvement dans la banque, sans son statut ni son extension : « Vivaldi/Spring/spring-1-allegro ».
+let chemin (racine: string) (m: Mouvement) =
+    let relatif = Path.ChangeExtension(Path.GetRelativePath(racine, m.Mid), null).Replace('\\', '/')
+    relatif.Substring(relatif.IndexOf '/' + 1)
+
 /// Range ces mouvements par compositeur et par œuvre, d'après leurs dossiers (validated/<compositeur>/<œuvre>/…) ; les noms
 /// montrés viennent des descriptifs : le nom le plus fréquent du compositeur, et ce que les titres d'une œuvre ont en commun.
 let ranger (ms: Mouvement list) =
