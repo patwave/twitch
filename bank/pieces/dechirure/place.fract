@@ -1,0 +1,30 @@
+# Mandelbulber settings file
+# version 2.21
+# only modified parameters
+[main_parameters]
+ambient_occlusion_enabled true;
+aux_light_enabled_1 true;
+aux_light_intensity_1 0,007678;
+aux_light_position_1 0,342608 -0,170594 0,54988;
+aux_light_visibility 1,5;
+aux_light_visibility_size 0,2;
+background_color_1 0100 0200 0600;
+background_color_2 0200 0500 0c00;
+background_color_3 0300 0800 1400;
+basic_fog_color 0800 1200 2000;
+basic_fog_enabled true;
+basic_fog_visibility 0,509444;
+camera 0,48286 -0,260833 0,373193;
+target 0,256647 -0,115286 0,658172;
+camera_distance_to_target 0,39188;
+camera_top 0 0 1;
+detail_level 1,5;
+fov 80;
+main_light_enable false;
+view_distance_max 6;
+mat1_is_defined true;
+mat1_specular 1,5;
+mat1_surface_color_gradient 0 6b5a4a 2500 2f4a52 5000 a08a68 7500 35505a;
+raytraced_reflections false;
+[fractal_1]
+power 3;

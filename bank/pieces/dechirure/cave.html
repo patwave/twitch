@@ -1,0 +1,149 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>cave</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script id="cave" type="x-shader">#version 300 es
+precision highp float;
+uniform vec3 eye, look, oursAt, theirsAt;
+uniform float power, ours, theirs, fov, ambient, coarse;
+uniform vec2 size, jitter;
+uniform float phase;
+out vec4 color;
+const int N = 60;                       // au-delà, la pierre devient plus fine qu'un point de l'écran
+float trap;
+float distanceTo(vec3 c) {
+  vec3 z = c; float dr = 1.0, r = length(c); trap = 1e9;
+  for (int i = 0; i < N; i++) {
+    float th = asin(clamp(z.z / r, -1.0, 1.0)) * power, ph = atan(z.y, z.x) * power, rp = pow(r, power - 1.0);
+    dr = rp * power * dr + 1.0;
+    float ct = cos(th);
+    z = rp * r * vec3(ct * cos(ph), ct * sin(ph), sin(th)) + c;
+    r = length(z);
+    trap = min(trap, r);
+    if (r > 60.0) break;                  // loin : sinon la distance saute et dessine des cercles
+  }
+  return r < 2.0 ? 0.0 : 0.5 * log(r) * r / dr;
+}
+vec3 normalAt(vec3 p, float e) {
+  vec2 k = vec2(1.0, -1.0);
+  return normalize(k.xyy * distanceTo(p + k.xyy * e) + k.yyx * distanceTo(p + k.yyx * e) + k.yxy * distanceTo(p + k.yxy * e) + k.xxx * distanceTo(p + k.xxx * e) + 1e-12);
+}
+// part de la lumière qui arrive ; le bord de l'ombre est doux
+float reaches(vec3 p, vec3 lamp, float e) {
+  vec3 d = lamp - p; float far = length(d); d /= far;
+  float t = 4.0 * e * (1.0 + phase), light = 1.0;   // chaque prise part d'un peu plus loin : les marches de l'ombre se fondent
+  for (int i = 0; i < 110; i++) {
+    float h = distanceTo(p + d * t);
+    light = min(light, 40.0 * h / t);
+    if (light < 0.02) return 0.0;
+    t += max(h * (0.45 + 0.3 * phase), e * 0.5);
+    if (t > far) break;
+  }
+  return smoothstep(0.0, 1.0, light);
+}
+vec3 lit(vec3 p, vec3 n, vec3 v, vec3 stone, vec3 lamp, vec3 tint, float force, float e) {
+  if (force <= 0.0) return vec3(0.0);
+  vec3 d = lamp - p; float q = dot(d, d); d = normalize(d);
+  float facing = dot(n, d);
+  if (facing <= 0.0) return vec3(0.0);
+  float arrives = 9.0 * force / q;            // réglé sur les images de Mandelbulber
+  if (arrives * facing < 0.002) return vec3(0.0);
+  arrives *= reaches(p + n * 3.0 * e, lamp, e);
+  float shine = pow(max(dot(n, normalize(d - v)), 0.0), 40.0);
+  return arrives * tint * (stone * facing + 0.9 * shine);
+}
+void main() {
+  vec3 f = normalize(look - eye), right = normalize(cross(f, vec3(0, 0, 1))), up = cross(right, f);
+  vec2 s = (gl_FragCoord.xy + jitter - 0.5 * size) / size.y;
+  float wide = 2.0 * tan(radians(fov) * 0.5);
+  vec3 v = normalize(f + wide * (s.x * right + s.y * up));
+  float pixel = wide / size.y * coarse, t = 0.0, e = 0.0; bool hit = false;
+  for (int i = 0; i < 260; i++) {
+    float h = distanceTo(eye + v * t);
+    e = max(pixel * t, 2e-5);
+    if (h < e) { hit = true; break; }
+    t += (h - 0.5 * e) * 0.9;
+    if (t > 2.5) break;
+  }
+  vec3 c = vec3(0.0);
+  vec3 warm = vec3(1.0, 0.64, 0.31), cold = vec3(0.82, 0.91, 1.0);
+  if (hit) {
+    for (int i = 0; i < 5; i++) t += (distanceTo(eye + v * t) - 0.5 * e) * 0.8;   // se poser exactement, sinon des cercles apparaissent
+    vec3 p = eye + v * t;
+    float kind = trap;
+    vec3 n = normalAt(p, 1.5 * e);
+    vec3 stone = mix(vec3(0.37, 0.41, 0.45), vec3(0.60, 0.52, 0.45), smoothstep(0.3, 0.9, kind));
+    float open = clamp(distanceTo(p + n * 0.012) / 0.012, 0.0, 1.0);
+    c = ambient * open * stone * vec3(0.44, 0.56, 0.75)
+      + lit(p, n, v, stone, oursAt, warm, ours, e) + lit(p, n, v, stone, theirsAt, cold, theirs, e);
+    c *= exp(-t * 0.8);
+  } else t = 9.0;
+  // les lampes elles-mêmes, si la pierre ne les cache pas
+  for (int i = 0; i < 2; i++) {
+    vec3 at = i == 0 ? theirsAt : oursAt; float force = i == 0 ? theirs : ours; vec3 tint = i == 0 ? cold : warm;
+    float near = dot(at - eye, v);
+    if (near > 0.05 && near < t) { float m = length(eye + v * near - at) / 0.045; c += tint * min(force * 160.0, 3.0) * exp(-m * m); }
+  }
+  float m = max(max(c.r, c.g), max(c.b, 1e-6));
+  c = mix(c, vec3(m), 0.25 * smoothstep(0.7, 3.0, m));
+  c *= 0.92 * (1.0 - exp(-m * 1.15)) / m;        // jamais de blanc pur, et la teinte ne bouge pas dans les lumières
+  color = vec4(pow(c, vec3(2.2)), 1.0);       // on mélange les prises en lumière, pas en valeurs d'écran
+}</script>
+<script id="show" type="x-shader">#version 300 es
+precision highp float;
+uniform sampler2D sum; uniform float shots; out vec4 color;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec3 c = pow(texelFetch(sum, at, 0).rgb / shots, vec3(1.0 / 2.2));
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;   // évite les paliers dans le noir
+  color = vec4(c + grain / 255.0, 1.0);
+}</script>
+<script>
+const canvas = document.getElementById("c"), gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+const say = m => fetch("/log", { method: "POST", body: String(m) });
+function program(id) {
+  const p = gl.createProgram();
+  for (const [kind, text] of [[gl.VERTEX_SHADER, "#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.,0,1);}"], [gl.FRAGMENT_SHADER, document.getElementById(id).textContent]]) {
+    const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) say(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); }
+  return { p, u };
+}
+const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+(async () => {
+  try {
+    const job = await (await fetch("/job")).json(), W = canvas.width = job.width, H = canvas.height = job.height;
+    gl.getExtension("EXT_color_buffer_float"); gl.getExtension("EXT_float_blend");
+    const cave = program("cave"), show = program("show");
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, W, H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.viewport(0, 0, W, H);
+    const pixels = new Uint8Array(W * H * 4), one = new Uint8Array(4);
+    let sent = Promise.resolve();
+    for (let i = 0; i < job.count; i++) {
+      const shots = await (await fetch("/shots?" + i)).json();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(cave.p); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.enable(gl.SCISSOR_TEST);
+      const u = cave.u;
+      shots.forEach((s, k) => {
+        if (!s) return;
+        gl.uniform3fv(u.eye, s.eye); gl.uniform3fv(u.look, s.look); gl.uniform3fv(u.oursAt, s.oursAt); gl.uniform3fv(u.theirsAt, s.theirsAt);
+        for (const n of ["power", "ours", "theirs", "fov", "ambient"]) gl.uniform1f(u[n], s[n]);
+        gl.uniform1f(u.coarse, job.coarse); gl.uniform1f(u.phase, halton(k + 1, 5)); gl.uniform2f(u.size, W, H); gl.uniform2f(u.jitter, halton(k + 1, 2) - 0.5, halton(k + 1, 3) - 0.5);
+        for (let b = 0; b < 4; b++) { gl.scissor(0, b * H / 4, W, H / 4); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.flush(); }   // par bandes : le Mac reste utilisable
+      });
+      gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(show.p); gl.uniform1f(show.u.shots, shots.length); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      await sent; sent = fetch("/image?" + i, { method: "POST", body: pixels.slice() });
+    }
+    await sent; await fetch("/done", { method: "POST" });
+  } catch (e) { say(e.stack || e); }
+})();
+</script>
