@@ -51,15 +51,11 @@ let private page = """<!DOCTYPE html>
   /* ?bare : sans bandeau, pour la présentation du stream, qui montre déjà le titre ; il ne revient que s'il manque la partition */
   :root[data-bare] header.engraved { display: none; }
   :root[data-bare] { scrollbar-width: none; overflow-x: hidden; }
-  /* des lignes entières, centrées : de la place pour défiler au-delà des bords, et des caches sur ce qui dépasse */
+  /* des lignes entières, centrées : de la place pour défiler au-delà des bords */
   :root[data-bare] #pages { padding: 100vh 0; max-width: none; }
   :root[data-bare] .page { margin: 0; background: none; }
-  .mask { display: none; position: fixed; left: 0; right: 0; height: 0; z-index: 1; background: var(--paper); transition: height .5s ease; }
-  :root[data-bare] .mask { display: block; }
   /* au bout de chaque ligne, la première mesure de la suivante, plus pâle */
   svg.ahead { position: absolute; width: auto; overflow: hidden; opacity: 0; transition: opacity .5s ease; }
-  #above { top: 0; }
-  #below { bottom: 0; }
   header .bar { font-variant-numeric: tabular-nums; font-weight: 600; }
   header .paused { color: var(--paused); }
   #pages { position: relative; max-width: 1100px; margin: 0 auto; padding: 10px; }
@@ -90,7 +86,6 @@ let private page = """<!DOCTYPE html>
 <body><header><button id="choose" type="button">Pieces</button><span id="title">waiting for bank play…</span><span class="bar" id="bar"></span><span class="paused" id="paused"></span></header>
 <nav id="pieces" hidden><div class="top"><input id="filter" type="search" placeholder="Filter: title, composer" aria-label="Filter"><button id="closepieces" type="button" aria-label="Close">✕</button></div>
 <a id="playing" href="/">What is playing now</a><ul id="tree"></ul></nav>
-<div class="mask" id="above"></div><div class="mask" id="below"></div>
 <div id="pages"><div id="hl"></div><div id="cursor"></div></div>
 <script>
 const VERSION = '@VERSION@';
@@ -181,13 +176,19 @@ function box(n) {
   const res = (l === null || r === null) ? null : { l, r, t: lb.t - 6, b: lb.b + 6, line: L };
   boxes.set(n, res); return res;
 }
-// Mesure étalée sur plusieurs lignes (une cadence) : ses notes ligne par ligne, avec leur moment (data-when, posé par LilyPond).
+// Mesure étalée sur plusieurs lignes, ou coupée par une barre (une cadence : LilyPond donne son numéro à la mesure qui suit) :
+// ses notes morceau par morceau, avec leur moment (data-when, posé par LilyPond).
 // null pour toutes les autres mesures, et pour une gravure d'avant data-when.
 function split(n) {
   if (parts.has(n)) return parts.get(n);
   parts.set(n, null);
   const here = [...pagesDiv.querySelectorAll(`[data-bar="${n}"][data-kind="note"][data-when]`)];
-  if (new Set(here.map(e => e.dataset.line)).size < 2) return null;
+  const next = [...pagesDiv.querySelectorAll(`[data-bar="${n + 1}"][data-when]`)].map(e => +e.dataset.when);
+  const from = Math.min(...here.map(e => +e.dataset.when)), end = next.length ? Math.min(...next) : Math.max(...here.map(e => +e.dataset.when));
+  // barres dessinées à l'intérieur de la mesure
+  const inner = [...pagesDiv.querySelectorAll(`[data-bar="${n}"][data-kind="bar"][data-when]`)]
+    .filter(e => +e.dataset.when > from + 1e-6 && +e.dataset.when < end - 1e-6 && rects([e]).length);
+  if (new Set(here.map(e => e.dataset.line)).size < 2 && !inner.length) return null;
   const own = new Map();
   for (const e of here) {
     const c = rect(e); if (!(c.r > c.l || c.b > c.t)) continue;
@@ -198,15 +199,16 @@ function split(n) {
     notes.sort((a, b) => a.at - b.at || a.x - b.x);
     // un silence d'une mesure est dessiné en son milieu : rien ne se place plus à droite que ce qui vient après, le curseur ne recule pas
     for (let i = notes.length - 2; i >= 0; i--) notes[i].x = Math.min(notes[i].x, notes[i + 1].x);
-    const lb = lineBox(line);
-    return { line, notes, from: notes[0].at, l: Math.min(...notes.map(c => c.x)) - 6, r: Math.max(...notes.map(c => c.r)) + 6, t: lb.t - 6, b: lb.b + 6 };
+    return { line, notes, from: notes[0].at };
   });
   // une source gravée deux fois (Debussy, Préludes) reprend la mesure depuis le début : seule la première compte
   const again = rows.findIndex((r, i) => i > 0 && r.from <= rows[i - 1].notes[rows[i - 1].notes.length - 1].at);
-  const res = again < 0 ? rows : rows.slice(0, again);
+  const res = (again < 0 ? rows : rows.slice(0, again)).flatMap(({ line, notes }) => {
+    const cuts = [...new Set(inner.filter(e => e.dataset.line === line).map(e => +e.dataset.when))].sort((a, b) => a - b), lb = lineBox(line);
+    return [-Infinity, ...cuts].map((at, i) => notes.filter(c => c.at >= at - 1e-6 && c.at < (cuts[i] ?? Infinity) - 1e-6)).filter(part => part.length)
+      .map(part => ({ line, notes: part, from: part[0].at, l: Math.min(...part.map(c => c.x)) - 6, r: Math.max(...part.map(c => c.r)) + 6, t: lb.t - 6, b: lb.b + 6 }));
+  });
   if (res.length < 2) return null;
-  const next = [...pagesDiv.querySelectorAll(`[data-bar="${n + 1}"][data-when]`)].map(e => +e.dataset.when);
-  const end = next.length ? Math.min(...next) : Math.max(...here.map(e => +e.dataset.when));
   parts.set(n, { rows: res, from: res[0].from, end });
   return parts.get(n);
 }
@@ -419,10 +421,8 @@ function cadre(i, now) {
   while (j + 1 < systems.length && fits(i, j + 1)) j++;
   // un aperçu peut être plus haut que sa ligne : seuls ceux des lignes montrées se voient, sinon ils débordent sur elles
   systems.forEach((s, k) => { if (s.ahead) s.ahead.style.opacity = k >= i && k <= j ? .5 : 0; });
-  const above = document.getElementById('above'), below = document.getElementById('below');
-  if (!fits(i, i)) { above.style.height = below.style.height = '0'; if (!now) return false; }
+  if (!fits(i, i) && !now) return false;
   const h = systems[j].bottom - systems[i].top, free = Math.max(margin, (innerHeight - h) / 2);
-  if (fits(i, i)) above.style.height = below.style.height = Math.floor(free - 2) + 'px';
   const target = pagesDiv.getBoundingClientRect().top + scrollY + systems[i].top - free;
   if (systemTop !== null && Math.abs(target - systemTop) < 2) return true;
   systemTop = target;
