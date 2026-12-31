@@ -195,6 +195,12 @@
     <summary>Sounds and mix: <b id="soundtitle">click a movement below</b></summary>
     <div id="arranging" hidden>
       <label class="field">Version <select id="version"></select></label>
+      <div class="row" id="keeprow" style="margin:8px 0">
+        <input type="text" id="author" maxlength="40" placeholder="signed by" title="Who arranged it">
+        <button class="primary" id="keepsounds" title="Saves this trial as a signed version and adds it to the playlist">✓ Keep this version</button>
+        <button id="discardsounds" style="flex:none" title="Throws the unsaved trial away: sounds, settings and added passages go back to the version it started from" hidden>✕ Discard</button>
+      </div>
+      <div id="keepresult" role="status" hidden></div>
       <div class="row" style="margin:8px 0">
         <button id="copyorchestration" title="Copies the sounds and settings of every voice in this version, to paste them in another movement">⧉ Copy orchestration</button>
         <button id="pasteorchestration" hidden></button>
@@ -203,12 +209,7 @@
       <div class="level" id="allreverb"><span>All reverb</span><input type="range" min="0" max="127" step="1" title="More or less of the hall for every voice together; the differences between voices stay"><span></span></div>
       <div id="voices"></div>
       <div class="credits" id="credits"></div>
-      <div class="row" id="keeprow" style="margin:8px 0" hidden>
-        <input type="text" id="author" maxlength="40" placeholder="signed by" title="Who arranged it">
-        <button class="primary" id="keepsounds" title="Saves this trial as a signed version and adds it to the playlist">✓ Keep this version</button>
-      </div>
       <button class="wide" id="putinpiece" title="Writes these sounds and settings in the piece itself, which stays validated" hidden>↧ Put into the piece</button>
-      <div id="keepresult" role="status" hidden></div>
       <label class="field" id="keywordsrow" title="Words people can type to find and play this version">Keywords <input type="text" id="keywords" maxlength="200" placeholder="spooky, night, circus"></label>
       <div class="row" style="margin:8px 0 0">
         <button class="primary" id="switchsounds" title="The music goes on, in this version, from a coming bar">⇄ Switch to it now</button>
@@ -483,6 +484,9 @@ const loadArrangements = () => fetch('/api/music/arrangements').then(r => r.json
   arrangements = j.items; trial = j.trial; queue = j.queue; asked = j.asked || []; chain = j.chain || []; conversation = j.conversation || conversation; renderFound(); renderPlaylist(); renderConversation(); renderBank(); renderVoices();
 }).catch(() => {});
 const isTrial = id => id >= 1000000;   // numéros des essais (Arrangements.fs)
+// l'essai à garder : celui qu'on regarde, sinon celui resté sur un autre morceau
+const toKeep = () => voices && isTrial(voices.arrangement) ? { id: voices.arrangement, movement: voices.movement } : trial || null;
+const titleOf = movement => shortTitle((bank.find(m => m.file === movement) || { title: movement }).title);
 const arrangement = id => arrangements.find(a => a.id === id);
 const shortTitle = t => t.split(' — ').pop();
 
@@ -615,20 +619,23 @@ function renderVoices() {
   $('arranging').hidden = false;
   $('removesounds').hidden = $('queuesounds').hidden = !shown;
   $('keywordsrow').hidden = !shown;
-  $('keepsounds').hidden = !isTrial(voices.arrangement);
-  const inPiece = !!voices.inPiece;   // pas encore validé : garder écrit dans le morceau, sans signature
+  // toujours là, même quand la musique est passée à un autre morceau : l'essai attend sous son nom
+  const kept = toKeep(), away = kept && kept.movement !== voices.movement;
+  const inPiece = !!voices.inPiece && !away;   // pas encore validé : garder écrit dans le morceau, sans signature
+  $('keepsounds').disabled = !kept;
+  $('discardsounds').hidden = !kept;
+  $('discardsounds').disabled = discarding;
   $('author').hidden = inPiece;
-  $('keepsounds').textContent = inPiece ? '✓ Keep in the piece' : '✓ Keep this version';
-  $('keepsounds').title = inPiece ? 'Writes these sounds and settings in the piece itself; they are validated with it' : 'Saves this trial as a signed version and adds it to the playlist';
+  $('keepsounds').textContent = away ? `✓ Keep the trial of ${titleOf(kept.movement)}` : inPiece ? '✓ Keep in the piece' : '✓ Keep this version';
+  $('keepsounds').title = !kept ? 'Change a sound or a setting first: there is nothing to keep yet' : inPiece ? 'Writes these sounds and settings in the piece itself; they are validated with it' : 'Saves this trial as a signed version and adds it to the playlist';
   $('putinpiece').hidden = !voices.locked || !voices.arrangement;
-  $('keeprow').hidden = trial !== undefined && !isTrial(voices.arrangement);   // undefined : cerveau d'avant les essais, il faut signer chaque changement
   if (shown && document.activeElement !== $('keywords')) $('keywords').value = shown.keywords.join(', ');
   // le morceau montré est celui qui joue, dans une autre version ou avec des changements pas encore entendus : on y passe sans l'arrêter
   const here = !!(state && state.playing && state.movement.replace('.played.mid', '.mid') === voices.movement);
   const unheard = voices.voices.some(v => v.playing && (v.playing !== (v.chosen || v.sound) || [...KNOBS, ...PLAYING].some(k => v.heard[k.key] !== v.mix[k.key]) || JSON.stringify(v.heard.tone || null) !== JSON.stringify(v.mix.tone || null)));
   $('switchsounds').hidden = !(here && (unheard || state.arrangement !== voices.arrangement));
   $('switchsounds').textContent = here && voices.arrangement && state.arrangement === voices.arrangement ? '⇄ Hear the changes now' : '⇄ Switch to it now';
-  $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: the next one takes its place.' : !shown ? '' :
+  $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: keep it or discard it.' : !shown ? '' :
     `Credits: ${esc(shown.credits.join(' · '))}` + (shown.from ? ` · made from A${shown.from}` : '') + (shown.speed && shown.speed !== 100 ? ` · tempo ${shown.speed} %` : '') +
     '<br>A change starts a trial from this version.';
   if ($('arranging').contains(document.activeElement) && document.activeElement.tagName === 'SELECT' || dragging) { missed = true; return; }   // une liste ouverte, un curseur tenu : rien ne bouge sous la souris
@@ -879,14 +886,21 @@ $('playsounds').onclick = () => {
 };
 $('switchsounds').onclick = () => { if (voices) go('arrangements/switch', { id: voices.arrangement }); };
 $('keepsounds').onclick = () => {
-  if (!voices) return;
-  if (!voices.inPiece && !$('author').value.trim()) { showError('Sign first: who is arranging?'); $('author').focus(); return; }
-  const movement = voices.movement, inPiece = voices.inPiece;
+  const kept = toKeep();
+  if (!voices || !kept) return;
+  const away = kept.movement !== voices.movement;
+  if ((away || !voices.inPiece) && !$('author').value.trim()) { showError('Sign first: who is arranging?'); $('author').focus(); return; }
+  const movement = voices.movement, inPiece = voices.inPiece && !away;
   keepResult = null; renderKeep();
-  post('arrangements/keep', { id: voices.arrangement, author: $('author').value }).then(v => {
+  post('arrangements/keep', { id: kept.id, author: $('author').value }).then(v => {
     if (!v || !v.voices) {
       keepResult = { movement, failed: true, text: '✕ Not saved: ' + (v && v.error || 'no answer from the server') };
       renderKeep();
+      return;
+    }
+    if (away) {   // on reste sur le morceau qu'on regarde
+      keepResult = { movement, arrangement: voices.arrangement, text: `✓ Saved: ${titleOf(kept.movement)}` };
+      loadArrangements();
       return;
     }
     voicesAsked++;
@@ -894,6 +908,39 @@ $('keepsounds').onclick = () => {
     selected = movement; showVoices(v);
     loadArrangements();
   });
+};
+// Jeter l'essai : le serveur l'efface quand plus rien ne le distingue de sa version de départ ; chaque voix y revient donc, l'une après l'autre.
+let discarding = false;
+$('discardsounds').onclick = async () => {
+  const kept = toKeep();
+  if (!voices || !kept || discarding || !confirm(`Discard the unsaved trial of ${titleOf(kept.movement)}? Its sounds and settings will be lost.`)) return;
+  discarding = true; keepResult = null; renderVoices();
+  const { id, movement } = kept, read = arrangement => fetch(`/api/music/voices?movement=${encodeURIComponent(movement)}&arrangement=${arrangement}`).then(r => r.json()).then(answered);
+  const answered = v => { if (!v || !v.voices) throw new Error(v && v.error || 'no answer from the server'); return v; };
+  let failed = '';
+  try {
+    await lastKept;   // un bouton lâché juste avant
+    await loadArrangements();
+    if (!trial || trial.id !== id) throw new Error('this trial has changed: look at it again');
+    const from = trial.from, before = await read(from);
+    let now = await read(id);
+    const step = async (path, body) => { now = answered(await post(path, { movement, arrangement: now.arrangement, author: '', ...body })); };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    for (const v of now.voices.filter(v => v.removable && !before.voices.some(b => b.voice === v.voice))) await step('voice-passage/remove', { voice: v.voice });
+    for (const b of before.voices) {
+      const here = () => now.voices.find(v => v.voice === b.voice);
+      if (!here()) await step('voice-passage', { voice: b.of, bars: b.bars });
+      if (here().chosen !== b.chosen) await step('sound', { voice: b.voice, sound: b.chosen });   // avant les réglages : un autre son les efface en partie
+      if (!same(here().mix, b.mix)) await step('mix', { voice: b.voice, ...b.mix, preview: false });
+    }
+    if (isTrial(now.arrangement)) throw new Error('some changes are still there');
+    // la musique qui jouait l'essai revient à sa version de départ, sans s'arrêter
+    if (state && state.playing && (state.mixing || isTrial(state.arrangement))) { toHear = { movement, id: from }; hearChoice(); }
+    if (voices.movement === movement) { version = from; joined.delete(movement); voicesAsked++; showVoices(now); }
+  } catch (e) { failed = e.message; }
+  discarding = false;
+  keepResult = { movement: voices.movement, arrangement: voices.arrangement, failed: !!failed, text: failed ? '✕ Not discarded: ' + failed : '✓ Trial discarded' };
+  await loadArrangements();
 };
 $('putinpiece').onclick = () => {
   if (!voices || !voices.arrangement) return;
