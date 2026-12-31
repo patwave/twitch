@@ -8,6 +8,8 @@
 // terminaison par la note inférieure et la note écrite (sauf avant un silence : fin sur la note écrite).
 // Pas de grille fixe : pas de mitraillette. Un trille est marqué legato (contrôleur 68 et méta « trill
 // <note> ») : bank play le rend selon le son de la voix (pitch bend, legato ou notes).
+// Mordant supérieur (\prall, le signe ondulé sans barre) : note écrite, note supérieure, note écrite, avec les
+// réglages du mordant.
 // Réglages : [ornements.trille] et [ornements.mordant] dans interpretation.toml. Départ du trille (`start`) :
 // "upper", note supérieure appuyée (baroque, classique) ; "main", note écrite (XIXe siècle : Hummel 1828,
 // Spohr 1832), un trille court devient note écrite, note supérieure, note écrite. Le descriptif d'un
@@ -135,13 +137,16 @@ let run (args: string[]) =
                 let v = if i = 0 then float n.Velocite else (float n.Velocite + velTr) * pown decroissance i
                 tickDeSec d, max (tickDeSec d + 1) (tickDeSec f - 1), h, int (round v))
 
-    let mordant (n: Midi.Note) =
-        let bas = voisin n.Hauteur n.Debut -1
+    /// direction : -1, note inférieure (\mordent) ; 1, note supérieure (\prall, au plus la moitié de la note).
+    let mordant direction (n: Midi.Note) =
+        let voisine = voisin n.Hauteur n.Debut direction
         let s0 = sec n.Debut
-        let d = nombre mo "duration_ms" / 1000.0 / 3.0
+        let d =
+            let d = nombre mo "duration_ms" / 1000.0 / 3.0
+            if direction > 0 then min d ((sec n.Fin - s0) / 4.0) else d
         let t1, t2 = tickDeSec (s0 + d), tickDeSec (s0 + 2.0 * d)
         let v2 = n.Velocite + int (nombre mo "velocity")
-        [ n.Debut, t1 - 1, n.Hauteur, n.Velocite; t1, t2 - 1, bas, v2; t2, n.Fin, n.Hauteur, v2 ]
+        [ n.Debut, t1 - 1, n.Hauteur, n.Velocite; t1, t2 - 1, voisine, v2; t2, n.Fin, n.Hauteur, v2 ]
 
     // ── Application ─────────────────────────────────────────────────────────────────────────────────
 
@@ -191,7 +196,7 @@ let run (args: string[]) =
             let ns, autres = Midi.notes p
             let portee = Midi.portee p
             let ornes =
-                evs |> List.filter (fun e -> e.Portee = portee && e.Type = "script" && (e.Valeurs = [ "trill" ] || e.Valeurs = [ "mordent" ]))
+                evs |> List.filter (fun e -> e.Portee = portee && e.Type = "script" && List.contains e.Valeurs [ [ "trill" ]; [ "mordent" ]; [ "prall" ] ])
                 |> List.map (fun e -> tick div e.Rondes, e.Valeurs.Head) |> List.distinct
             if ornes.IsEmpty || ns.IsEmpty then p
             else
@@ -209,7 +214,7 @@ let run (args: string[]) =
                 let ornees =
                     cibles |> List.map (fun (n, typ) ->
                         n, typ,
-                        (if typ = "trill" then trille n (avantSilence n) else mordant n)
+                        (if typ = "trill" then trille n (avantSilence n) else mordant (if typ = "prall" then 1 else -1) n)
                         |> List.map (fun (d, fi, h, v) -> { n with Debut = d; Fin = fi; Hauteur = h; Velocite = max 1 (min 127 v) }))
                 let nouvelles = ornees |> List.collect (fun (_, _, l) -> l)
                 // un trille est un legato : contrôleur 68 (legato footswitch, GM2) pendant ses notes, et une méta
