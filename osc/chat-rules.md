@@ -15,15 +15,17 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 
 ## Choisir la musique
 
-- `!help` donne les commandes. Lire et chercher est ouvert à tous ; `!play`, `!next` et l'atelier des arrangements demandent de suivre la chaîne.
+- `!help` donne les commandes. Lire et chercher est ouvert à tous ; `!play`, `!next`, `!change`, `!echo`, `!tempo` et l'atelier des arrangements demandent de suivre la chaîne.
 - Une phrase ordinaire suffit parfois : le bot reconnaît les titres, les compositeurs, les instruments et quelques mots d'ambiance.
 - Le stream arrive chez vous avec jusqu'à 30 secondes de retard. Votre demande est prise tout de suite, même si vous l'entendez plus tard.
 
 ## Arranger la musique
 
 - L'[atelier des arrangements](https://nyktophilaxia.duckdns.org) permet de faire sa version d'un morceau : on choisit les instruments et le mixage,
-  puis on envoie. Il faut se connecter avec Twitch et suivre la chaîne.
-- Votre version passe après le morceau en cours, signée de votre pseudo. Une seule en attente par personne : un nouvel envoi remplace le précédent.
+  puis on enregistre pour soi, ou on envoie sur le stream. Il faut se connecter avec Twitch et suivre la chaîne.
+- Une version envoyée passe après le morceau en cours, signée de votre pseudo. Une seule en attente par personne : un nouvel envoi remplace le précédent.
+- Un modérateur peut ouvrir un arrangement au chat pendant qu'il passe : tout le monde en change les instruments avec `!change`. La version du chat est
+  gardée à part, avec le nom de ceux qui y ont touché ; celle de départ ne bouge pas.
 - On peut repartir de la version de quelqu'un d'autre : tous les auteurs sont cités.
 - Les mots clés que vous donnez à votre version doivent respecter les mêmes règles que le chat.
 

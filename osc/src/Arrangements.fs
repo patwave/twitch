@@ -93,6 +93,16 @@ type Registre(chemin: string) =
         match trouver id with
         | Some a when not a.Removed -> a
         | _ -> failwithf "no arrangement A%d" id
+    /// La file quand ce compte y met `id` : derrière ce que les autres ont envoyé. Un seul à la fois par compte : il prend la place de celui qui y
+    /// attendait, qui reste à son auteur, hors de la file. Rend aussi s'il y en avait un.
+    let enFile (id: int) (owner: string) (queue: int list) =
+        let de (x: int) = match trouver x with Some a -> a.Owner | None -> ""
+        let queue = queue |> List.filter ((<>) id)
+        match queue |> List.tryFind (fun x -> owner <> "" && de x = owner) with
+        | Some ancien -> queue |> List.map (fun x -> if x = ancien then id else x), true
+        | None ->
+            let envoyes = queue |> List.takeWhile (fun x -> de x <> "")
+            envoyes @ [ id ] @ List.skip envoyes.Length queue, false
 
     /// Tous ceux qu'on peut jouer, le plus récent d'abord.
     member _.All() = f.Items |> List.filter (fun a -> not a.Removed) |> List.sortByDescending (fun a -> a.Id)
@@ -188,7 +198,8 @@ type Registre(chemin: string) =
     /// Un arrangement entier, envoyé depuis la page par ce compte : ses sons et son mixage, ceux de l'origine compris. Il attend devant la playlist,
     /// après ceux qu'on a envoyés avant lui. Un seul à la fois par compte : le nouveau prend la place de celui qui attendait encore, qui reste
     /// à son auteur, hors de la file. Rend aussi s'il y en avait un. `swap` : il prend la place de sa version de départ, qui s'en va comme par Remove (à l'appelant de vérifier qu'elle est à lui).
-    member _.Submit(movement: string, base': int, swap: bool, sounds: Map<string, string>, mix: Map<string, Dosage>, speed: int, author: string, owner: string, keywords: string list) =
+    /// `queued` faux : seulement enregistré, à son auteur ; il n'entre pas dans la file, mais y garde la place de la version qu'il remplace.
+    member _.Submit(movement: string, base': int, swap: bool, queued: bool, sounds: Map<string, string>, mix: Map<string, Dosage>, speed: int, author: string, owner: string, keywords: string list) =
         lock verrou (fun () ->
             let origine =
                 if base' = 0 then None
@@ -207,18 +218,37 @@ type Registre(chemin: string) =
             let a =
                 { Id = f.Next; Movement = movement; Sounds = sounds; Mix = mix; Speed = speed; Authors = [ author ]; From = base'; Changes = changements
                   Keywords = (match origine with Some o when keywords.IsEmpty -> o.Keywords | _ -> keywords); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = owner }
-            let ancien = f.Queue |> List.tryFind (fun id -> match trouver id with Some x -> x.Owner = owner && x.Plays = 0 | None -> false)
-            let file =
-                match ancien with
-                | Some id -> f.Queue |> List.map (fun x -> if x = id then a.Id else x)
-                | None ->
-                    let queue = if swap then f.Queue |> List.filter ((<>) base') else f.Queue
-                    let envoyes = queue |> List.takeWhile (fun id -> match trouver id with Some x -> x.Owner <> "" | None -> false)
-                    envoyes @ [ a.Id ] @ List.skip envoyes.Length queue
+            let file, avant =
+                if queued then enFile a.Id owner (if swap && (match trouver base' with Some o -> o.Owner <> owner | None -> true) then f.Queue |> List.filter ((<>) base') else f.Queue)
+                else (f.Queue |> List.map (fun x -> if swap && x = base' then a.Id else x)), false
             let part id = swap && id = base'
             let items = f.Items |> List.map (fun x -> if part x.Id then { x with Removed = true } else x)
             ecrire { Next = f.Next + 1; Items = items @ [ a ]; Queue = file |> List.filter (fun id -> id = a.Id || not (part id)) }
-            a, ancien.IsSome)
+            a, avant)
+
+    /// La version que le chat a faite de `base'` pendant qu'il passait (!open), signée de tous ceux qui y ont touché. Elle n'est à aucun compte et n'entre
+    /// pas dans la file. `changes` : voix, son ("" : celui du morceau), auteur.
+    member _.Community(base': int, sounds: Map<string, string>, speed: int, changes: (string * string * string) list, authors: string list) =
+        lock verrou (fun () ->
+            match trouver base' with
+            | None -> failwithf "no arrangement A%d" base'
+            | Some o ->
+                let a =
+                    { o with
+                        Id = f.Next; Sounds = sounds; Speed = speed; Authors = authors |> List.map nettoyer |> uniques; From = base'
+                        Changes = changes |> List.map (fun (v, s, qui) -> { Author = nettoyer qui; Voice = v; Sound = s; Mix = None; At = DateTime.UtcNow })
+                        Created = DateTime.UtcNow; Plays = 1; LastPlayed = DateTime.UtcNow; Removed = false; Owner = "" }
+                ecrire { f with Next = f.Next + 1; Items = f.Items @ [ a ] }
+                a)
+
+    /// Met dans la file un arrangement déjà enregistré, à la place de celui que ce compte y avait. Rend aussi s'il y en avait un.
+    member _.Send(id: int, owner: string) =
+        lock verrou (fun () ->
+            let a = visible id
+            if List.contains id f.Queue then raise (Spectateur "Il est déjà dans la file.")
+            let file, avant = enFile id owner f.Queue
+            ecrire { f with Queue = file }
+            a, avant)
 
     /// Son auteur l'a réglé pendant qu'il passait, et garde ces réglages : le même arrangement, avec un autre mixage et un autre tempo.
     member _.Adjust(id: int, mix: Map<string, Dosage>, speed: int, author: string) =
@@ -264,6 +294,14 @@ type Registre(chemin: string) =
             elif not (List.contains a.Id f.Queue) then ecrire { f with Queue = reste @ [ a.Id ] })
 
     member _.Dequeue(id: int) = lock verrou (fun () -> if estEssai id then (if essai |> Option.exists (fun e -> e.Id = id) then essaiAttend <- false) elif List.contains id f.Queue then ecrire { f with Queue = f.Queue |> List.filter ((<>) id) })
+
+    /// Retire de la file celui-ci, ou la version qui a pris sa place pour ce compte ; il reste enregistré. Rend celui qui en sort.
+    member _.Withdraw(id: int, owner: string) : int option =
+        lock verrou (fun () ->
+            let sien x = owner <> "" && (match trouver x with Some a -> a.Owner = owner | None -> false)
+            let sorti = f.Queue |> List.tryFind ((=) id) |> Option.orElse (f.Queue |> List.tryFind sien)
+            sorti |> Option.iter (fun x -> ecrire { f with Queue = f.Queue |> List.filter ((<>) x) })
+            sorti)
 
     /// Le prochain de la playlist, retiré de la file pour être joué.
     member _.Take() =

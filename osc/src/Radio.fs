@@ -26,6 +26,25 @@ let private pause = 800          // entre deux phrases, et avant la musique (ms)
 /// Niveau du fichier au volume 50 : les voix de la banque sont à −20 LUFS, et pd/sortie.pd ajoute 10 dB.
 let private baseGain = -13.0
 
+/// Le son de la voix, choisi à l'oreille : sèche et seule au milieu, elle ressemblait à une publicité. Moins de graves et d'aigus, trois reprises
+/// d'écho (à gauche, à droite, au milieu, chacune plus faible et plus sourde), et un peu de la salle d'un des morceaux (entrée 1), sans le son direct de sa
+/// réponse. Le dernier gain rend le niveau perdu par les filtres.
+let private sound (withHall: bool) (gain: float) =
+    let level = String.Format(Globalization.CultureInfo.InvariantCulture, "volume={0:0.0}dB", gain + 3.6)
+    let voice =
+        "[0:a]aresample=48000,aformat=channel_layouts=mono,highpass=f=150,lowshelf=f=280:g=-5,equalizer=f=3500:t=q:w=1:g=-3,highshelf=f=7000:g=-5,"
+        + "apad=pad_dur=1.2,pan=stereo|c0=c0|c1=c0,asplit=4[dry][a][b][c];"
+        + "[a]lowpass=f=3000,adelay=300|300,volume=-18dB,pan=stereo|c0=c0|c1=0.35*c1[left];"
+        + "[b]lowpass=f=2200,adelay=600|600,volume=-25dB,pan=stereo|c0=0.35*c0|c1=c1[right];"
+        + "[c]lowpass=f=1600,adelay=900|900,volume=-32dB[middle];"
+        + "[dry][left][right][middle]amix=inputs=4:duration=first:normalize=0"
+    if not withHall then voice + "," + level + "[out]"
+    else
+        voice + ",asplit[near][far];"
+        + "[1:a]aresample=48000,atrim=start=0.012,asetpts=PTS-STARTPTS,afade=t=in:d=0.004[hall];"
+        + "[far][hall]afir=gtype=none:irnorm=-1,adelay=12|12,volume=-21.9dB[room];"
+        + "[near][room]amix=inputs=2:duration=first:normalize=0," + level + "[out]"
+
 let load (voices: string) : Phrase list =
     let file = Path.Combine(voices, "voices.toml")
     if not (File.Exists file) then []
@@ -90,15 +109,20 @@ type Service(config: Config, osc: Osc.Sender) =
             Directory.CreateDirectory config.StateDir |> ignore
             File.WriteAllText(file, JsonSerializer.Serialize state))
 
-    /// Un WAV stéréo à 48 kHz (readsf~ ne convertit pas), au volume réglé. Rend son chemin et sa durée (ms).
+    /// Un WAV stéréo à 48 kHz (readsf~ ne convertit pas), au volume réglé, l'écho compris. Rend son chemin et sa durée (ms).
     let prepare (p: Phrase) (volume: int) =
         Directory.CreateDirectory folder |> ignore
         // deux fichiers en alternance : Pd peut encore lire le précédent
         let path = Path.Combine(folder, sprintf "%d.wav" (Interlocked.Increment &files % 2))
         let gain = baseGain + 40.0 * log10 (float volume / 50.0)
-        let filter = String.Format(Globalization.CultureInfo.InvariantCulture, "aresample=48000,volume={0:0.0}dB,pan=stereo|c0=c0|c1=c0", gain)
+        // sans ce fichier dans la banque, la voix parle sans salle
+        let hall = Path.Combine(voices.Value, "..", "soundfonts", "halls", "detmold-sommertheater-48000.wav")
+        let withHall = File.Exists hall
         // priorité ordinaire : au plus bas, 0,15 s de calcul en prenait 7 sur Oracle chargé ; le son, en temps réel, passe devant
-        Recordings.ffmpegAt 0 [ "-i"; Path.Combine(voices.Value, p.File); "-map_metadata"; "-1"; "-af"; filter; "-c:a"; "pcm_s16le"; "-bitexact"; path ] |> ignore
+        Recordings.ffmpegAt 0
+            ([ "-i"; Path.Combine(voices.Value, p.File) ] @ (if withHall then [ "-i"; hall ] else [])
+             @ [ "-filter_complex"; sound withHall gain; "-map"; "[out]"; "-map_metadata"; "-1"; "-c:a"; "pcm_s16le"; "-bitexact"; path ])
+        |> ignore
         path, int (FileInfo(path).Length / 192L)
 
     /// Dit ces phrases l'une après l'autre, à partir de cette heure. `said` : appelé quand une phrase commence.

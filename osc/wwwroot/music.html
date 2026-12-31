@@ -83,6 +83,10 @@
     .field { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
     .field select { flex: 1; min-width: 0; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
     .voice { --knob: 34px; --knob-cell: 60px; --knob-text: #e4e4e8; --knob-soft: #a0a0aa; --knob-lit: #e3b341; }
+    .echo { --knob: 34px; --knob-cell: 60px; --knob-text: #e4e4e8; --knob-soft: #a0a0aa; --knob-lit: #e3b341; margin: 8px 0; padding: 8px; border: 1px solid #3a3d46; border-radius: 6px; }
+    .echo .head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .echo .head button { flex: none; min-width: 3.6em; padding: 3px 8px; } .echo .head button[aria-pressed=true] { background: #e3b341; color: #1d1e22; }
+    .echo .head select { flex: 1; min-width: 0; padding: 4px; border-radius: 5px; border: 1px solid #3c3f4a; background: #15161a; color: #e4e4e8; font-size: 12px; }
+    .echo .knobs { margin-top: 6px; } .echo .knob { font-size: 10.5px; } .echo.off .knobs { opacity: .45; }
     .voice .knobs { margin-top: 6px; } .voice .knob { font-size: 10.5px; } .voice .knobs .level { grid-column: 1 / -1; }
     .voice .level { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
     .voice .level span { width: 5.5em; color: #a0a0aa; }
@@ -101,6 +105,9 @@
     .line .tags { color: #a0a0aa; }
     #found { padding: 6px 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; font-size: 12px; max-height: 300px; overflow-y: auto; }
     .intent { color: #9ecbff; font-size: 12px; margin-top: 2px; }
+    #versionlist .piece { margin-top: 8px; font-weight: 600; } #versionlist .line { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+    #versionlist .line span { flex: 1; min-width: 0; } #versionlist .line.shown { box-shadow: -3px 0 #e3b341; } #versionlist button { flex: none; padding: 1px 8px; font-size: 12px; }
+    #keeprow { flex-wrap: wrap; } #author { flex: 1 1 100%; }
     #playlist, #conversation { padding: 6px 8px; border-radius: 6px; background: #2b2d34; margin-bottom: 8px; font-size: 12px; }
     #playlist div, #prepared div { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
     #playlist span, #prepared span { flex: 1; } #playlist button, #prepared button { flex: none; padding: 1px 8px; font-size: 12px; }
@@ -191,6 +198,10 @@
     <div class="hint" id="practicehint">Score opens a piece to read, without playing it: Pd is not needed. Click a movement for its passages and tempo markings.</div>
   </div>
   <div data-view="sounds">
+  <details class="sounds" id="versions" hidden>
+    <summary>Arrangements: <b id="versioncount"></b></summary>
+    <div id="versionlist"></div>
+  </details>
   <details class="sounds" id="sounds" open>
     <summary>Sounds and mix: <b id="soundtitle">click a movement below</b></summary>
     <div id="arranging" hidden>
@@ -198,6 +209,7 @@
       <div class="row" id="keeprow" style="margin:8px 0">
         <input type="text" id="author" maxlength="40" placeholder="signed by" title="Who arranged it">
         <button class="primary" id="keepsounds" title="Saves this trial as a signed version and adds it to the playlist">✓ Keep this version</button>
+        <button id="replacesounds" hidden></button>
         <button id="discardsounds" style="flex:none" title="Throws the unsaved trial away: sounds, settings and added passages go back to the version it started from" hidden>✕ Discard</button>
       </div>
       <div id="keepresult" role="status" hidden></div>
@@ -207,6 +219,12 @@
       </div>
       <div id="pasteresult" role="status" class="hint" hidden></div>
       <div class="level" id="allreverb"><span>All reverb</span><input type="range" min="0" max="127" step="1" title="More or less of the hall for every voice together; the differences between voices stay"><span></span></div>
+      <div class="echo" id="echo" hidden>
+        <div class="head"><b>Echo</b><button id="echoon" aria-pressed="false" title="Echo on or off for the whole piece. Off keeps every setting. On, when no voice echoes yet: all of them do, at half; each voice then has its own Echo knob"></button>
+          <select id="echotype" title="Digital: clear repeats, from side to side. Analog: each repeat is darker. Tape: warm, slightly unsteady, in the middle, like an Echoplex"><option value="0">Digital</option><option value="1">Analog</option><option value="2">Tape</option></select>
+          <select id="echosync" title="Synced: a division of the beat, which follows the tempo. Free: a fixed time in milliseconds"><option value="sync">Synced</option><option value="ms">Free (ms)</option></select></div>
+        <div class="knobs" id="echoknobs"></div>
+      </div>
       <div id="voices"></div>
       <div class="credits" id="credits"></div>
       <button class="wide" id="putinpiece" title="Writes these sounds and settings in the piece itself, which stays validated" hidden>↧ Put into the piece</button>
@@ -481,7 +499,7 @@ const loadVoices = movement => {
   }).catch(() => {});
 };
 const loadArrangements = () => fetch('/api/music/arrangements').then(r => r.json()).then(j => {
-  arrangements = j.items; trial = j.trial; queue = j.queue; asked = j.asked || []; chain = j.chain || []; conversation = j.conversation || conversation; renderFound(); renderPlaylist(); renderConversation(); renderBank(); renderVoices();
+  arrangements = j.items; trial = j.trial; queue = j.queue; asked = j.asked || []; chain = j.chain || []; conversation = j.conversation || conversation; renderFound(); renderPlaylist(); renderConversation(); renderBank(); renderVersions(); renderVoices();
 }).catch(() => {});
 const isTrial = id => id >= 1000000;   // numéros des essais (Arrangements.fs)
 // l'essai à garder : celui qu'on regarde, sinon celui resté sur un autre morceau
@@ -490,6 +508,35 @@ const titleOf = movement => shortTitle((bank.find(m => m.file === movement) || {
 const arrangement = id => arrangements.find(a => a.id === id);
 const shortTitle = t => t.split(' — ').pop();
 
+// Toutes les versions gardées, rangées par morceau.
+let versionsKey = '';
+function renderVersions() {
+  $('versions').hidden = !arrangements.length;
+  const shown = voices ? voices.arrangement : 0, key = JSON.stringify([arrangements.map(a => [a.id, a.title, a.signature, a.plays, a.from, a.queued]), shown, bank.length]);
+  if (key === versionsKey) return;
+  versionsKey = key;
+  const pieces = new Map();
+  for (const a of arrangements) { if (!pieces.has(a.movement)) pieces.set(a.movement, []); pieces.get(a.movement).push(a); }
+  $('versioncount').textContent = `${arrangements.length} in ${pieces.size} piece${pieces.size > 1 ? 's' : ''}`;
+  $('versionlist').innerHTML = [...pieces.values()].sort((a, b) => a[0].title.localeCompare(b[0].title)).map(own => `<div class="piece">${esc(own[0].title)}</div>` +
+    own.sort((a, b) => a.id - b.id).map(a => `<div class="line${a.id === shown ? ' shown' : ''}" data-version="${a.id}"><span>A${a.id} <span class="signature">${esc(a.signature)}</span><br>` +
+      `<span class="tags">${a.plays ? `played ${a.plays} time${a.plays > 1 ? 's' : ''}` : 'not played yet'}${arrangement(a.from) ? ` · made from A${a.from}` : ''}${a.queued ? ' · in the playlist' : ''}</span></span>` +
+      `<button data-do="open" title="Show its sounds and settings below">Open</button><button data-do="play" title="Play it now">▶</button>` +
+      `<button data-do="queue" title="Plays once, between two movements" ${a.queued ? 'disabled' : ''}>+ Playlist</button><button data-do="remove" title="Deletes this version">✕</button></div>`).join('')).join('');
+}
+$('versionlist').addEventListener('click', e => {
+  const b = e.target.closest('button'), a = b && arrangement(Number(b.closest('[data-version]').dataset.version));
+  if (!a) return;
+  if (b.dataset.do === 'open') selectMovement(a.movement, a.id);
+  if (b.dataset.do === 'play') go('arrangements/play', { id: a.id });
+  if (b.dataset.do === 'queue') post('arrangements/queue', { id: a.id });
+  if (b.dataset.do === 'remove') removeVersion(a);
+});
+function removeVersion(a) {
+  if (!confirm(`Delete A${a.id} of ${shortTitle(a.title)}, ${a.signature}?`)) return;
+  if (voices && voices.arrangement === a.id) version = a.from && arrangement(a.from) ? a.from : 0;
+  post('arrangements/remove', { id: a.id });
+}
 function renderPlaylist() {
   const items = queue.map(arrangement).filter(Boolean);
   $('playlist').hidden = !items.length && !asked.length && !chain.length;
@@ -624,6 +671,8 @@ function renderVoices() {
   const inPiece = !!voices.inPiece && !away;   // pas encore validé : garder écrit dans le morceau, sans signature
   $('keepsounds').disabled = !kept;
   $('discardsounds').hidden = !kept;
+  renderReplace();
+  renderVersions();
   $('discardsounds').disabled = discarding;
   $('author').hidden = inPiece;
   $('keepsounds').textContent = away ? `✓ Keep the trial of ${titleOf(kept.movement)}` : inPiece ? '✓ Keep in the piece' : '✓ Keep this version';
@@ -632,7 +681,7 @@ function renderVoices() {
   if (shown && document.activeElement !== $('keywords')) $('keywords').value = shown.keywords.join(', ');
   // le morceau montré est celui qui joue, dans une autre version ou avec des changements pas encore entendus : on y passe sans l'arrêter
   const here = !!(state && state.playing && state.movement.replace('.played.mid', '.mid') === voices.movement);
-  const unheard = voices.voices.some(v => v.playing && (v.playing !== (v.chosen || v.sound) || [...KNOBS, ...PLAYING].some(k => v.heard[k.key] !== v.mix[k.key]) || JSON.stringify(v.heard.tone || null) !== JSON.stringify(v.mix.tone || null)));
+  const unheard = voices.voices.some(v => v.playing && (v.playing !== (v.chosen || v.sound) || [...KNOBS, ...PLAYING].some(k => v.heard[k.key] !== v.mix[k.key]) || ['echoType', 'echoTime', 'echoFeedback', 'echoMix'].some(k => v.heard[k] !== v.mix[k]) || JSON.stringify(v.heard.tone || null) !== JSON.stringify(v.mix.tone || null)));
   $('switchsounds').hidden = !(here && (unheard || state.arrangement !== voices.arrangement));
   $('switchsounds').textContent = here && voices.arrangement && state.arrangement === voices.arrangement ? '⇄ Hear the changes now' : '⇄ Switch to it now';
   $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: keep it or discard it.' : !shown ? '' :
@@ -647,6 +696,7 @@ function renderVoices() {
   // un passage réglé à part juste sous sa voix
   const together = handsTogether(), hands = handsOf(mainVoices());
   $('allreverb').children[1].value = reverbNow(); showAllReverb();
+  renderEcho();
   const ordered = voiceBlocks(mainVoices(), together).map(v => !v.hands ? v :
     ({ ...v, top: Math.min(...v.hands.map(h => h.top)), playing: (v.hands.find(h => h.playing && h.playing !== (h.chosen || h.sound)) || v).playing })).flatMap(v => [v, ...voices.voices.filter(p => p.of === v.voice)]);
   const passageName = p => (p.mark ? p.mark + ' · ' : '') + 'bars ' + p.bars;
@@ -654,7 +704,7 @@ function renderVoices() {
   $('voices').innerHTML = ordered.map(v => {
     const wanted = v.chosen || v.sound;
     const state = v.playing && v.playing !== wanted ? `now playing: ${esc(v.playing)}` : v.chosen ? '<span class="next">changed</span>' : '';
-    const knobs = [...KNOBS, ...(v.play ? PLAYING : [])];
+    const knobs = [...KNOBS.filter(k => k.key !== 'echo' || v.echo !== undefined), ...(v.play ? PLAYING : [])];   // un serveur d'avant l'écho ne le donne pas
     const free = v.of || v.hands ? [] : (voices.passages || []).filter(p => (!v.passages || v.passages.includes(p.bars)) && !voices.voices.some(x => x.of === v.voice && x.bars === p.bars));
     const addPassage = free.length ? `<select data-addpassage="${esc(v.voice)}" title="Set one passage of this voice apart: its own sound and settings"><option value="">+ passage…</option>` +
       free.map(p => `<option value="${esc(p.bars)}">${esc(passageName(p))}</option>`).join('') + '</select>' : '';
@@ -690,6 +740,7 @@ const KNOBS = [
     text: d => (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d) + ' dB' },
   { key: 'reverb', name: 'Reverb', min: 0, max: () => 127, base: v => v.reverb, title: 'How much of the hall: close to far', text: n => Math.round(n / 1.27) + ' %' },
   { key: 'pan', name: 'Balance', min: -100, max: () => 100, base: v => v.pan, title: 'Left to right', text: n => n === 0 ? 'center' : (n < 0 ? 'L ' : 'R ') + Math.abs(n) },
+  { key: 'echo', name: 'Echo', min: 0, max: () => 100, base: v => v.echo, title: 'How much this voice sends to the echo set above', text: n => n ? n + ' %' : 'off' },
 ];
 // Intentions de jeu, pour les voix qui ont `play` dans leur descriptif : en % de la durée de chaque note (null : la valeur du son choisi).
 // Elles se calculent avec les notes : on les entend au tour de boucle suivant, ou avec « Hear the changes now ».
@@ -750,7 +801,7 @@ const tonePanel = v => !v.synth ? '' :
 const knobOf = key => [...KNOBS, ...PLAYING].find(k => k.key === key);
 const valueOf = (k, v) => k.playing ? v.mix[k.key] ?? k.base(v) : k.base(v) + v.mix[k.key];
 let dragging = false, missed = false, previewTimer = null, previewLast = null;   // missed : la liste a changé pendant qu'un bouton était tenu
-const mixOf = (input, offset) => ({ ...voices.voices.find(v => v.voice === input.dataset.of).mix, ...(offset === null ? {} : { [input.dataset.knob]: offset }) });
+const mixOf = (input, offset) => ({ ...voices.voices.find(v => v.voice === input.dataset.of).mix, ...(input.dataset.knob === 'echo' ? echoFields(echoNow()) : {}), ...(offset === null ? {} : { [input.dataset.knob]: offset }) });
 const sendMix = (voice, mix, preview) => preview ? targets(voice).forEach(voice => post('mix', { movement: voices.movement, arrangement: voices.arrangement, voice, ...mix, author: $('author').value, preview })) :
   postEach(targets(voice), () => [['mix', { ...mix, preview }]]);
 const offsetOf = input => knobOf(input.dataset.knob).playing ? Number(input.value) : Number(input.value) - Number(input.dataset.base);
@@ -762,6 +813,80 @@ $('voices').addEventListener('input', e => {
   previewLast = [i.dataset.of, mixOf(i, offsetOf(i))];   // dix essais par seconde au plus, le dernier toujours envoyé
   previewTimer ??= setTimeout(() => { previewTimer = null; sendMix(...previewLast, true); }, 100);
 });
+// Un seul écho par version : ses réglages sont ceux des voix qui en ont ; sans aucune, ceux qu'on a choisis attendent la première.
+const ECHO_DIVISIONS = ['1/32', '1/16t', '1/16', '1/16d', '1/8t', '1/8', '1/8d', '1/4t', '1/4', '1/4d', '1/2'];   // d : pointée, t : triolet
+const ECHO_FIELDS = { type: 'echoType', time: 'echoTime', feedback: 'echoFeedback', mix: 'echoMix' };
+const echoWanted = { type: 0, time: '1/8d', feedback: 50, mix: 70 };
+const echoVoices = () => voices.voices.filter(v => v.echo + v.mix.echo > 0);
+const echoNow = () => { const [v] = echoVoices(); return !v ? { ...echoWanted } : Object.fromEntries(Object.entries(ECHO_FIELDS).map(([k, field]) => [k, v.mix[field] ?? v[field]])); };
+const echoFields = echo => Object.fromEntries(Object.entries(ECHO_FIELDS).map(([k, field]) => [field, echo[k]]));
+// Éteint : le niveau est à 0, les envois des voix restent. Le niveau d'avant est retenu dans ce navigateur.
+const echoIsOn = () => echoVoices().length > 0 && echoNow().mix > 0;
+const echoMixKey = () => 'echo-mix:' + voices.movement;
+const echoMixKept = () => Number(localStorage.getItem(echoMixKey())) || 70;
+const echoSynced = time => ECHO_DIVISIONS.includes(time);
+const ECHO_KNOBS = [
+  { key: 'time', name: 'Time', title: 'Time between two repeats' },
+  { key: 'feedback', name: 'Feedback', min: 0, max: 90, home: 50, text: n => n ? n + ' %' : 'one repeat', title: 'How much of each repeat goes round again: 0 is a single repeat, 90 goes on for a long time' },
+  { key: 'mix', name: 'Mix', min: 0, max: 100, home: 70, text: n => n + ' %', title: 'Level of the echo against the direct sound; the Echo knob of each voice sets how much that voice sends to it' },
+];
+function renderEcho() {
+  $('echo').hidden = voices.voices.some(v => v.echo === undefined);   // un serveur d'avant l'écho ne le donne pas
+  if ($('echo').hidden) return;
+  const echo = echoNow(), on = echoIsOn(), synced = echoSynced(echo.time), held = document.activeElement.dataset.echo;
+  $('echo').classList.toggle('off', !on);
+  $('echoon').textContent = on ? 'On' : 'Off';
+  $('echoon').setAttribute('aria-pressed', on);
+  $('echotype').value = echo.type;
+  $('echosync').value = synced ? 'sync' : 'ms';
+  const values = { ...echo, time: synced ? ECHO_DIVISIONS.indexOf(echo.time) : Number(echo.time), mix: echo.mix || echoMixKept() };
+  $('echoknobs').replaceChildren(...ECHO_KNOBS.map(k => new Knob({ ...k, title: k.title + '; double-click: back to the usual value', value: values[k.key], data: { echo: k.key },
+    ...(k.key !== 'time' ? {} : synced ? { min: 0, max: ECHO_DIVISIONS.length - 1, home: ECHO_DIVISIONS.indexOf('1/8d'), steps: true, text: n => ECHO_DIVISIONS[n].replace(/d$/, ' dotted').replace(/t$/, ' triplet') }
+      : { min: 30, max: 3000, home: 350, text: n => n + ' ms' }) }).element));
+  if (held) $('echoknobs').querySelector(`[data-echo="${held}"]`).focus({ preventScroll: true });
+}
+const echoFrom = input => ({ [input.dataset.echo]: input.dataset.echo !== 'time' ? Number(input.value) : $('echosync').value === 'sync' ? ECHO_DIVISIONS[input.value] : input.value });
+function setEcho(change) {
+  const movement = voices.movement;
+  Object.assign(echoWanted, change);
+  if (change.mix) localStorage.setItem(echoMixKey(), change.mix);
+  if (!echoVoices().length) { renderEcho(); return; }
+  lastKept = lastKept.then(() => {   // l'un après l'autre, comme les boutons des voix
+    if (voices.movement !== movement) return;
+    if (!mayReplaceTrial()) { renderVoices(); return; }
+    return post('echo', { movement, arrangement: voices.arrangement, ...change, author: $('author').value }).then(v => showMade(movement, v));
+  });
+}
+$('echoon').addEventListener('click', () => {
+  if (echoIsOn()) { localStorage.setItem(echoMixKey(), echoNow().mix); setEcho({ mix: 0 }); return; }
+  if (echoVoices().length) { setEcho({ mix: echoMixKept() }); return; }
+  if (!mayReplaceTrial()) return;
+  const movement = voices.movement, echo = echoFields({ ...echoWanted, mix: echoWanted.mix || echoMixKept() });
+  lastKept = lastKept.then(async () => {
+    let { arrangement } = voices, answer = null;
+    for (const v of mainVoices()) {   // la première fabrique l'essai, les suivantes le continuent
+      answer = await post('mix', { movement, arrangement, voice: v.voice, ...v.mix, ...echo, echo: 50 - v.echo, author: $('author').value });
+      if (!answer || !answer.voices) break;
+      arrangement = answer.arrangement;
+    }
+    return showMade(movement, answer);
+  });
+});
+$('echotype').addEventListener('change', e => { e.target.blur(); setEcho({ type: Number(e.target.value) }); });
+$('echosync').addEventListener('change', e => { e.target.blur(); setEcho({ time: e.target.value === 'sync' ? '1/8d' : '350' }); });
+// Entendu pendant qu'on tourne, dix essais par seconde au plus ; gardé quand on lâche.
+let echoTimer = null, echoLast = null;
+$('echoknobs').addEventListener('input', e => {
+  dragging = true;
+  echoLast = echoFrom(e.target);
+  echoTimer ??= setTimeout(() => {
+    echoTimer = null;
+    const echo = { ...echoNow(), ...echoLast };
+    if (echo.mix) for (const v of echoVoices()) post('mix', { movement: voices.movement, arrangement: voices.arrangement, voice: v.voice, ...v.mix, ...echoFields(echo), author: $('author').value, preview: true });
+  }, 100);
+});
+$('echoknobs').addEventListener('change', e => { clearTimeout(echoTimer); echoTimer = null; dragging = false; setEcho(echoFrom(e.target)); });
+for (const end of ['pointerup', 'pointercancel']) $('echoknobs').addEventListener(end, () => setTimeout(() => { if (dragging) { dragging = false; if (missed) renderVoices(); } }, 0));
 // Toute la réverbération ensemble : le curseur montre la moyenne des voix, et les déplace d'autant
 const reverbNow = () => Math.round(voices.voices.reduce((sum, v) => sum + v.reverb + v.mix.reverb, 0) / voices.voices.length);
 const showAllReverb = () => { const [, i, text] = $('allreverb').children; text.textContent = knobOf('reverb').text(Number(i.value)); };
@@ -885,29 +1010,47 @@ $('playsounds').onclick = () => {
   if (m) go('play', { what: String(m.number) });   // l'original, choisi exprès dans la liste des versions
 };
 $('switchsounds').onclick = () => { if (voices) go('arrangements/switch', { id: voices.arrangement }); };
-$('keepsounds').onclick = () => {
+$('keepsounds').onclick = () => keepTrial(null);
+function keepTrial(old) {
   const kept = toKeep();
   if (!voices || !kept) return;
   const away = kept.movement !== voices.movement;
   if ((away || !voices.inPiece) && !$('author').value.trim()) { showError('Sign first: who is arranging?'); $('author').focus(); return; }
   const movement = voices.movement, inPiece = voices.inPiece && !away;
   keepResult = null; renderKeep();
-  post('arrangements/keep', { id: kept.id, author: $('author').value }).then(v => {
+  return post('arrangements/keep', { id: kept.id, author: $('author').value }).then(async v => {
     if (!v || !v.voices) {
       keepResult = { movement, failed: true, text: '✕ Not saved: ' + (v && v.error || 'no answer from the server') };
       renderKeep();
       return;
     }
+    const left = old ? await post('arrangements/remove', { id: old.id }) : null;   // gardé d'abord : rien ne se perd si la suite échoue
+    const saved = !old ? '✓ Saved' : left && !left.error ? `✓ Saved in place of A${old.id}` : `✓ Saved, but A${old.id} could not be deleted`;
     if (away) {   // on reste sur le morceau qu'on regarde
-      keepResult = { movement, arrangement: voices.arrangement, text: `✓ Saved: ${titleOf(kept.movement)}` };
+      keepResult = { movement, arrangement: voices.arrangement, text: `${saved}: ${titleOf(kept.movement)}` };
       loadArrangements();
       return;
     }
     voicesAsked++;
-    keepResult = { movement, arrangement: v.arrangement, text: inPiece ? '✓ Saved in the piece' : '✓ Saved' };
+    keepResult = { movement, arrangement: v.arrangement, text: inPiece ? '✓ Saved in the piece' : saved };
     selected = movement; showVoices(v);
     loadArrangements();
   });
+}
+// Remplacer : garder l'essai, puis retirer la version dont il part. Seulement la sienne : celle d'un spectateur ne se remplace pas, on en garde une autre.
+const replaced = () => { const kept = toKeep(), from = trial && kept && trial.id === kept.id ? arrangement(trial.from) : null; return from || null; };
+function renderReplace() {
+  const old = replaced(), b = $('replacesounds'), name = plain($('author').value.trim()), mine = !!old && !!name && old.authors.every(a => plain(a) === name);
+  b.hidden = !old;
+  if (!old) return;
+  b.disabled = !mine;
+  b.textContent = `⟲ Replace A${old.id}`;
+  b.title = mine ? `Saves this trial in place of A${old.id}, which is deleted; it gets a new number` : `A${old.id} is signed ${old.authors.join(', ')}: only its author can replace it. Keep saves your own version next to it`;
+}
+$('author').addEventListener('input', renderReplace);
+$('replacesounds').onclick = () => {
+  const old = replaced();
+  if (old && confirm(`Replace A${old.id} of ${titleOf(old.movement)}? The old version is deleted.`)) keepTrial(old);
 };
 // Jeter l'essai : le serveur l'efface quand plus rien ne le distingue de sa version de départ ; chaque voix y revient donc, l'une après l'autre.
 let discarding = false;
@@ -963,7 +1106,7 @@ $('putinpiece').onclick = () => {
 $('queuesounds').onclick = () => post('arrangements/queue', { id: voices.arrangement });
 $('removesounds').onclick = () => {
   const a = arrangement(voices.arrangement);
-  if (a && confirm(`Delete A${a.id}, ${a.signature}?`)) { version = a.from && arrangement(a.from) ? a.from : 0; post('arrangements/remove', { id: a.id }); }
+  if (a) removeVersion(a);
 };
 // ce qui a changé pendant qu'une liste était ouverte ; pas pour un bouton : redessiner l'enlève, il perd le focus, et la page tournerait en rond
 $('voices').addEventListener('focusout', e => { if (e.target.tagName === 'SELECT') setTimeout(renderVoices, 0); });

@@ -43,7 +43,7 @@ let private ordinaires =
 
 /// Mots de sens qui, dans une conversation, parlent presque toujours d'autre chose.
 let private banals =
-    set (mots' "cool vite rapide noir rire blague marrant marrante drole content contente contents bizarre puissant puissante repos speed
+    set (mots' "coucou cool vite rapide noir rire blague marrant marrante drole content contente contents bizarre puissant puissante repos speed
                 fin retour attente silence question surprise depart entree appel mouvement jeu force bois solo piano forte tutti effort pensee
                 vide ciel chute descente montee sommet animation contraste rupture transition ouverture conclusion resolution majeur mineur
                 battement timbale respiration souvenir envol seuil refrain desir mort bete chien chiens solitude insistance reflexion plaisir
@@ -102,13 +102,16 @@ let private fautes (a: string) (b: string) =
     d[a.Length, b.Length]
 
 /// Le même mot, à une faute près s'il est assez long (deux à partir de huit lettres). Le début doit y être (deux lettres, une pour un mot
-/// long) : « copin » n'est pas Chopin.
-let private semblable (connu: string) (ecrit: string) =
+/// long) : « copin » n'est pas Chopin. `deux` : le nombre de lettres à partir duquel deux fautes passent.
+let private semblable' (deux: int) (connu: string) (ecrit: string) =
     let ecrit' = singulier ecrit
     let connu' = singulier connu
     connu' = ecrit'
     || (connu'.Length >= 6 && ecrit'.Length >= 5 && (let n = (if connu'.Length >= 9 then 1 else 2) in ecrit'.Substring(0, n) = connu'.Substring(0, n))
-        && fautes connu' ecrit' <= (if connu'.Length >= 8 then 2 else 1))
+        && fautes connu' ecrit' <= (if connu'.Length >= deux then 2 else 1))
+let private semblable = semblable' 8
+/// Un mot de titre est un mot ordinaire : à deux fautes près, « caravan » serait Carnaval.
+let private semblableTitre = semblable' 10
 
 type private Fiche =
     { Mouvement: Doctor.Mouvement
@@ -193,7 +196,7 @@ type Vocabulaire(mouvements: Doctor.Mouvement list) =
         let ete = [ "l ete"; "cet ete"; "en ete"; "d ete" ] |> List.exists (contient texte)
         let motsTitre (f: Fiche) =
             let e = f.Expressions |> List.filter (contient texte)
-            let r = f.Rares |> List.filter (fun w -> ecrits |> Array.exists (semblable w))
+            let r = f.Rares |> List.filter (fun w -> ecrits |> Array.exists (semblableTitre w))
             let c = if nommes.IsEmpty then [] else f.Courants |> List.filter (fun w -> w <> "ete" && ecrits |> Array.exists (fun x -> singulier x = singulier w))
             let s = if ete && List.contains "ete" f.Courants then [ "ete" ] else []
             // le plus précis suffit

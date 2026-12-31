@@ -189,8 +189,10 @@ type Musique =
       Downloads: unit -> obj
       /// Le fichier d'un arrangement (son chemin) et le nom à lui donner
       Download: int -> string * string
-      /// Le morceau, la version de départ, et si l'envoi la remplace
-      Submit: string -> int -> bool -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> int -> User -> string -> obj
+      /// Le morceau, la version de départ, si celle-ci la remplace, et si elle entre dans la file (sinon : seulement enregistrée)
+      Submit: string -> int -> bool -> bool -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> int -> User -> string -> obj
+      /// Met dans la file un arrangement déjà enregistré
+      Send: int -> User -> obj
       /// Son arrangement qui passe, ou dont les réglages en direct attendent sa réponse ; null : aucun
       Live: User -> obj
       LiveMix: int -> Map<string, Instrumentation.Dosage> -> int -> User -> unit
@@ -261,6 +263,17 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
             ctx.Response.WriteAsJsonAsync valeur
         let refuser (ctx: HttpContext) (statut: int) (message: string) = repondre ctx statut {| error = message |}
 
+        // les fichiers de la page, lus une fois : aucun chemin ne vient du visiteur
+        let dePage (nom: string) = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
+        let arbre (nom: string) = Text.Encoding.UTF8.GetBytes(View.fichierArbre nom)
+        let fichiersPage =
+            [ "/", dePage "index.html", "text/html"; "/page.js", dePage "page.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
+              "/tree.js", arbre "tree.js", "text/javascript"; "/tree.css", arbre "tree.css", "text/css"
+              "/knob.js", arbre "knob.js", "text/javascript"; "/knob.css", arbre "knob.css", "text/css"; "/knob.svg", arbre "knob.svg", "image/svg+xml" ]
+        // leur empreinte, donnée avec chaque réponse : une page restée ouverte pendant une installation voit qu'elle est périmée (page.js)
+        let versionPage =
+            Convert.ToHexString(Security.Cryptography.SHA256.HashData(fichiersPage |> List.map (fun (_, c, _) -> c) |> Array.concat)).Substring(0, 12).ToLowerInvariant()
+
         // pour toute requête : en-têtes, nom de la page, débit, origine
         app.Use(fun (ctx: HttpContext) (suite: RequestDelegate) ->
             task {
@@ -273,6 +286,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                 h["Permissions-Policy"] <- "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
                 if https then h["Strict-Transport-Security"] <- "max-age=31536000"
                 h.CacheControl <- "no-store"
+                h["X-Page"] <- versionPage
                 let hote = ctx.Request.Host.Host
                 let bonHote = if https then String.Equals(hote, page.Host, StringComparison.OrdinalIgnoreCase) else hote = "localhost" || hote = "127.0.0.1"
                 let site = string ctx.Request.Headers["Sec-Fetch-Site"]
@@ -294,19 +308,13 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                         if not ctx.Response.HasStarted then do! refuser ctx 500 "Ça n'a pas marché, réessayez."
             } :> Task) |> ignore
 
-        // les fichiers de la page, lus une fois : aucun chemin ne vient du visiteur
-        let dePage (nom: string) = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
-        let arbre (nom: string) = Text.Encoding.UTF8.GetBytes(View.fichierArbre nom)
         for nom in [ "moog.webp"; "wurlitzer.webp"; for s in SynthKnobs.tous do if s.Image <> "" then s.Image ] do
             let image = dePage nom
             app.MapGet("/" + nom, RequestDelegate(fun ctx ->
                 ctx.Response.ContentType <- "image/webp"
                 ctx.Response.Headers.CacheControl <- "max-age=86400"
                 ctx.Response.Body.WriteAsync(image).AsTask())) |> ignore
-        for chemin, contenu, genre in
-            [ "/", dePage "index.html", "text/html"; "/page.js", dePage "page.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
-              "/tree.js", arbre "tree.js", "text/javascript"; "/tree.css", arbre "tree.css", "text/css"
-              "/knob.js", arbre "knob.js", "text/javascript"; "/knob.css", arbre "knob.css", "text/css"; "/knob.svg", arbre "knob.svg", "image/svg+xml" ] do
+        for chemin, contenu, genre in fichiersPage do
             app.MapGet(chemin, RequestDelegate(fun ctx ->
                 ctx.Response.ContentType <- genre + "; charset=utf-8"
                 ctx.Response.Body.WriteAsync(contenu).AsTask())) |> ignore
@@ -360,10 +368,12 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
             | true, t when t.ValueKind <> JsonValueKind.Null -> raise (JsonException())
             | _ -> None
 
+        let facultatif (e: JsonElement) (nom: string) = match e.TryGetProperty nom with | true, t when t.ValueKind = JsonValueKind.Number -> Some(entier e nom) | _ -> None
+        let dureeEcho (e: JsonElement) = match e.TryGetProperty "echoTime" with | true, t when t.ValueKind = JsonValueKind.String -> Some(t.GetString()) | _ -> None
         let mixage (e: JsonElement) =
             champs e "mix" |> List.map (fun (k, v) ->
                 if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
-                k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan"; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = son v }: Instrumentation.Dosage)) |> Map.ofList
+                k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan"; Echo = entier v "echo"; EchoType = facultatif v "echoType"; EchoTime = dureeEcho v; EchoFeedback = facultatif v "echoFeedback"; EchoMix = facultatif v "echoMix"; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = son v }: Instrumentation.Dosage)) |> Map.ofList
         let tempo (e: JsonElement) = match e.TryGetProperty "speed" with | true, _ -> entier e "speed" | _ -> 100
 
         let get (chemin: string) (lire: HttpContext -> obj) = app.MapGet(chemin, RequestDelegate(fun ctx -> ctx.Response.WriteAsJsonAsync(lire ctx))) |> ignore
@@ -428,16 +438,27 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
             comptes.Quitter(jeton ctx)
             cookie ctx ""
             repondre ctx 200 {| login = "" |})
+        // « save » : seulement enregistré, sans entrer dans la file ni s'annoncer dans le chat
         post "/api/submit" (fun ctx ->
+            task {
+                let u = connecte ctx
+                let! e = corps ctx
+                let envoie = match e.TryGetProperty "save" with | true, v -> v.ValueKind <> JsonValueKind.True | _ -> true
+                if not (suiveur u) then do! refuser ctx 403 "Il faut suivre la chaîne pour enregistrer ou envoyer un arrangement. Si vous venez de la suivre, attendez cinq minutes."
+                elif not envoie && not (retouches.Passe u.Id) then do! refuser ctx 429 "Trop de changements, attendez un peu."
+                elif envoie && not (envois.Passe u.Id) then do! refuser ctx 429 "Six envois en dix minutes, c'est le maximum. Attendez un peu."
+                else
+                    let sons = champs e "sounds" |> List.map (fun (k, v) -> k, (if v.ValueKind = JsonValueKind.String then v.GetString() else raise (JsonException()))) |> Map.ofList
+                    let remplace = match e.TryGetProperty "replace" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") remplace envoie sons (mixage e) (tempo e) u (motsCles e))
+            })
+        post "/api/send" (fun ctx ->
             task {
                 let u = connecte ctx
                 let! e = corps ctx
                 if not (suiveur u) then do! refuser ctx 403 "Il faut suivre la chaîne pour envoyer un arrangement. Si vous venez de la suivre, attendez cinq minutes."
                 elif not (envois.Passe u.Id) then do! refuser ctx 429 "Six envois en dix minutes, c'est le maximum. Attendez un peu."
-                else
-                    let sons = champs e "sounds" |> List.map (fun (k, v) -> k, (if v.ValueKind = JsonValueKind.String then v.GetString() else raise (JsonException()))) |> Map.ofList
-                    let remplace = match e.TryGetProperty "replace" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
-                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") remplace sons (mixage e) (tempo e) u (motsCles e))
+                else do! repondre ctx 200 (musique.Send (entier e "id") u)
             })
         post "/api/live" (fun ctx ->
             task {

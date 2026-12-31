@@ -3,7 +3,7 @@
 // Tout texte venu du serveur passe par textContent, jamais par du HTML.
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...enfants) => { const e = Object.assign(document.createElement(tag), props); e.append(...enfants); return e; };
-const NEUTRE = { level: 0, reverb: 0, pan: 0 };
+const NEUTRE = { level: 0, reverb: 0, pan: 0, echo: 0, echoType: null, echoTime: null, echoFeedback: null, echoMix: null };
 
 // Noms français des sons du catalogue. '' : variante d'un autre son, pas proposée.
 const NOMS = {
@@ -68,8 +68,8 @@ const propre = m => {
   if (tone && !tone.lfoDepth) tone = { ...tone, lfoTarget: SON_NEUTRE.lfoTarget, lfoRate: SON_NEUTRE.lfoRate, lfoRamp: SON_NEUTRE.lfoRamp };
   if (tone) tone.knobs = Object.fromEntries(Object.entries(tone.knobs || {}).filter(([, n]) => n).sort(([a], [b]) => a < b ? -1 : 1));
   if (tone && JSON.stringify(tone) === JSON.stringify(SON_NEUTRE)) tone = null;
-  const p = { level: m.level || 0, reverb: m.reverb || 0, pan: m.pan || 0, tone };
-  return p.level || p.reverb || p.pan || tone ? p : null;
+  const p = { level: m.level || 0, reverb: m.reverb || 0, pan: m.pan || 0, echo: m.echo || 0, echoType: m.echoType ?? null, echoTime: m.echoTime ?? null, echoFeedback: m.echoFeedback ?? null, echoMix: m.echoMix ?? null, tone };
+  return p.level || p.reverb || p.pan || p.echo || p.echoType !== null || p.echoTime !== null || p.echoFeedback !== null || p.echoMix !== null || tone ? p : null;
 };
 
 let fichiers = null, recoit = false;
@@ -78,8 +78,19 @@ let brouillon = { movement: '', from: 0, replace: false, sounds: {}, mix: {}, sp
 try { const lu = JSON.parse(localStorage.getItem('draft')); if (lu && typeof lu.movement === 'string') brouillon = { ...brouillon, ...lu }; } catch { /* rien de gardé */ }
 const garder = () => { try { localStorage.setItem('draft', JSON.stringify(brouillon)); } catch { /* navigation privée */ } };
 
+// L'atelier a été mis à jour pendant que la page était ouverte : ses boutons peuvent ne plus faire ce qu'ils disent. On propose de recharger ;
+// le brouillon est gardé (localStorage).
+let versionPage = null;
+function verifierVersion(r) {
+  const v = r.headers.get('X-Page');
+  if (!v) return;
+  versionPage ??= v;
+  if (v !== versionPage) $('updated').hidden = false;
+}
+
 async function api(chemin, corps) {
   const r = await fetch('api/' + chemin, corps === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+  verifierVersion(r);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Le serveur ne répond pas.');
   return j;
@@ -161,7 +172,7 @@ const boutonMains = (texte, action) => {
 const change = x => mainsDuBloc(x).some(h => (brouillon.sounds[h.voice] || '') !== h.chosen || JSON.stringify(propre(brouillon.mix[h.voice])) !== JSON.stringify(propre(h.mix)));
 const synthe = x => (voix.sounds.find(s => s.sound === (brouillon.sounds[x.voice] || x.original)) || {}).synth || '';
 // Un établi : ce qu'on règle (sounds, mix, speed) et ce qu'on fait à chaque changement. L'atelier règle le brouillon ; le direct, ce qui joue.
-const atelier = { get reglages() { return brouillon; }, garder: () => garder(), deplies: new Set() };   // deplies : voix dont le volet du synthé est ouvert
+const atelier = { get reglages() { return brouillon; }, voix: () => voix.voices, garder: () => garder(), deplies: new Set() };   // deplies : voix dont le volet du synthé est ouvert
 // Change le mixage d'une voix.
 const regler = (etabli, x, quoi) => {
   const mix = etabli.reglages.mix, m = propre({ ...NEUTRE, ...mix[x.voice], ...quoi });
@@ -215,11 +226,41 @@ function curseurReverb(etabli, voix, ensuite, liste, redessiner) {
   liste.onchange = () => { r.value = moyenne(); remplir(r); c.querySelector('output').textContent = dit(+r.value); };   // une voix réglée seule déplace la moyenne
   return c;
 }
+// Un seul écho par morceau : ses réglages sont ceux des voix qui en ont ; sans aucune, ceux qu'on a choisis attendent la première.
+const ECHOS = ['Numérique : net, de gauche à droite', 'Analogique : plus sombre à chaque retour', 'À bande : chaud, un peu flottant, comme un Echoplex'];
+const DUREES_ECHO = [['1/32', 'triple croche'], ['1/16t', 'double croche de triolet'], ['1/16', 'double croche'], ['1/16d', 'double croche pointée'], ['1/8t', 'croche de triolet'], ['1/8', 'croche'],
+  ['1/8d', 'croche pointée'], ['1/4t', 'noire de triolet'], ['1/4', 'noire'], ['1/4d', 'noire pointée'], ['1/2', 'blanche']];
+const ECHO_NEUTRE = { echoType: 0, echoTime: '1/8d', echoFeedback: 50, echoMix: 70 };
+const echoDe = (etabli, x) => (x.echo || 0) + (etabli.reglages.mix[x.voice] || NEUTRE).echo;
+function echoActuel(etabli) {
+  const x = etabli.voix().find(x => echoDe(etabli, x) > 0), m = x && (etabli.reglages.mix[x.voice] || NEUTRE);
+  return x ? Object.fromEntries(Object.entries(ECHO_NEUTRE).map(([cle, defaut]) => [cle, m[cle] ?? x[cle] ?? defaut])) : { ...ECHO_NEUTRE, ...etabli.echoVoulu };
+}
+function choixEcho(etabli, ensuite) {
+  const mettre = quoi => {
+    etabli.echoVoulu = { ...echoActuel(etabli), ...quoi };
+    for (const x of etabli.voix()) if (echoDe(etabli, x) > 0) regler(etabli, x, quoi);
+    ensuite();
+  };
+  const { echoType, echoTime, echoFeedback, echoMix } = echoActuel(etabli), libre = !DUREES_ECHO.some(([d]) => d === echoTime);
+  const type = el('select', {}, ...ECHOS.map((nom, i) => el('option', { value: i }, nom)));
+  type.value = echoType;
+  type.onchange = () => mettre({ echoType: +type.value });
+  const ms = curseur('Durée de l’écho', 30, 3000, libre ? +echoTime : 350, n => n + ' ms', n => mettre({ echoTime: String(n) }), 30);
+  const duree = el('select', {}, ...DUREES_ECHO.map(([d, nom]) => el('option', { value: d }, 'En rythme : ' + nom)), el('option', { value: 'ms' }, 'Libre, en millisecondes'));
+  duree.value = libre ? 'ms' : echoTime;
+  ms.hidden = !libre;
+  duree.onchange = () => { ms.hidden = duree.value !== 'ms'; mettre({ echoTime: ms.hidden ? duree.value : ms.querySelector('input').value }); };
+  return [el('label', {}, 'Type d’écho', type), el('label', {}, 'Rythme de l’écho', duree), ms,
+    curseur('Répétitions de l’écho (feedback)', 0, 90, echoFeedback, n => n ? n + ' %' : 'une seule', n => mettre({ echoFeedback: n })),
+    curseur('Niveau de l’écho (mix)', 0, 100, echoMix, n => n + ' %', n => mettre({ echoMix: n }))];
+}
 const curseursMixage = (etabli, x, ensuite) => el('div', { className: 'knobs' }, ...[
   ['level', 'Volume', -12, 6, n => signe(n) + ' dB'],
   ['reverb', 'Réverbération', -127, 127, n => n ? signe(Math.round(n / 1.27)) + ' %' : 'normale'],
   ['pan', 'Place', -100, 100, n => !n ? 'normale' : (n < 0 ? 'gauche ' : 'droite ') + Math.abs(n)],
-].map(([cle, nom, min, max, dit]) => molette(nom, min, max, (etabli.reglages.mix[x.voice] || NEUTRE)[cle], dit, n => { regler(etabli, x, { [cle]: n }); ensuite(); })));
+  ['echo', 'Écho', -(x.echo || 0), 100 - (x.echo || 0), n => n + (x.echo || 0) ? n + (x.echo || 0) + ' %' : 'aucun'],
+].map(([cle, nom, min, max, dit]) => molette(nom, min, max, (etabli.reglages.mix[x.voice] || NEUTRE)[cle], dit, n => { regler(etabli, x, cle === 'echo' ? { ...echoActuel(etabli), echo: n } : { [cle]: n }); ensuite(); })));
 
 // Un synthé tel que la page le présente.
 const SYNTHES = {
@@ -289,7 +330,7 @@ function montrerVoix(seulement) {   // seulement : les voix, sans refaire les cu
     garder();
     montrerVoix();
   };
-  if (!seulement) $('tempo').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(atelier, resumer), curseurReverb(atelier, voix.voices, resumer, $('voices'), () => montrerVoix(true))));
+  if (!seulement) $('tempo').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(atelier, resumer), curseurReverb(atelier, voix.voices, resumer, $('voices'), () => montrerVoix(true)), ...choixEcho(atelier, resumer)));
   $('voices').replaceChildren(...voiceBlocks(voix.voices, brouillon.together).map(x => {
     const bloc = el('div', { className: 'voice' }), titre = el('h3', {}, x.name), alerte = el('p', { className: 'warn', hidden: true });
     const choix = el('div'), joue = () => brouillon.sounds[x.voice] || x.original;
@@ -319,18 +360,22 @@ function montrerVoix(seulement) {   // seulement : les voix, sans refaire les cu
   resumer();
 }
 
+let rendu = false;   // un envoi est en route : pas de second clic
+const peutPartir = a => !!a && a.ahead < 0 && !a.playing;
+
 function resumer() {
   if (!voix) return;
   const v = voix.voices.filter(change).length, tempo = brouillon.speed !== voix.speed, n = v + tempo;
   $('summary').textContent = [v && `${v} voix changée${v > 1 ? 's' : ''}`, tempo && 'tempo changé'].filter(Boolean).join(', ') || 'Rien de changé pour l’instant';
-  $('send').disabled = !n;
-  $('send').textContent = brouillon.replace ? 'Remplacer' : 'Envoyer';
+  $('save').disabled = rendu || !n;
+  // un de ses arrangements, déjà enregistré, s'envoie sans rien y changer (sauf s'il attend déjà)
+  $('send').disabled = rendu || !n && !(brouillon.replace && peutPartir((moi.mine || []).find(a => a.id === brouillon.from)));
   $('edit').classList.toggle('ready', n > 0);
   if (!$('edit').hidden) etape(n ? 2 : 1);
 }
 
 // ---- régler son arrangement pendant qu'il passe
-const direct = { id: 0, reglages: { mix: {}, speed: 100 }, sale: false, envoi: false, deplies: new Set(), garder() { direct.sale = true; envoyerDirect(); } };
+const direct = { id: 0, voices: [], voix: () => direct.voices, reglages: { mix: {}, speed: 100 }, sale: false, envoi: false, deplies: new Set(), garder() { direct.sale = true; envoyerDirect(); } };
 // La dernière position des curseurs, dix fois par seconde au plus, une requête à la fois.
 async function envoyerDirect() {
   if (direct.envoi) return;
@@ -354,7 +399,7 @@ async function ouvrirDirect() {
   decrire(v.synths);
   const mix = {};
   for (const x of v.voices) { const m = propre(l.mix[x.voice]); if (m) mix[x.voice] = m; }
-  Object.assign(direct, { id: l.id, reglages: { mix, speed: l.speed }, sale: false });
+  Object.assign(direct, { id: l.id, voices: v.voices, reglages: { mix, speed: l.speed }, sale: false });
   // séparées à l'écran seulement ; un son ne se change pas en direct, donc on ne réunit que des mains pareilles
   const mains = handsOf(v.voices), sons = Object.fromEntries(v.voices.map(x => [x.voice, x.chosen]));
   montrerVoixDirect(v, mains, !!pareilles(mains, sons, mix));
@@ -373,7 +418,7 @@ function montrerVoixDirect(v, mains, ensemble) {
       ...(x.hands ? [boutonMains('Séparer les mains', basculer(false))] : memeSon && x === mains[0] ? [boutonMains('Réunir les mains', basculer(true))] : [])), el('div', {}, curseursMixage(direct, x, rien), volet));
   });
   const liste = el('div', { className: 'voices' }, ...blocs());
-  $('liveVoices').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(direct, rien), curseurReverb(direct, v.voices, rien, liste, () => liste.replaceChildren(...blocs()))), liste);
+  $('liveVoices').replaceChildren(el('div', { className: 'sliders' }, curseurTempo(direct, rien), curseurReverb(direct, v.voices, rien, liste, () => liste.replaceChildren(...blocs())), ...choixEcho(direct, rien)), liste);
 }
 function montrerDirect() {
   const l = moi.live, libre = !!l && l.playing && l.allowed && !l.taken;
@@ -400,7 +445,7 @@ const finirDirect = async keep => {
   fermerDirect();
   montrerCompte();
   // l'établi part de cet arrangement, sans rien de changé : il en montre les nouveaux réglages
-  if (keep && voix && brouillon.from === id && $('send').disabled) await ouvrir(brouillon.movement, id, true, brouillon.replace);
+  if (keep && voix && brouillon.from === id && $('save').disabled) await ouvrir(brouillon.movement, id, true, brouillon.replace);
   dire(keep ? 'Gardé : votre arrangement passera comme ça la prochaine fois.' : 'Votre arrangement est comme avant.');
 };
 // Ferme les curseurs ; s'ils ont changé quelque chose, demande d'abord quoi en faire. false : on continue à régler.
@@ -424,6 +469,7 @@ $('liveBack').onclick = essayer(() => finirDirect(false));
 const quand = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 function montrerCompte() {
   montrerDirect();
+  resumer();
   $('login').hidden = !!moi.login || !moi.code;
   $('mine').hidden = !moi.login || !(moi.mine || []).length;
   if (moi.login) {
@@ -457,7 +503,7 @@ function montrerCompte() {
     const edite = el('button', { type: 'button', ariaLabel: 'Modifier : ' + a.title }, 'Modifier');
     edite.onclick = essayer(async () => {
       const la = voix && brouillon.replace && brouillon.from === a.id;
-      if (voix && !la && !$('send').disabled && edite.textContent !== 'Perdre les changements en cours ?') {
+      if (voix && !la && !$('save').disabled && edite.textContent !== 'Perdre les changements en cours ?') {
         edite.textContent = 'Perdre les changements en cours ?'; setTimeout(() => { edite.textContent = 'Modifier'; }, 4000); return;
       }
       edite.textContent = 'Modifier';
@@ -470,11 +516,13 @@ function montrerCompte() {
       }
       $('edit').scrollIntoView({ behavior: 'smooth' });
     });
+    const envoie = el('button', { type: 'button', ariaLabel: 'Envoyer : ' + a.title }, 'Envoyer');
+    envoie.onclick = essayer(async () => { envoie.disabled = true; try { dire(parti(await api('send', { id: a.id }))); } finally { moi = await api('me'); montrerCompte(); resumer(); } });
     const mots = el('input', { type: 'text', maxLength: 300, value: a.keywords.join(', '), placeholder: 'mots clés', ariaLabel: 'Mots clés : ' + a.title, autocomplete: 'off' });
     const garde = el('button', { type: 'button' }, 'Garder');
     garde.onclick = essayer(async () => { moi = await api('keywords', { id: a.id, keywords: mots.value }); montrerCompte(); await lireMorceaux(); dire('Mots clés gardés.'); });
     mots.onkeydown = e => { if (e.key === 'Enter') { mots.blur(); garde.click(); } };
-    return el('li', {}, el('span', {}, a.title, el('br'), el('span', { className: 'soft' }, `n° ${a.id}, ${quand(a.created)}, ${ou}`), el('span', { className: 'words' }, mots, garde)), el('span', { className: 'actions' }, edite, b));
+    return el('li', {}, el('span', {}, a.title, el('br'), el('span', { className: 'soft' }, `n° ${a.id}, ${quand(a.created)}, ${ou}`), el('span', { className: 'words' }, mots, garde)), el('span', { className: 'actions' }, ...(peutPartir(a) ? [envoie] : []), edite, b));
   }));
 }
 
@@ -547,20 +595,27 @@ $('keywords').oninput = () => { brouillon.keywords = $('keywords').value; garder
 $('change').onclick = () => { $('edit').hidden = true; $('choose').hidden = false; etape(0); $('search').focus(); };
 $('from').onchange = essayer(() => ouvrir(brouillon.movement, +$('from').value, true));
 $('reset').onclick = essayer(() => ouvrir(brouillon.movement, brouillon.from, true, brouillon.replace));
-$('send').onclick = essayer(async () => {
-  if (!moi.login) { if (!moi.code) await connecter(); dire('Connectez-vous avec Twitch, puis envoyez : votre travail est gardé.'); $('login').scrollIntoView({ behavior: 'smooth' }); return; }
-  $('send').disabled = true;
+const parti = r => r.replaced ? 'Envoyé ! Il passe à la place de celui qui attendait, resté dans « Mes arrangements ».' : r.ahead > 0 ? `Envoyé ! ${r.ahead} avant le vôtre.` : 'Envoyé ! C’est le prochain morceau.';
+// save : seulement enregistré, sans file ni annonce. Ensuite, on continue sur la version enregistrée : la fois d'après la remplace.
+const rendre = save => essayer(async () => {
+  if (!moi.login) { if (!moi.code) await connecter(); dire(`Connectez-vous avec Twitch, puis ${save ? 'enregistrez' : 'envoyez'} : votre travail est gardé.`); $('login').scrollIntoView({ behavior: 'smooth' }); return; }
+  const neuf = !$('save').disabled;   // sinon, rien de changé : l'arrangement part tel qu'il est enregistré
+  rendu = true;
+  resumer();
   try {
-    const r = await api('submit', brouillon), suite = r.ahead ? `${r.ahead} avant le vôtre.` : 'C’est le prochain morceau.';
-    const mot = brouillon.replace ? 'Remplacé ! ' + suite : r.replaced ? 'Envoyé ! Il passe à la place de celui qui attendait, resté dans « Mes arrangements ».' : r.ahead ? `Envoyé ! ${r.ahead} avant le vôtre.` : 'Envoyé ! C’est le prochain morceau.';
+    const r = neuf ? await api('submit', { ...brouillon, save }) : await api('send', { id: brouillon.from });
+    const mot = !save ? parti(r) : r.ahead < 0 ? 'Enregistré dans « Mes arrangements ». Rien n’est annoncé.' : 'Enregistré. Il garde sa place dans la file.';
     dire(mot);
     moi = await api('me');
     montrerCompte();
     await lireMorceaux();
-    // l'ancien n'existe plus : la suite se fait sur le nouveau
-    if (brouillon.replace) { const mots = brouillon.keywords; await ouvrir(brouillon.movement, r.id, true, true); $('keywords').value = brouillon.keywords = mots; garder(); dire(mot); }
-  } finally { resumer(); }
+    // l'ancien n'existe plus, ou la suite se fait sur la version enregistrée
+    if (neuf && (save || brouillon.replace)) { const mots = brouillon.keywords; await ouvrir(brouillon.movement, r.id, true, true); $('keywords').value = brouillon.keywords = mots; garder(); dire(mot); }
+  } finally { rendu = false; resumer(); }
 });
+$('save').onclick = rendre(true);
+$('reload').onclick = () => { garder(); location.reload(); };
+$('send').onclick = rendre(false);
 
 essayer(async () => {
   relire();

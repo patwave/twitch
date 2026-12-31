@@ -8,6 +8,13 @@
 ///   Morceaux validés seulement, avec les numéros de bank list (ceux du dock)
 /// - !play <mots> : un passage qui raconte cela, ou un morceau par son nom, à la fin du passage qu'on entend ; les mots se cumulent
 /// - !theme clair, !theme sombre : modérateurs et la chaîne ; les couleurs de la présentation
+/// - !change <instrument> : tout le monde, par quoi on peut le remplacer ; !change <instrument> <numéro ou nom> : followers, modérateurs et la
+///   chaîne, le remplace dans les morceaux à venir (Swaps.fs), et tout de suite avec « direct » à la fin, avec un délai commun entre deux choix ; !change normal : tout comme avant
+/// - !tempo : tout le monde, l'aide ; !tempo 80, lent, rapide, +, -, normal : followers, modérateurs et la chaîne, sur le morceau en cours, jusqu'à sa fin
+/// - !open : modérateurs et la chaîne ; pendant un arrangement, !change en change les instruments jusqu'à la fin du morceau, et la version du chat est gardée
+/// - !echo : tout le monde, l'aide ; !echo on, off, digital, analog, tape : followers, modérateurs et la chaîne, sur le morceau en cours, jusqu'à sa fin
+/// - !tempo, !echo et !change acceptent « mesure 40 » à la fin : le changement attend cette mesure du morceau en cours
+/// - !annule (ou !cancel) : tout le monde, la dernière chose que le bot a comprise de soi (Undo.fs) ; !annule @quelqu'un : modérateurs et la chaîne
 /// - !next, !play : followers, modérateurs et la chaîne ; un délai commun entre deux changements, pour qu'un
 ///   morceau ait le temps d'exister. Les modérateurs et la chaîne passent outre ce délai.
 /// Musique arrêtée au dock : seule la chaîne peut la relancer.
@@ -34,6 +41,30 @@ type Music =
       Miss: string -> unit   // une demande qui n'a rien trouvé
       Next: unit -> unit
       Theme: string -> unit
+      /// Remplace un instrument dans les morceaux à venir ; sans son : rend le sien. Sans instrument : rend tous les leurs. `true` : dans celui en cours
+      /// aussi ; rend vrai s'il le peut.
+      Swap: string -> bool -> (string * string option) option -> bool
+      /// Le tempo entendu (%), et le changer pour le morceau en cours (auteur)
+      Tempo: unit -> int
+      SetTempo: string -> Music.TempoWish -> Music.ChatTempo
+      /// La mesure en cours, et celle où un instrument changé maintenant se fera entendre ; 0 : on ne sait pas
+      Bar: unit -> int
+      /// Croît à chaque morceau qui commence
+      Piece: unit -> int64
+      NextBar: unit -> int
+      /// Un changement à cette mesure du morceau en cours (auteur)
+      Plan: string -> int -> Music.Planned -> Music.ChatPlan
+      /// L'arrangement en cours, ouvert au chat
+      Open: unit -> Music.ChatOpen
+      IsOpen: unit -> bool
+      /// Un de ses instruments ; faux : rien n'a changé
+      OpenSwap: string -> (string * string option) option -> bool
+      /// Un écho sur le morceau en cours, de ce type (rang dans Instrumentation.typesEcho) ; None : sans.
+      Echo: string -> int option -> Music.ChatEcho
+      /// Annule la dernière chose comprise de cette personne.
+      Cancel: string -> Undo.Outcome
+      /// Un morceau demandé par son numéro vient de partir (auteur, titre).
+      Started: string -> string -> unit
       /// L'adresse publique de l'atelier (Page.fs), "" : fermé
       Page: string
       /// La liste de vœux, None : pas encore ouverte
@@ -42,10 +73,10 @@ type Music =
 /// Un seul message (500 caractères au plus). `page` : l'adresse de l'atelier des arrangements, "" tant qu'il n'est pas ouvert au public ; elle finit
 /// le message, sans point derrière, pour rester cliquable.
 let aide (page: string) =
-    "Commandes : !play orage, !play vivaldi chasse (des mots, un titre, un compositeur, l'auteur d'un arrangement) · "
-    + $"!play pas de piano (l'éviter {int Conversation.dureeRefus.TotalMinutes} min) · !play 28 (par numéro) · !next (morceau suivant) · "
-    + "!list (compositeurs) · !list vivaldi (chercher) · !more (la suite) · !rules (règles). Pour !play et !next, il faut suivre la chaîne."
-    + (if page = "" then "" else $" Faites votre version d'un morceau, avec vos instruments : {page}")
+    "Commandes : !play orage ou !play vivaldi chasse (des mots, un titre, un auteur) · !play 28 (un numéro) · "
+    + $"!play pas de piano (l'éviter {int Conversation.dureeRefus.TotalMinutes} min) · !next · !change violon (un autre instrument) · !echo · !tempo · !annule · "
+    + "!list vivaldi (chercher) · !more (la suite) · !rules. Pour choisir ou changer, il faut suivre la chaîne."
+    + (if page = "" then "" else $" Faites votre version d'un morceau : {page}")
 
 /// Les règles du chat en un message ; le texte entier est dans osc/chat-rules.md, à garder d'accord avec celui-ci.
 let regles =
@@ -80,6 +111,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
     let verrou = obj ()
     let mutable dernierChangement = DateTime.MinValue
     let mutable derniereListe = DateTime.MinValue
+    let mutable dernierEchange = DateTime.MinValue
     let mutable suite: string list = []   // ce que !more montrera
 
     let valides () = music.Bank() |> List.filter (fun m -> m.Status = "validated")
@@ -158,6 +190,190 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
             | "sombre" | "dark" | "noir" | "nuit" -> music.Theme "dark"; $"@{a.Name} thème sombre."
             | _ -> $"@{a.Name} thème actuel : {nom (music.State()).Theme}. Pour changer : !theme clair ou !theme sombre."
 
+    /// « … mesure 40 », n'importe où dans la demande (« à la mesure 40 », « m40 », « bar 40 ») : ce qui reste, et la mesure.
+    let avecMesure (args: string) : string * int option =
+        let m = RegularExpressions.Regex.Match(args, @"(?:^|\s)(?:(?:à|a|de|dès|des)\s+)?(?:la\s+)?(?:mesure|mes\.?|bar|m)\s*(\d{1,5})(?!\d)", RegularExpressions.RegexOptions.IgnoreCase)
+        if m.Success then (args.Remove(m.Index, m.Length)).Trim(), Some(int m.Groups[1].Value) else args, None
+
+    /// La réponse à un changement demandé pour une mesure. `quoi` : « tempo à 80 % ».
+    let prevoir (a: Author) (mesure: int) (quoi: string) (voulu: Music.Planned) =
+        match music.Plan a.Name mesure voulu with
+        | Music.ChatPlan.Set ici ->
+            let la = if ici > 0 then $" (on est à la mesure {ici})" else ""
+            // un instrument change à la mesure que le lecteur a le temps de préparer, parfois la suivante
+            let ou = match voulu with Music.Planned.Swap _ -> "vers" | _ -> "à"
+            true, [ $"@{a.Name} c'est noté : {quoi} {ou} la mesure {mesure}{la}." ]
+        | Music.ChatPlan.Passed ici ->
+            let la = if ici > 0 then $", on est à la mesure {ici}" else ""
+            false, [ $"@{a.Name} trop tard pour la mesure {mesure}{la}." ]
+        | Music.ChatPlan.Beyond derniere -> false, [ $"@{a.Name} pas plus loin que la mesure {derniere} dans ce morceau." ]
+        | Music.ChatPlan.Own -> false, [ $"@{a.Name} ce morceau garde ce que son arrangement a choisi." ]
+        | Music.ChatPlan.Full -> false, [ $"@{a.Name} trop de changements sont déjà prévus, réessayez dans un moment." ]
+        | Music.ChatPlan.NotNow -> false, [ $"@{a.Name} pas en ce moment, réessayez au prochain morceau." ]
+
+    // les effets du chat s'enchaînent vite : le bot confirme le premier de chaque sorte dans un morceau, puis se tait ; un refus se dit toujours
+    let confirmes = Collections.Generic.Dictionary<string, int64>()
+    let uneFois (sorte: string) (reponses: string list) =
+        let morceau = music.Piece()
+        match confirmes.TryGetValue sorte with
+        | true, m when m = morceau -> []
+        | _ ->
+            confirmes[sorte] <- morceau
+            reponses
+
+    /// « à partir de la mesure 24 », ou rien si on ne la connaît pas.
+    let depuis () = match music.Bar() with 0 -> "" | n -> $" à partir de la mesure {n}"
+
+    /// Lire ce qu'on peut changer est ouvert à tous ; changer demande de suivre la chaîne.
+    let changerInstrument (a: Author) (args: string) =
+        let prioritaire = a.Moderator || a.Broadcaster
+        let attente = dernierEchange + delaiChangement - maintenant ()
+        // une longue liste (le piano) prend deux messages, envoyés à la suite
+        let choix (i: Swaps.Instrument) =
+            let messages = i.Choices |> List.mapi (fun n c -> $"{n + 1} {c.Name}") |> decouper 360
+            messages |> List.mapi (fun n m ->
+                (if n = 0 then $"À la place {i.Of} : {m}" else m)
+                + (if n = messages.Length - 1 then $". Tapez !change {i.Name} et un numéro, puis direct pour l'entendre tout de suite." else " …"))
+        // « direct » à la fin : dans le morceau en cours aussi
+        let args, mesure = avecMesure args
+        let mots = args.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.filter (Seq.exists Char.IsLetterOrDigit)
+        let direct = mots.Length > 1 && List.contains (mots[mots.Length - 1].ToLowerInvariant()) [ "direct"; "maintenant"; "now" ]
+        let args = if direct then String.Join(" ", Array.take (mots.Length - 1) mots) else args
+        // il se fait à une mesure à venir, le temps de préparer le son
+        let bientot () = match music.NextBar() with 0 -> "dans quelques secondes" | n -> $"vers la mesure {n}"
+        let echanger (demande: (string * string option) option) (reponse: string -> string) =
+            if not (a.Follower || prioritaire) then [ $"@{a.Name} il faut suivre la chaîne pour changer un instrument." ]
+            elif attente > TimeSpan.Zero && not prioritaire then
+                [ $"@{a.Name} un instrument vient de changer, réessayez dans {int (ceil attente.TotalSeconds)} s." ]
+            elif mesure.IsSome then
+                let pris, dit = prevoir a mesure.Value "changement d'instrument" (Music.Planned.Swap demande)
+                if pris then dernierEchange <- maintenant ()
+                dit
+            elif music.IsOpen() then
+                let vers = bientot ()
+                // un choix sans effet ne prend pas le tour des autres
+                if music.OpenSwap a.Name demande then
+                    dernierEchange <- maintenant ()
+                    let dit = reponse vers
+                    [ $"@{a.Name} {dit}" ]
+                else [ $"@{a.Name} rien ne change : cette partie a déjà ce son, il ne sait pas la jouer, ou le morceau va finir." ]
+            else
+                let vers = bientot ()
+                let maintenant' = music.Swap a.Name direct demande
+                dernierEchange <- maintenant ()
+                let quand =
+                    if maintenant' then vers + ", puis dans les morceaux suivants"
+                    elif direct then "dès le prochain morceau où c'est possible (pas dans celui-ci)"
+                    else "dès le prochain morceau où c'est possible"
+                [ $"@{a.Name} {reponse quand}" ]
+        match Swaps.read args with
+        | Swaps.Unknown ->
+            let noms = Swaps.instruments |> List.map (fun i -> i.Name) |> String.concat " · "
+            espacer (fun () -> [ $"Quel instrument remplacer ? {noms}. Tapez par exemple !change violon. Pour tout remettre : !change normal." ])
+        | Swaps.Options i -> espacer (fun () -> choix i)
+        | Swaps.NoSuchChoice i -> [ $"@{a.Name} je n'ai pas ce son, voir !change {i.Name}." ]
+        | Swaps.Everything -> echanger None (fun quand -> $"c'est noté, chaque instrument reprend sa place {quand}.")
+        | Swaps.Restore i -> echanger (Some(i.Id, None)) (fun quand -> $"c'est noté, retour {i.Of} {quand}.")
+        | Swaps.Swap(i, c) ->
+            echanger (Some(i.Id, Some c.Sound)) (fun quand -> $"c'est noté : {c.Name} à la place {i.Of}, {quand}. Pour revenir : !change {i.Name} normal.")
+
+    let ouvrir (a: Author) =
+        if not (a.Moderator || a.Broadcaster) then $"@{a.Name} seuls les modérateurs ouvrent un arrangement au chat."
+        else
+            match music.Open() with
+            | Music.ChatOpen.Done(titre, auteurs, instruments) ->
+                let de = if auteurs.IsEmpty then "" else " de " + String.Join(", ", List.truncate 3 auteurs)
+                let noms = String.Join(" · ", instruments)
+                $"À vous d'améliorer la version{de} : {titre} ! Tapez !change et un instrument pour voir les choix : {noms}. "
+                + "À la fin du morceau, la version du chat est gardée ; l'originale ne bouge pas."
+            | Music.ChatOpen.Already -> $"@{a.Name} c'est déjà ouvert, jusqu'à la fin du morceau."
+            | Music.ChatOpen.NotArrangement -> $"@{a.Name} ce morceau n'est pas un arrangement : !change … direct y marche déjà."
+            | Music.ChatOpen.NotNow -> $"@{a.Name} pas en ce moment, réessayez pendant un arrangement."
+
+    /// L'aide est ouverte à tous ; mettre ou enlever l'écho demande de suivre la chaîne, sans délai : la musique ne s'interrompt pas.
+    let echo (a: Author) (args: string) =
+        let args, mesure = avecMesure args
+        let regler (genre: int option) (nom: string) (fait: string -> string) =
+            if not (a.Follower || a.Moderator || a.Broadcaster) then [ $"@{a.Name} il faut suivre la chaîne pour changer l'écho." ]
+            elif mesure.IsSome then prevoir a mesure.Value (if genre.IsSome then "écho " + nom else "écho enlevé") (Music.Planned.Echo genre) |> snd
+            else
+                match music.Echo a.Name genre with
+                | Music.ChatEcho.Done -> uneFois "echo" [ $"@{a.Name} {fait (depuis ())}" ]
+                | Music.ChatEcho.Next -> [ $"@{a.Name} c'est noté : écho {nom} dès que le morceau suivant commence." ]
+                | Music.ChatEcho.NoEcho -> [ $"@{a.Name} il n'y a pas d'écho à enlever." ]
+                | Music.ChatEcho.OwnEcho -> [ $"@{a.Name} ce morceau a déjà son propre écho, choisi avec sa version." ]
+                | Music.ChatEcho.NotNow -> [ $"@{a.Name} pas en ce moment, réessayez au prochain morceau." ]
+        let mettre genre nom = regler (Some genre) nom (fun depuis -> $"écho {nom}{depuis}, jusqu'à la fin du morceau. Pour l'enlever : !echo off.")
+        // lettres du premier mot seulement : certains clients ajoutent un caractère invisible en fin de message
+        match (simple (args.Trim())).Split(' ')[0] |> String.filter Char.IsAsciiLetter with
+        | "on" | "digital" | "numerique" -> mettre 0 "numérique"
+        | "analog" | "analogique" | "analogue" -> mettre 1 "analogique"
+        | "tape" | "bande" -> mettre 2 "à bande"
+        | "off" | "stop" | "non" -> regler None "" (fun depuis -> $"écho enlevé{depuis}.")
+        | _ ->
+            espacer (fun () ->
+                [ "L'écho sur le morceau en cours, jusqu'à sa fin : !echo on · !echo digital (net) · !echo analog (plus sourd) · !echo tape (à bande, qui ondule) · "
+                  + "!echo off (l'enlever) · à une mesure : !echo tape mesure 40. Il faut suivre la chaîne." ])
+
+    /// Comme l'écho : l'aide est ouverte à tous, changer demande de suivre la chaîne, sans délai.
+    let changerTempo (a: Author) (args: string) =
+        let args, mesure = avecMesure args
+        let regler (voeu: Music.TempoWish) =
+            if not (a.Follower || a.Moderator || a.Broadcaster) then [ $"@{a.Name} il faut suivre la chaîne pour changer le tempo." ]
+            elif mesure.IsSome then
+                let quoi =
+                    match voeu with
+                    | Music.TempoWish.Percent p -> $"tempo à {max 50 (min 150 p)} %%"
+                    | Music.TempoWish.Step d when d < 0 -> $"tempo plus lent de {-d} %%"
+                    | Music.TempoWish.Step d -> $"tempo plus rapide de {d} %%"
+                    | Music.TempoWish.Normal -> "retour au tempo normal"
+                prevoir a mesure.Value quoi (Music.Planned.Tempo voeu) |> snd
+            else
+                match music.SetTempo a.Name voeu, voeu with
+                | Music.ChatTempo.Done v, Music.TempoWish.Normal -> uneFois "tempo" [ $"@{a.Name} retour au tempo normal ({v} %%){depuis ()}." ]
+                | Music.ChatTempo.Done v, voeu ->
+                    let limite =
+                        match voeu with
+                        | Music.TempoWish.Percent p when p < v -> ", c'est le minimum"
+                        | Music.TempoWish.Percent p when p > v -> ", c'est le maximum"
+                        | _ -> ""
+                    let dit = [ $"@{a.Name} tempo à {v} %%{depuis ()}{limite}, jusqu'à la fin du morceau. Pour revenir : !tempo normal." ]
+                    if limite <> "" then dit else uneFois "tempo" dit
+                | Music.ChatTempo.Next, _ -> [ $"@{a.Name} c'est noté : le tempo change dès que le morceau suivant commence." ]
+                | Music.ChatTempo.NotNow, _ -> [ $"@{a.Name} pas en ce moment, réessayez au prochain morceau." ]
+        // lettres, chiffres et signes du premier mot seulement : certains clients ajoutent un caractère invisible en fin de message
+        let mot = (simple (args.Trim())).Split(' ')[0] |> String.filter (fun c -> Char.IsAsciiLetterOrDigit c || c = '+' || c = '-')
+        let chiffres = mot |> String.filter Char.IsAsciiDigit
+        match mot with
+        | "lent" | "slow" -> regler (Music.TempoWish.Percent 75)
+        | "rapide" | "vite" | "fast" -> regler (Music.TempoWish.Percent 125)
+        | "+" | "plus" -> regler (Music.TempoWish.Step 10)
+        | "-" | "moins" -> regler (Music.TempoWish.Step -10)
+        | "normal" | "off" -> regler Music.TempoWish.Normal
+        // « +20 » et « -20 » : autant de plus ou de moins
+        | m when chiffres <> "" && chiffres.Length <= 6 && m.TrimStart('+', '-') = chiffres ->
+            match m[0] with
+            | '+' -> regler (Music.TempoWish.Step(int chiffres))
+            | '-' -> regler (Music.TempoWish.Step(-(int chiffres)))
+            | _ -> regler (Music.TempoWish.Percent(int chiffres))
+        | _ ->
+            let v = music.Tempo()
+            espacer (fun () ->
+                [ $"Le tempo du morceau en cours est à {v} %%. Pour le changer jusqu'à sa fin : !tempo 80 (de 50 à 150) · !tempo lent · !tempo rapide · "
+                  + "!tempo + · !tempo - · !tempo normal · à une mesure : !tempo 80 mesure 40. Il faut suivre la chaîne." ])
+
+    let annuler (a: Author) (args: string) =
+        // un nom : lettres, chiffres et « _ » ; certains clients ajoutent un caractère invisible
+        let nom = (args.Trim().Split ' ')[0] |> String.filter (fun c -> Char.IsLetterOrDigit c || c = '_')
+        let lui = nom <> "" && not (String.Equals(nom, a.Name, StringComparison.OrdinalIgnoreCase))
+        if lui && not (a.Moderator || a.Broadcaster) then $"@{a.Name} seuls les modérateurs annulent la demande de quelqu'un d'autre."
+        else
+            match music.Cancel(if lui then nom else a.Name) with
+            | Undo.Nothing -> if lui then $"@{a.Name} rien à annuler pour {nom}." else $"@{a.Name} rien à annuler."
+            | Undo.Cancelled quoi -> $"@{a.Name} c'est annulé : {quoi}."
+            | Undo.Shared quoi -> $"@{a.Name} c'est retiré, mais d'autres ont aussi parlé de {quoi}."
+            | Undo.TooLate quoi -> $"@{a.Name} trop tard pour {quoi}, c'est déjà parti. !next passe au morceau suivant."
+
     let jouer (a: Author) (args: string) =
         // le premier mot seulement : certains clients ajoutent un caractère invisible en fin de message
         let mot = (args.Trim().Split ' ')[0]
@@ -185,6 +401,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
             | Some m ->
                 changer a (fun () ->
                     music.Play n
+                    music.Started a.Name m.Title
                     dernierChangement <- maintenant ()
                     $"@{a.Name} à suivre : {m.Title}.")
 
@@ -204,6 +421,11 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 | "more" -> espacer page
                 | "next" -> [ suivant auteur ]
                 | "play" -> [ jouer auteur args ]
+                | "annule" | "annuler" | "cancel" -> [ annuler auteur args ]
+                | "change" -> changerInstrument auteur args
+                | "echo" | "écho" -> echo auteur args
+                | "tempo" -> changerTempo auteur args
+                | "open" -> [ ouvrir auteur ]
                 | "theme" | "thème" -> [ theme auteur args ]
                 | _ -> []
             with e ->
@@ -222,6 +444,19 @@ let creer (service: Music.Service) (page: string) (stateDir: string) =
           Miss = service.Miss
           Next = service.Next
           Theme = service.SetTheme
+          Swap = (fun par direct demande -> match demande with Some(i, son) -> service.Swap(i, son, direct, par) | None -> service.SwapNone(direct, par))
+          Tempo = (fun () -> service.Tempo)
+          SetTempo = (fun par voeu -> service.ChatTempo(voeu, par))
+          Bar = (fun () -> service.Bar)
+          Piece = (fun () -> service.Piece)
+          NextBar = (fun () -> service.NextBar)
+          Plan = (fun par mesure quoi -> service.Plan(mesure, quoi, par))
+          Open = service.Open
+          IsOpen = (fun () -> service.IsOpen)
+          OpenSwap = (fun par demande -> service.OpenSwap(demande, par))
+          Echo = (fun par genre -> service.ChatEcho(genre, par))
+          Cancel = service.Cancel
+          Started = (fun par titre -> service.Started(par, titre))
           Page = page
           Wishes = (fun () -> Wishes.read (IO.Path.Combine(stateDir, "wishes.json"))) },
         TimeSpan.FromSeconds 30.0,

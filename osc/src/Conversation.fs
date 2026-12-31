@@ -135,6 +135,23 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
                         if e.Value.Qui = qui && candidats |> List.forall (fun c -> (Listening.Vocabulaire.Garder(e.Value.Refus, c.Sons, c.Mouvement, [])).IsNone) then ecartes.Remove e.Key |> ignore
                 true)
 
+    /// La clé d'un sujet, pour le retirer.
+    member _.KeyOf(sujet: Listening.Sujet) = nature sujet.Nature + ":" + String.Join(" ", List.sort sujet.Mots)
+    /// Cette personne n'en parle plus. Rend les morceaux du sujet et combien d'autres personnes en parlent ; None : il est déjà oublié.
+    member _.Retirer(qui: string, cleSujet: string) =
+        lock verrou (fun () ->
+            match themes.TryGetValue cleSujet with
+            | true, t when t.Voix.Remove qui ->
+                if t.Voix.Count = 0 then themes.Remove cleSujet |> ignore
+                Some(t.Candidats |> List.map (fun c -> cle c.Mouvement), t.Voix.Count)
+            | _ -> None)
+    /// Lève ce refus s'il est encore de cette personne.
+    member _.LeverDe(qui: string, mots: string) =
+        lock verrou (fun () ->
+            match ecartes.TryGetValue mots with
+            | true, e when e.Qui = qui -> ecartes.Remove mots
+            | _ -> false)
+
     /// Plus de cela pendant un temps, ni par la conversation ni dans la musique de fond ; une demande expresse (!play) passe outre.
     member _.Refuser(qui: string, refus: Listening.Refus) =
         lock verrou (fun () -> ecartes[String.Join(" ", refus.Dits)] <- { Qui = qui; Quand = maintenant (); Refus = refus })
@@ -169,13 +186,6 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
     member _.Unknown = lock verrou (fun () -> inconnus |> Seq.sortByDescending (fun p -> p.Value) |> Seq.truncate 12 |> Seq.map (fun p -> p.Key) |> List.ofSeq)
 
     member _.Next(actuel, recents) = lock verrou (fun () -> if actif then preparer actuel recents DateTime.MinValue longueur |> List.map montrer else [])
-
-    /// Depuis quand le chat attend autre chose que ce qu'on entend ; None : rien de tel (« j'adore Chopin » pendant un Chopin ne le coupe pas).
-    member _.Attend(actuel: Doctor.Mouvement option, recents) =
-        lock verrou (fun () ->
-            match (if actif then preparer actuel recents DateTime.MinValue 1 else []) with
-            | (t, _) :: _ when not (t.Candidats |> List.exists (fun c -> Some(cle c.Mouvement) = (actuel |> Option.map cle))) -> Some(Seq.min t.Voix.Values)
-            | _ -> None)
 
     /// Le prochain morceau, retiré de la liste. `depuis` : seulement si on en a parlé après.
     member _.Take(actuel, recents, depuis: DateTime) =

@@ -19,13 +19,17 @@
     </div>
     <div id="account"></div>
   </header>
+  <div id="updated" role="status" hidden>
+    <p>L'atelier vient d'être mis à jour. Rechargez la page pour continuer : votre travail en cours est gardé.</p>
+    <button id="reload" type="button" class="primary">Recharger</button>
+  </div>
 
   <main>
     <div class="bench">
     <ol id="steps">
       <li>Choisir un morceau</li>
       <li>Choisir les instruments</li>
-      <li>Envoyer</li>
+      <li>Enregistrer ou envoyer</li>
     </ol>
     <section id="login" hidden>
       <h2>Se connecter</h2>
@@ -67,13 +71,14 @@
         <label for="keywords">Mots clés</label>
         <input id="keywords" type="text" maxlength="300" placeholder="nuit, fantôme, cirque" autocomplete="off">
         <p class="soft">Ce que votre version raconte, douze mots au plus. Dans le chat, « !play fantôme » la retrouvera.</p>
-        <p class="soft">On l'entend pour la première fois sur le stream, juste après le morceau en cours. Le stream a jusqu'à 30 secondes de retard.</p>
+        <p class="soft"><b>Enregistrer</b> garde votre version dans « Mes arrangements », sans rien annoncer. <b>Envoyer</b> l'annonce dans le chat et la fait passer sur le stream, juste après le morceau en cours. Le stream a jusqu'à 30 secondes de retard.</p>
         <p class="soft" id="willBeShared" hidden>Une fois joué en entier, votre arrangement pourra être téléchargé pendant sept jours par les personnes connectées ici, avec votre nom Twitch. Si vous le supprimez, le fichier disparaît aussi.</p>
       </section>
 
       <div class="send">
         <p id="summary" class="soft"></p>
         <button id="reset" type="button">Tout remettre</button>
+        <button id="save" type="button">Enregistrer</button>
         <button id="send" type="button" class="primary">Envoyer</button>
       </div>
     </div>

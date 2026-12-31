@@ -380,8 +380,12 @@ let main args =
                 let reponse = music.Listen(nom, message)
                 if reponse <> "" && DateTime.UtcNow - derniereReponse.Value > TimeSpan.FromSeconds 8.0 then
                     derniereReponse.Value <- DateTime.UtcNow
-                    Chat.say $"@{nom} {reponse}"
+                    Chat.say $"@{nom} {reponse} Pas ça ? !annule"
             echanger <- fun e -> Alerts.themeDemande (fst (music.Snapshot())).Theme e |> Option.iter music.SetTheme
+            // un envoi qui prend la place du précédent ne s'annonce pas une seconde fois
+            let annoncer (qui: Page.User) (id: int) (titre: string) (remplace: bool) =
+                music.Sent(id, titre, qui.Login, qui.Id)
+                if not remplace then Chat.say $"{qui.Login} a préparé un arrangement : {titre}. On l'entend bientôt !"
             // la page où les spectateurs préparent leurs arrangements : un serveur web à part, qui n'a que ces actions
             let voixLues = Collections.Concurrent.ConcurrentDictionary<string * int, DateTime * obj>()
             let estLaChaine (u: Page.User) = config.Chat.Channel <> "" && String.Equals(u.Login, config.Chat.Channel, StringComparison.OrdinalIgnoreCase)
@@ -400,9 +404,13 @@ let main args =
                       Mine = fun qui -> box (music.PageMine(qui.Id, estLaChaine qui))
                       Downloads = fun () -> box (music.PageDownloads())
                       Download = music.PageDownload
-                      Submit = fun mouvement version remplace sons mix tempo qui mots ->
-                        let r = music.Submit(mouvement, version, remplace, estLaChaine qui, sons, mix, tempo, qui.Login, qui.Id, mots)
-                        if not r.replaced then Chat.say $"{qui.Login} a préparé un arrangement : {r.title}. On l'entend bientôt !"
+                      Submit = fun mouvement version remplace envoie sons mix tempo qui mots ->
+                        let r = music.Submit(mouvement, version, remplace, envoie, estLaChaine qui, sons, mix, tempo, qui.Login, qui.Id, mots)
+                        if envoie then annoncer qui r.id r.title r.replaced
+                        box r
+                      Send = fun id qui ->
+                        let r = music.SendMine(id, qui.Id, estLaChaine qui)
+                        annoncer qui r.id r.title r.replaced
                         box r
                       Live = fun qui -> music.LiveMine(qui.Id, estLaChaine qui)
                       LiveMix = fun id mix tempo qui -> music.LiveMix(id, mix, tempo, qui.Login, qui.Id, estLaChaine qui)
@@ -413,6 +421,7 @@ let main args =
                       Remove = fun id qui -> music.RemoveMine(id, qui.Id, estLaChaine qui) }
                     (fun u -> Followers.isAllowed u.Id || estLaChaine u)
                     (fun nom -> alertes.Add("tip", nom, 0))
+            music.Announce <- fun texte -> Chat.say texte
             // !help donne l'adresse de la page, si elle est ouverte au public
             commandes <- Some(Commands.creer music (if pagePublique.IsSome && config.Page.Host <> "" then $"https://{config.Page.Host}" else "") config.StateDir)
             pagePublique |> Option.iter (fun p -> app.Lifetime.ApplicationStopping.Register(fun () -> p.StopAsync(TimeSpan.FromSeconds 2.0).Wait()) |> ignore)
@@ -578,7 +587,8 @@ let main args =
                     let essai = match doc.RootElement.TryGetProperty "preview" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
                     let mouvement, version, nom = texte doc "movement", entier doc "arrangement" 0, texte doc "voice"
                     let dosage: Instrumentation.Dosage =
-                        { Level = entier doc "level" 0; Reverb = entier doc "reverb" 0; Pan = entier doc "pan" 0
+                        { Level = entier doc "level" 0; Reverb = entier doc "reverb" 0; Pan = entier doc "pan" 0; Echo = entier doc "echo" 0; EchoType = facultatif doc "echoType"
+                          EchoTime = (match texte doc "echoTime" with "" -> None | t -> Some t); EchoFeedback = facultatif doc "echoFeedback"; EchoMix = facultatif doc "echoMix"
                           SlurOnset = facultatif doc "slurOnset"; SlurGap = facultatif doc "slurGap"; RepeatGap = facultatif doc "repeatGap"
                           Tone = reglagesDeSon doc }
                     do! voix ctx (fun () ->
@@ -590,6 +600,11 @@ let main args =
                     use! doc = corps ctx
                     let essai = match doc.RootElement.TryGetProperty "preview" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
                     do! voix ctx (fun () -> box (music.ShiftReverb(texte doc "movement", entier doc "arrangement" 0, entier doc "change" 0, texte doc "author", essai)))
+                })) |> ignore
+            app.MapPost("/api/music/echo", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    do! voix ctx (fun () -> box (music.SetEcho(texte doc "movement", entier doc "arrangement" 0, facultatif doc "type", (match texte doc "time" with "" -> None | t -> Some t), facultatif doc "feedback", facultatif doc "mix", texte doc "author")))
                 })) |> ignore
             app.MapPost("/api/music/orchestration/copy", route (fun ctx ->
                 task {

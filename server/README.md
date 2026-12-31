@@ -65,10 +65,10 @@ Tunnel depuis le Mac, puis le dock comme en local : `ssh -x -N -L 3000:127.0.0.1
 
 ## La page des spectateurs
 
-« L'atelier des arrangements » : un spectateur se connecte avec Twitch, choisit un morceau, ses instruments et le mixage, puis envoie. Son
-arrangement signé passe juste après le morceau en cours ; une ligne l'annonce dans le chat. Un seul en attente par personne (le nouveau passe ;
+« L'atelier des arrangements » : un spectateur se connecte avec Twitch, choisit un morceau, ses instruments et le mixage, puis enregistre ou envoie. Enregistré, l'arrangement va dans « Mes arrangements », sans file ni annonce Une page restée ouverte pendant une installation qui change l'atelier affiche un bandeau « Recharger » (en-tête `X-Page`, empreinte des fichiers de la page) ; le brouillon est gardé.
+(une version modifiée garde la place de l'ancienne si elle attendait) ; il s'envoie plus tard, tel quel. Envoyé, il passe juste après le morceau en cours ; une ligne l'annonce dans le chat. Un seul en attente par personne (le nouveau passe ;
 l'autre reste dans « Mes arrangements ») ; il faut suivre la chaîne. Une voix jouée au Moog a son volet « Minimoog » (brillance, attaque, durée, glissé, mouvement des notes longues ; vibration : force, vitesse, rampe, ce qui vibre),
-gardé avec l'arrangement. Le compte de la chaîne (`CHAT_CHANNEL`) retrouve aussi ceux du dock dans « Mes arrangements » ; « Modifier » y rouvre un arrangement dans l'établi, l'envoi remplace alors l'ancien, qui s'en va avec son MP3 (partir d'une version par « Partir de » en crée une autre) ; les nuances ne se règlent qu'au dock. La photo du Minimoog (`osc/page/moog.webp`, détourée) est de 1904.CC,
+gardé avec l'arrangement. Le compte de la chaîne (`CHAT_CHANNEL`) retrouve aussi ceux du dock dans « Mes arrangements » ; « Modifier » y rouvre un arrangement dans l'établi, enregistrer ou envoyer remplace alors l'ancien, qui s'en va avec son MP3 (partir d'une version par « Partir de » en crée une autre) ; les nuances ne se règlent qu'au dock. La photo du Minimoog (`osc/page/moog.webp`, détourée) est de 1904.CC,
 CC BY 4.0, prise au SMEM : https://commons.wikimedia.org/wiki/File:Minimoog_Model_D_Synthesizer_at_SMEM_Playroom.jpg. Celle du Wurlitzer (`wurlitzer.webp`, détourée) est de doryfour, CC BY-SA 2.0 : https://commons.wikimedia.org/wiki/File:Wurlitzer_Electronic_Piano_200A,_Museum_of_Making_Music.jpg. Celle de l'orgue (`organ.webp`, détourée) est de Lutki, CC BY-SA 4.0 : https://commons.wikimedia.org/wiki/File:Portativ_(Orgelmuseum_Bad_Belzig).jpg. Le dock le montre comme les autres et peut le supprimer.
 
 ```
@@ -84,7 +84,7 @@ Protections :
 - **Presque rien à écrire** : on choisit parmi les morceaux validés, leurs voix et les sons du catalogue ; tout est revérifié sur le serveur. Seuls les
   mots clés sont libres : réduits à douze mots simples, ils ne s'affichent que pour leur auteur et dans le dock ; la recherche
   de la page s'en sert, donc ils ne sont pas secrets.
-- **Limites** : 240 requêtes par minute et 6 connexions en 10 min par adresse, 6 envois et 10 téléchargements en 10 min par compte (un
+- **Limites** : 240 requêtes par minute et 6 connexions en 10 min par adresse, 6 envois, 30 enregistrements ou retouches et 10 téléchargements en 10 min par compte (un
   téléchargement à la fois, 6 pour tout le monde), corps de 16 Ko au plus.
 - Aucune bibliothèque extérieure dans la page, et le navigateur a l'ordre de n'en charger aucune (Content-Security-Policy).
 
@@ -180,6 +180,17 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
 | `!play <mots>` | followers, modérateurs, chaîne | à la fin du passage qu'on entend, ou à la première mesure après 15 s d'attente (après le morceau si c'est un arrangement ou un choix du dock) : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
+| `!annule` (ou `!cancel`) | tous | annule la dernière chose que le bot a comprise de soi (phrase du chat, `!play`, refus, `!change`, `!tempo`, `!echo`, un arrangement envoyé depuis l'atelier : il sort de la file et reste enregistré) ; encore une fois : celle d'avant. Un morceau déjà parti continue. `!annule @pseudo` : modérateurs et chaîne. En mémoire seulement (`osc/src/Undo.fs`) |
+| `!change`, `!change <instrument>` | tous | les instruments qu'on peut remplacer, et par quoi (`osc/src/Swaps.fs`) |
+| `!change <instrument> <numéro ou nom>` | followers, modérateurs, chaîne | ce son à la place de l'instrument dès le prochain morceau, jusqu'à un autre choix ou l'arrêt du serveur ; 30 s entre deux choix. Une voix que le son ne peut pas jouer (note hors de son étendue, accords au Moog) garde le sien. Les arrangements et ce qu'on met en boucle au dock ne changent pas ; rien n'est écrit dans la banque |
+| `!change … direct` | followers, modérateurs, chaîne | la même chose, et dans le morceau en cours aussi, à une mesure à venir. Un mixage ou un écho réglé au dock ne l'empêche pas ; une version qui choisit ses propres sons, si. Pas non plus pour un passage ou une voix seule, en pause, ou à moins de 20 s de la fin : le prochain morceau, alors, et le bot le dit |
+| `!change <instrument> normal`, `!change normal` | followers, modérateurs, chaîne | rend son son à l'instrument, ou à tous |
+| `!echo` | tous | l'aide de l'écho |
+| `!echo on`, `digital`, `analog`, `tape`, `off` | followers, modérateurs, chaîne | un écho sur toutes les voix du morceau en cours, aux réglages par défaut du dock, calé sur le tempo, jusqu'à la fin de ce morceau ; demandé entre deux morceaux, il est mis sur celui qui commence ; sans délai entre deux choix, et `!annule` marche aussi. Rien n'est écrit dans la version : un morceau qui a déjà son écho le garde, et un écho réglé au dock remplace celui du chat. Pas en pause, pendant un fondu, à moins de 10 s de la fin ou pendant qu'on travaille au dock. Le dock n'affiche pas cet écho |
+| `!tempo` | tous | le tempo du morceau en cours et l'aide |
+| `!tempo 80`, `lent`, `rapide`, `+`, `-`, `normal` | followers, modérateurs, chaîne | le tempo du morceau en cours, en % du sien (50 à 150 ; lent 75, rapide 125, + et - de 10 en 10, `+15` aussi), sans délai, jusqu'à la fin de ce morceau ; demandé entre deux morceaux, sur celui qui commence. `normal` rend celui de la version. Pendant un `!open`, il est gardé dans la version du chat |
+| `!tempo …`, `!echo …`, `!change …` + `mesure 40` (ou `m40`) | followers, modérateurs, chaîne | le changement attend cette mesure du morceau en cours, sous le numéro de la partition ; un instrument change à cette mesure ou à la suivante, le temps de préparer le son. Oublié si le morceau finit avant ; `!annule` le retire. Sur le stream, on entend avec du retard : viser quelques mesures plus loin |
+| `!open` | modérateurs, chaîne | pendant un arrangement : `!change` en change les instruments tout de suite (avec ou sans « direct », pour ce morceau seulement), jusqu'à la fin du morceau. Ce que le chat en a fait est alors gardé dans une nouvelle version, signée de tous ceux dont un choix compte ; l'originale ne bouge pas. Le tempo mis par le chat aussi ; le mixage et l'écho, non. Une relance du serveur pendant le jeu perd la version du chat |
 | `!theme clair`, `!theme sombre` | modérateurs, chaîne | change les couleurs de la présentation, en fondu ; `!theme` seul dit le thème actuel |
 
 `state/wishes.json`, tenu à la main et relu à chaque demande (sans adresse en https, la commande se tait) :
@@ -205,8 +216,8 @@ Ko-fi, sinon « Quelqu'un » ; montant, message et adresse ne sont ni gardés ni
 On peut aussi refuser (« pas de piano », « vivaldi sauf l'hiver ») : c'est écarté 30 minutes, ou jusqu'à ce que tout le reste ait été joué. Un arrangement qui n'a plus l'instrument refusé reste permis, et passe d'abord.
 
 Sans commande, la conversation compte aussi : un titre, un compositeur ou un mot comme « orage » dans une phrase ordinaire prépare un des
-morceaux suivants (interrupteur « Follow the chat » du dock). La musique de fond lui cède la place comme pour `!play`, après 20 s au moins ; un
-morceau que quelqu'un a voulu garde 60 s devant un `!play`, et va jusqu'au bout devant une simple phrase. Le bot répond tout de suite au premier
+morceaux suivants (interrupteur « Follow the chat » du dock). Une simple phrase ne coupe jamais le morceau en cours : ce qu'elle
+demande attend sa fin. Un `!play`, lui, prend la place de la musique de fond après 20 s au moins, et d'un morceau que quelqu'un a voulu après 60 s. Le bot répond tout de suite au premier
 qui parle d'un sujet, et dit ce qui vient : le stream a jusqu'à 30 s de retard sur le chat. L'analyse se fait sur le serveur, avec des
 listes de mots, sans IA générative ; les messages ne sont pas gardés.
 
