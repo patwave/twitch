@@ -1637,6 +1637,9 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
         let fichier = rendreTrilles voix.Value fichier |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value |> respirerSynthes voix.Value
         seance.Annoncer partition
+        // partition gravée pour la vue : en cache, sinon gravée à côté pendant que la musique joue. Montrée dès maintenant, avant le
+        // chargement des sons : la page met une à deux secondes à la mettre en place, les premières mesures passeraient sans elle
+        if vue then montrer (fun () -> View.afficherSansAttendre scoreFsx outilsGravure partition)
         let signature () = signatureDe racine midi voix.Value dosages salle.Cle
         /// Le volume d'ensemble de la version : fixé au départ, il ne bouge pas pendant qu'on l'entend.
         let envoyerGain () =
@@ -1759,8 +1762,6 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         | Some origine ->
         let debut = DateTime.Now
         relache <- relache + 1L
-        // partition gravée pour la vue : en cache, sinon gravée à côté pendant que la musique joue
-        if vue then montrer (fun () -> View.afficherSansAttendre scoreFsx outilsGravure partition)
         positionPubliee <- origine
         rattrapagePublie <- 1.0
         instantPublie <- debut.ToUniversalTime()

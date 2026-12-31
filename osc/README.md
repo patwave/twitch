@@ -107,8 +107,8 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `POST /api/relay/stop`, `/start` | arrête le relais (chaîne hors ligne) / le relance |
 | `POST /api/relay/music-delay?ms=2250` | règle le retard du son de Pd du serveur à la coupure (relais : `MUSIC_DELAY_FILE`), sans redémarrer le relais |
 | `GET /api/audio-delay`, `POST /api/audio-delay?ms=300` | tampon audio du Pd de ce poste : gardé dans `state/audio-delay-ms`, donné à Pd par le script OBS à son ouverture (`-audiobuf`), et la partition est retardée d'autant |
-| `GET /api/applause`, `POST /api/applause?on=true&volume=50`, `POST /api/applause/test?people=5` | applaudissements du Pd de ce poste (ligne « Applause » du dock) : marche, volume, nombre de viewers lu, essai |
-| `GET /api/radio`, `POST /api/radio?on=true&volume=50`, `POST /api/radio/test?kind=comment` | la radio, par le Pd de ce poste (ligne « Radio » du dock) : marche, volume de la voix, essai (`comment`, `aside` ou `announcement`) |
+| `GET /api/applause`, `POST /api/applause?on=true&volume=50`, `POST /api/applause/test?people=5` | applaudissements (ligne « Applause » du dock) : marche, volume, nombre de viewers lu, essai |
+| `GET /api/radio`, `POST /api/radio?on=true&volume=50`, `POST /api/radio/test?kind=comment` | la radio (ligne « Radio » du dock) : marche, volume de la voix, essai (`comment`, `aside` ou `announcement`) |
 | `GET /api/pieces`, `POST /api/pieces?volume=70`, `POST /api/pieces/play?id=…`, `POST /api/pieces/stop` | les pièces audio et les clips, joués par `stage.html` (ligne « Audio pieces » du dock) |
 | `GET /api/limiter`, `POST /api/limiter?on=false` | limiteur de sortie du Pd de ce poste (case « Limiter » du dock) : coupé, le ratio passe à 1 tout de suite et le reste aux morceaux suivants, choix gardé dans `state/limiter` ; l'écrêtage à −0,2 dB de `pd/sortie.pd` ne se coupe pas |
 
@@ -116,7 +116,7 @@ Applaudissements (`src/Applause.fs`) : après une œuvre jouée jusqu'au bout (t
 dernière note, 3 à 6 secondes ; le morceau suivant attend qu'elles se taisent. Rien hors direct, à zéro viewer, entre les mouvements d'une même œuvre, ni après
 un passage ou une voix seule. Le nombre vient de Twitch chaque minute (`/helix/streams`, avec `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` et `CHAT_CHANNEL`,
 même chat éteint). Les mains sont de vrais claps (`voices/claps` de la banque, découpés d'un enregistrement par `bank/claps.fsx`),
-mélangés à chaque fois dans `state/applause` ; sans eux, personne n'applaudit ; réglages dans `state/applause.json`. Un suiveur (`MUSIC_BRAIN`) n'en joue pas.
+mélangés à chaque fois dans `state/applause` ; sans eux, personne n'applaudit ; réglages dans `state/applause.json`. Un suiveur (`MUSIC_BRAIN`) applaudit en même temps que le cerveau, qui lui dit quand et à combien ; son dock règle ceux du cerveau.
 
 Radio (`src/Radio.fs`) : quand une œuvre a été jouée jusqu'au bout, après les applaudissements, une voix enregistrée dit un commentaire ou un petit fait (une pause
 sur deux), puis l'annonce de l'œuvre suivante si elle en a une ; la musique attend qu'elle se taise. Une phrase ne revient qu'après toutes les autres, une annonce
@@ -125,7 +125,7 @@ Un GO ou un `!next` ne coupe pas la voix ; Stop la coupe, et la case « Radio »
 Les phrases viennent de `voices/voices.toml` dans la banque (dossiers `comments`, `asides`, `asides-cheerful` et `announcements`, les autres ne sont pas lus) ; `before`
 y dit quels morceaux une annonce peut précéder : `"Bach/Air"` pour toute l'œuvre, `"Vivaldi/Spring/spring-1-allegro"` pour un seul mouvement.
 `ffmpeg` prépare chaque phrase dans `state/radio`, et Pd la joue avec le lecteur des applaudissements (`/applause/play`). Réglages et phrases déjà dites dans
-`state/radio.json`. Un suiveur (`MUSIC_BRAIN`) n'en joue pas.
+`state/radio.json`. Un suiveur (`MUSIC_BRAIN`) dit la même phrase que le cerveau, à la même heure, avec les fichiers de sa propre banque ; son dock règle la radio du cerveau.
 
 Pièces audio (`src/Pieces.fs`) : un MP3 (ou FLAC, OGG, AAC) ou un clip (MP4 H.264), décrit par `originals/<dossier>/piece.toml` dans la banque (`title`, `composer`,
 `rights`, `sound`, `clip`). C'est `stage.html`, dans OBS, qui le joue, pas Pd : le clip couvre l'écran, un son seul montre le titre. Demandée au dock, une pièce passe

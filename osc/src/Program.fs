@@ -201,7 +201,7 @@ let main args =
                 do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
         })) |> ignore
 
-    // applaudissements par le Pd de ce poste ; un suiveur n'en joue pas (le dock cache la ligne)
+    // applaudissements : c'est le cerveau qui décide ; un suiveur les joue quand il le lui dit, et son dock règle ceux du cerveau
     let applause = Applause.Service(config, osc)
     let applauseState () = {| applause.State with here = (config.Music.Brain = "") |}
     let number (ctx: HttpContext) (name: string) =
@@ -218,12 +218,13 @@ let main args =
                     ctx.Response.StatusCode <- 400
                     do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
             })
-    app.MapGet("/api/applause", route (fun ctx -> ctx.Response.WriteAsJsonAsync(applauseState ()))) |> ignore
-    app.MapPost("/api/applause", applauseAction (fun ctx ->
-        applause.Set((match string ctx.Request.Query["on"] with "true" -> Some true | "false" -> Some false | _ -> None), number ctx "volume"))) |> ignore
-    app.MapPost("/api/applause/test", applauseAction (fun ctx -> applause.Test(number ctx "people" |> Option.defaultValue 1 |> max 1))) |> ignore
+    if config.Music.Brain = "" then
+      app.MapGet("/api/applause", route (fun ctx -> ctx.Response.WriteAsJsonAsync(applauseState ()))) |> ignore
+      app.MapPost("/api/applause", applauseAction (fun ctx ->
+          applause.Set((match string ctx.Request.Query["on"] with "true" -> Some true | "false" -> Some false | _ -> None), number ctx "volume"))) |> ignore
+      app.MapPost("/api/applause/test", applauseAction (fun ctx -> applause.Test(number ctx "people" |> Option.defaultValue 1 |> max 1))) |> ignore
 
-    // la radio : une voix entre deux œuvres, par le Pd de ce poste, comme les applaudissements
+    // la radio : une voix entre deux œuvres, comme les applaudissements
     let radio = Radio.Service(config, osc)
     let radioState () = {| radio.State with here = (config.Music.Brain = "") |}
     let radioAction (action: HttpContext -> unit) =
@@ -236,10 +237,11 @@ let main args =
                     ctx.Response.StatusCode <- 400
                     do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
             })
-    app.MapGet("/api/radio", route (fun ctx -> ctx.Response.WriteAsJsonAsync(radioState ()))) |> ignore
-    app.MapPost("/api/radio", radioAction (fun ctx ->
-        radio.Set((match string ctx.Request.Query["on"] with "true" -> Some true | "false" -> Some false | _ -> None), number ctx "volume"))) |> ignore
-    app.MapPost("/api/radio/test", radioAction (fun ctx -> radio.Test(string ctx.Request.Query["kind"]))) |> ignore
+    if config.Music.Brain = "" then
+      app.MapGet("/api/radio", route (fun ctx -> ctx.Response.WriteAsJsonAsync(radioState ()))) |> ignore
+      app.MapPost("/api/radio", radioAction (fun ctx ->
+          radio.Set((match string ctx.Request.Query["on"] with "true" -> Some true | "false" -> Some false | _ -> None), number ctx "volume"))) |> ignore
+      app.MapPost("/api/radio/test", radioAction (fun ctx -> radio.Test(string ctx.Request.Query["kind"]))) |> ignore
 
     // les pièces audio, jouées par la page de présentation ; un suiveur n'en joue pas (c'est le cerveau qui fait la pause)
     let pieces = Pieces.Service config
@@ -326,7 +328,7 @@ let main args =
     if config.Music.Brain <> "" then
         Banque.Player.prechauffer (Banque.Lieux.racine (if config.Music.Bank = "" then None else Some config.Music.Bank)) config.OscHost config.OscPort
         // suiveur : le Pd de ce poste joue ce que joue le cerveau ; le dock parle au cerveau, par ce serveur
-        Session.suivre config
+        Session.suivre config applause radio
         let cerveau =
             let u = Uri config.Music.Brain
             Uri(sprintf "%s://%s:%d/" (if u.Scheme = "wss" then "https" else "http") u.Host u.Port)
@@ -362,7 +364,7 @@ let main args =
                     do! ctx.Response.WriteAsJsonAsync {| error = sprintf "music brain unreachable (%s)" (e.GetBaseException().Message) |}
                 | _ -> ()
             }
-        app.Map("/api/music/{**rest}", route relayer) |> ignore
+        for chemin in [ "/api/music/{**rest}"; "/api/applause/{**rest}"; "/api/radio/{**rest}" ] do app.Map(chemin, route relayer) |> ignore
         if chatDistant then
             for chemin in [ "/api/chat/{**rest}"; "/api/followers"; "/api/refresh-followers" ] do
                 app.Map(chemin, route relayer) |> ignore

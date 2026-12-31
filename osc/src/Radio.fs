@@ -21,6 +21,7 @@ type Phrase = { File: string; Before: string list }
 type State = { On: bool; Volume: int; Said: string list; Announced: Map<string, DateTime> }
 
 let private betweenAnnouncements = TimeSpan.FromHours 3.0
+let private lead = 400.0         // entre l'annonce d'une phrase aux suiveurs et son départ (ms)
 let private pause = 800          // entre deux phrases, et avant la musique (ms)
 /// Niveau du fichier au volume 50 : les voix de la banque sont à −20 LUFS, et pd/sortie.pd ajoute 10 dB.
 let private baseGain = -13.0
@@ -79,6 +80,9 @@ type Service(config: Config, osc: Osc.Sender) =
     let mutable talking = false     // de la demande au silence qui suit la dernière phrase
     let mutable sounding = false    // Pd joue une phrase en ce moment
     let mutable files = 0
+    /// Fait dire la même chose aux suiveurs (Music.fs) : fichier, volume, heure ; et les fait taire.
+    let mutable cue: string -> int -> DateTime -> unit = fun _ _ _ -> ()
+    let mutable hush: unit -> unit = ignore
 
     let change f =
         lock sync (fun () ->
@@ -87,17 +91,18 @@ type Service(config: Config, osc: Osc.Sender) =
             File.WriteAllText(file, JsonSerializer.Serialize state))
 
     /// Un WAV stéréo à 48 kHz (readsf~ ne convertit pas), au volume réglé. Rend son chemin et sa durée (ms).
-    let prepare (p: Phrase) =
+    let prepare (p: Phrase) (volume: int) =
         Directory.CreateDirectory folder |> ignore
         // deux fichiers en alternance : Pd peut encore lire le précédent
         let path = Path.Combine(folder, sprintf "%d.wav" (Interlocked.Increment &files % 2))
-        let gain = baseGain + 40.0 * log10 (float state.Volume / 50.0)
+        let gain = baseGain + 40.0 * log10 (float volume / 50.0)
         let filter = String.Format(Globalization.CultureInfo.InvariantCulture, "aresample=48000,volume={0:0.0}dB,pan=stereo|c0=c0|c1=c0", gain)
-        Recordings.ffmpeg [ "-i"; Path.Combine(voices.Value, p.File); "-map_metadata"; "-1"; "-af"; filter; "-c:a"; "pcm_s16le"; "-bitexact"; path ] |> ignore
+        // priorité ordinaire : au plus bas, 0,15 s de calcul en prenait 7 sur Oracle chargé ; le son, en temps réel, passe devant
+        Recordings.ffmpegAt 0 [ "-i"; Path.Combine(voices.Value, p.File); "-map_metadata"; "-1"; "-af"; filter; "-c:a"; "pcm_s16le"; "-bitexact"; path ] |> ignore
         path, int (FileInfo(path).Length / 192L)
 
     /// Dit ces phrases l'une après l'autre, à partir de cette heure. `said` : appelé quand une phrase commence.
-    let say (phrases: Phrase list) (start: DateTime) (said: Phrase -> unit) =
+    let say (phrases: Phrase list) (volume: int) (start: DateTime) (said: Phrase -> unit) =
         let mine =
             lock sync (fun () ->
                 turn <- turn + 1
@@ -109,9 +114,13 @@ type Service(config: Config, osc: Osc.Sender) =
             try
                 try
                     let mutable at = start
-                    for p in phrases do
+                    // toutes d'avance : l'une ne fait pas attendre l'autre
+                    let ready = [ for p in phrases do if current () then yield p, prepare p volume ]
+                    for p, (path, length) in ready do
                         if current () then
-                            let path, length = prepare p
+                            // un suiveur doit l'apprendre un peu avant
+                            at <- max at (DateTime.UtcNow.AddMilliseconds lead)
+                            cue p.File volume at
                             waitUntil at
                             let started =
                                 lock sync (fun () ->
@@ -134,6 +143,17 @@ type Service(config: Config, osc: Osc.Sender) =
     let remember (p: Phrase) =
         if isAnnouncement p then change (fun s -> { s with Announced = s.Announced.Add(p.File, DateTime.UtcNow) })
 
+    /// Branche les suiveurs : ils disent la même phrase, à la même heure.
+    member _.Follow(say, stop) =
+        cue <- say
+        hush <- stop
+
+    /// Suiveur : dit cette phrase, choisie par le cerveau, à l'heure de ce poste.
+    member _.Play(file: string, volume: int, at: DateTime) =
+        match load voices.Value |> List.tryFind (fun p -> p.File = file) with
+        | Some p -> say [ p ] volume at ignore
+        | None -> eprintfn "radio: %s is not in this bank" file
+
     /// La musique attend que ce soit faux.
     member _.Talking = talking
 
@@ -154,7 +174,7 @@ type Service(config: Config, osc: Osc.Sender) =
                 match List.choose id [ Option.map fst remark; announcement ] with
                 | [] -> ()
                 | toSay ->
-                    say toSay start (fun p ->
+                    say toSay state.Volume start (fun p ->
                         match remark with
                         | Some(r, said) when r = p -> change (fun s -> { s with Said = said })
                         | _ -> remember p)
@@ -171,10 +191,11 @@ type Service(config: Config, osc: Osc.Sender) =
             | _ -> failwith "kind is comment, aside or announcement"
         match load voices.Value |> List.filter (isIn folders) with
         | [] -> failwith "no such phrase in the bank (voices/voices.toml)"
-        | l -> say [ l[Random.Shared.Next l.Length] ] DateTime.UtcNow ignore
+        | l -> say [ l[Random.Shared.Next l.Length] ] state.Volume DateTime.UtcNow ignore
 
     /// Coupe la voix seule : ni la musique, ni les applaudissements.
     member _.Stop() =
+        hush ()
         lock sync (fun () ->
             turn <- turn + 1
             talking <- false

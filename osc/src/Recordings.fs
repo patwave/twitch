@@ -77,10 +77,10 @@ let isClosed (path: string) =
         chercher ()
     with _ -> false
 
-/// ffmpeg, au plus bas de la priorité et sur un seul fil : la musique passe avant. Rend ce qu'il a écrit sur la sortie d'erreur.
-let ffmpeg (args: string list) =
+/// ffmpeg sur un seul fil, à cette priorité (19 : la plus basse). Rend ce qu'il a écrit sur la sortie d'erreur.
+let ffmpegAt (niceness: int) (args: string list) =
     let info = ProcessStartInfo("nice", RedirectStandardError = true, RedirectStandardInput = true)
-    for a in [ "-n"; "19"; "ffmpeg"; "-hide_banner"; "-nostdin"; "-nostats"; "-y"; "-threads"; "1"; "-filter_threads"; "1" ] @ args do info.ArgumentList.Add a
+    for a in [ "-n"; string niceness; "ffmpeg"; "-hide_banner"; "-nostdin"; "-nostats"; "-y"; "-threads"; "1"; "-filter_threads"; "1" ] @ args do info.ArgumentList.Add a
     use p = Process.Start info
     let lu = p.StandardError.ReadToEndAsync()
     if not (p.WaitForExit 300000) then
@@ -88,6 +88,9 @@ let ffmpeg (args: string list) =
         failwith "ffmpeg took more than 5 minutes"
     if p.ExitCode <> 0 then failwithf "ffmpeg: %s" ((lu.Result.Trim().Split '\n') |> Array.last)
     lu.Result
+
+/// Au plus bas de la priorité : la musique passe avant.
+let ffmpeg args = ffmpegAt 19 args
 
 /// Le MP3 : au même gain du début à la fin (les nuances restent), la crête à −1 dB.
 let encode (wav: string) (mp3: string) (t: Tags) =

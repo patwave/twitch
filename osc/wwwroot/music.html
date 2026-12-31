@@ -1176,7 +1176,7 @@ setInterval(limiterCall, 5000);
 // applaudissements, joués par le Pd de ce poste
 const applauseCall = (path, method) => fetch('/api/applause' + (path || ''), { method: method || 'GET' })
   .then(r => r.json()).then(a => {
-    if (a.error && a.on === undefined) return showError(a.error);
+    if (a.error && a.on === undefined) { if (method) showError(a.error); return; }
     $('applauserow').hidden = !a.here;
     $('applauseOn').checked = a.on;
     if (document.activeElement !== $('applauseVolume')) $('applauseVolume').value = a.volume;
@@ -1192,7 +1192,7 @@ setInterval(applauseCall, 5000);
 // la radio : une voix entre deux œuvres, par le Pd de ce poste
 const radioCall = (path, method) => fetch('/api/radio' + (path || ''), { method: method || 'GET' })
   .then(r => r.json()).then(a => {
-    if (a.error) return showError(a.error);
+    if (a.error) { if (method) showError(a.error); return; }
     $('radiorow').hidden = !a.here;
     $('radioOn').checked = a.on;
     if (document.activeElement !== $('radioVolume')) $('radioVolume').value = a.volume;

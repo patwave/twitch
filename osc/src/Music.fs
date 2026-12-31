@@ -193,6 +193,9 @@ let melanger (hasard: Random) (oeuvre: 'a -> string) (dernier: 'a -> int64) (mou
 
 type Service(config: Config, racine: string, applause: Applause.Service, radio: Radio.Service, pieces: Pieces.Service) =
     let hub = Session.Hub(config, racine)
+    do
+        radio.Follow((fun file volume at -> hub.Cue("voice", file, 0, volume, at)), fun () -> hub.Hush "voice")
+        applause.Follow((fun people volume at -> hub.Cue("applause", "", people, volume, at)), fun () -> hub.Hush "applause")
     let commandes = ConcurrentQueue<Player.Commande>()
     let verrou = obj ()
     let mutable lecture: Thread option = None

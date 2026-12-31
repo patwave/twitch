@@ -10,6 +10,8 @@
 /// - cerveau → suiveur : state {state}, à chaque changement et toutes les secondes (un état perdu est rattrapé) ;
 /// - suiveur → cerveau : ready {play, ok} (sons chargés, ou lecture impossible), pour que le cerveau ne parte pas
 ///   sans lui s'il peut l'attendre un peu ;
+/// - cerveau → suiveur : cue {sound, file ou people, volume, at}, une phrase de la radio ou des applaudissements à jouer à cette heure
+///   (celle du cerveau), et hush {sound}, pour les couper ; chaque site joue ses propres fichiers ;
 /// - heure commune, dans les deux sens : clock {t0, offset, rtt, drift} du suiveur toutes les 2 s (son heure, sa
 ///   dernière estimation de l'écart et sa dérive, pour le dock), le cerveau répond clock {t0, t1} avec la sienne.
 ///
@@ -202,6 +204,12 @@ type Hub(config: Config, racine: string) =
                 printfn "session: follower %s gone" nom
         }
 
+    /// Voix et applaudissements : les suiveurs les jouent à la même heure. Hors du fil appelant : une liaison morte fait attendre.
+    member _.Cue(sound: string, file: string, people: int, volume: int, at: DateTime) =
+        let message = {| ``type`` = "cue"; sound = sound; file = file; people = people; volume = volume; at = float at.Ticks / 10000.0 |}
+        Task.Run(fun () -> diffuser message) |> ignore
+    member _.Hush(sound: string) = Task.Run(fun () -> diffuser {| ``type`` = "hush"; sound = sound |}) |> ignore
+
     member _.Followers = lock verrou (fun () -> suiveurs.Count)
 
     /// Écart d'horloge de chaque suiveur, pour le dock (null : pas encore estimé).
@@ -364,7 +372,7 @@ let private rattrapageMax = 0.02
 
 /// Démarre le suiveur : joue ce que le cerveau joue, sur le Pd de ce poste. Ne rend jamais la main au cerveau
 /// pour le son : une coupure de la liaison laisse le mouvement en cours continuer jusqu'à sa fin.
-let suivre (config: Config) =
+let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) =
     let niveaux = Levels.Book config.StateDir
     let racine = Lieux.racine (if config.Music.Bank = "" then None else Some config.Music.Bank)
     View.demarrer false config.Music.ScorePort |> ignore
@@ -543,6 +551,18 @@ let suivre (config: Config) =
         | "state" ->
             etatMaitre <- Some(m.GetProperty("state").Deserialize<EtatLecture>())
             reveil.Set() |> ignore
+        | "cue" ->
+            let ecart = horloge.Estimation.Ecart
+            let ici = nombre m "at" - (if Double.IsNaN ecart then 0.0 else ecart)
+            let heure = DateTime(int64 (ici * 10000.0), DateTimeKind.Utc)
+            let volume = int (entier m "volume")
+            // trop tard (liaison revenue après coup) : mieux vaut se taire que parler sur la musique
+            if DateTime.UtcNow - heure < TimeSpan.FromSeconds 1.5 then
+                match chaine m "sound" with
+                | "voice" -> radio.Play(chaine m "file", volume, heure)
+                | "applause" -> applause.Play(int (entier m "people"), volume, heure)
+                | autre -> eprintfn "session: unknown sound %s" autre
+        | "hush" -> (match chaine m "sound" with "voice" -> radio.Stop() | "applause" -> applause.Stop() | _ -> ())
         | autre -> eprintfn "session: unknown message %s" autre
 
     // heure commune : un aller-retour toutes les 2 s tant que la liaison est ouverte ; les premiers sont serrés, le

@@ -121,12 +121,16 @@ type Service(config: Config, osc: Osc.Sender) =
     let mutable error = ""
     let mutable turn = 0    // applaudissements demandés ; un nouveau, ou Stop, annule celui qui attend
 
+    /// Fait applaudir les suiveurs aussi (Music.fs) : personnes, volume, heure ; et les fait taire.
+    let mutable cue: int -> int -> DateTime -> unit = fun _ _ _ -> ()
+    let mutable hush: unit -> unit = ignore
+
     /// Prépare le fichier tout de suite et le joue à l'heure dite.
-    let play people (at: DateTime) =
+    let play people volume (at: DateTime) =
         let mine = lock sync (fun () -> turn <- turn + 1; turn)
-        let volume = settings.Volume
         Thread((fun () ->
             try
+                cue people volume at
                 Directory.CreateDirectory folder |> ignore
                 // deux fichiers en alternance : Pd peut encore lire le précédent
                 let path = Path.Combine(folder, sprintf "%d.wav" (mine % 2))
@@ -175,15 +179,24 @@ type Service(config: Config, osc: Osc.Sender) =
         else
             // la préparation du morceau suivant peut avoir pris plus longtemps que ce silence
             let start = max (ending.AddSeconds delay) DateTime.UtcNow
-            play viewers start
+            play viewers settings.Volume start
             start.AddSeconds(duration viewers)
 
     /// Essai du dock, à tout moment.
     member _.Test(people: int) =
         if claps.Value.Length = 0 then failwith "no claps in the bank (voices/claps)"
-        play people DateTime.UtcNow
+        play people settings.Volume DateTime.UtcNow
+
+    /// Branche les suiveurs : la même salle, à la même heure.
+    member _.Follow(clap, stop) =
+        cue <- clap
+        hush <- stop
+
+    /// Suiveur : applaudit quand le cerveau le dit, à l'heure de ce poste.
+    member _.Play(people: int, volume: int, at: DateTime) = if claps.Value.Length > 0 then play people volume at
 
     member _.Stop() =
+        hush ()
         lock sync (fun () ->
             turn <- turn + 1
             osc.Send("/applause/stop", []))
