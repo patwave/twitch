@@ -1222,7 +1222,12 @@ type Seance =
 let private signatureDe (racine: string) (midi: string) (voix: Voix[]) (dosages: Map<string, Dosage>) (salle: string) =
     use h = Security.Cryptography.IncrementalHash.CreateHash Security.Cryptography.HashAlgorithmName.SHA256
     h.AppendData(File.ReadAllBytes midi)
-    h.AppendData(Text.Encoding.UTF8.GetBytes(Text.Json.JsonSerializer.Serialize((voix, dosages, salle))))
+    // sans écho, l'empreinte reste celle d'avant l'écho : les volumes déjà mesurés servent encore
+    let version = Text.Json.JsonSerializer.Serialize((voix, dosages, salle)).Replace(",\"Echo\":0", "").Replace(",\"EchoType\":0", "").Replace(",\"EchoType\":null", "")
+                    .Replace(",\"EchoTime\":\"" + dureeEchoDefaut + "\"", "").Replace(",\"EchoTime\":null", "")
+                    .Replace(sprintf ",\"EchoFeedback\":%d" echoFeedbackDefaut, "").Replace(",\"EchoFeedback\":null", "")
+                    .Replace(sprintf ",\"EchoMix\":%d" echoMixDefaut, "").Replace(",\"EchoMix\":null", "")
+    h.AppendData(Text.Encoding.UTF8.GetBytes version)
     for v in voix do
         let preset = Path.Combine(racine, v.Rendu.Preset)
         if v.Rendu.Vst <> "" && File.Exists preset then h.AppendData(File.ReadAllBytes preset)
@@ -1599,7 +1604,21 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 comprimer v c (v.Rendu.Seuil, v.Rendu.Ratio, v.Rendu.Gain)
         envois.Clear()
         let voixPlacees () = voix.Value |> Array.map (fun v -> { v with Place = placeAvec (dosageDe v) v })
+        /// L'envoi vers l'écho : les voix d'un même plugin partagent sa sortie, la plus forte le règle.
+        let echoDe (v: Voix) =
+            if v.Rendu.Vst = "" then echoAvec (dosageDe v) v
+            else voix.Value |> Array.filter (fun w -> w.Rendu.Vst <> "" && boiteDe w = boiteDe v) |> Array.map (fun w -> echoAvec (dosageDe w) w) |> Array.max
+        /// L'écho du morceau a les réglages des voix qui en ont ; None : aucune.
+        let voixEcho () = voix.Value |> Array.tryFind (fun v -> echoAvec (dosageDe v) v > 0)
+        let envoyerReglagesEcho () =
+            voixEcho ()
+            |> Option.iter (fun v ->
+                let d = dosageDe v
+                pd.Send("/lecteur/echo.type", [ I (typeEchoAvec d v) ])
+                pd.Send("/lecteur/echo.feedback", [ I (feedbackEchoAvec d v) ])
+                pd.Send("/lecteur/echo.mix", [ I (mixEchoAvec d v) ]))
         let envoyerVolume (v: Voix) =
+            envoyerReglagesEcho ()
             let d = dosageDe v
             for c in canauxDe v do
                 pd.Send("/lecteur/volume", [ I c; I (volumeAvec d.Level v) ])
@@ -1607,6 +1626,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 // l'envoi et la compression de l'humeur en cours (bounce), sinon ceux du son
                 let salle, serrage = match envois.TryGetValue c with | true, e -> e | _ -> v.Rendu.Salle, (v.Rendu.Seuil, v.Rendu.Ratio, v.Rendu.Gain)
                 pd.Send("/lecteur/salle", [ I c; I (salleAvec d salle) ])
+                pd.Send("/lecteur/echo", [ I c; I (echoDe v) ])
                 if v.Rendu.Vst <> "" then comprimer v c serrage
             if v.Rendu.Vst <> "" then envoyerTouches v
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
@@ -1689,6 +1709,30 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let envoyerVitesse () =
             // entière quand elle l'est : ce que Pd a toujours reçu ; sinon fraction de pourcent (else/midi la suit)
             pd.Send("/lecteur/vitesse", [ (if rattrapage = 1.0 then I vitesse else F (float32 (allure () * 100.0))) ])
+        /// Durée d'une noire à chaque mesure, en ms à la vitesse 100.
+        let noires =
+            debutsMesures |> Array.pairwise |> Array.map (fun ((a, _), (b, _)) ->
+                let duree t = Midi.secondes fichierJoue.Division carteJouee t
+                duree a, (duree b - duree a) * 1000.0 * float fichierJoue.Division / float (b - a))
+        let mutable echoEnvoye = 0.0
+        /// La durée de l'écho : des ms telles quelles, ou une division au tempo de la mesure jouée à `secondes`. Une division trop longue
+        /// pour la ligne à retard est coupée en deux, elle reste en rythme.
+        let suivreEcho (secondes: float) =
+            let voulue =
+                match voixEcho () |> Option.bind (fun v -> lireDureeEcho (dureeEchoAvec (dosageDe v) v)) with
+                | Some(DureeEcho.Ms ms) -> Some(float ms, 0.0)
+                | Some(DureeEcho.Noires n) ->
+                    noires |> Array.tryFindBack (fun (debut, _) -> debut <= secondes + 0.001) |> Option.orElse (Array.tryHead noires)
+                    |> Option.map (fun (_, noire) ->
+                        let rec replier ms = if ms > float echoMax then replier (ms / 2.0) else ms
+                        replier (n * noire / (float vitesse / 100.0)), 0.02)   // les petits écarts du rubato ne la font pas changer
+                | None -> None
+            match voulue with
+            | Some(ms, tolerance) when abs (ms - echoEnvoye) > tolerance * echoEnvoye ->
+                echoEnvoye <- ms
+                pd.Send("/lecteur/echo.time", [ F(float32 ms) ])
+            | _ -> ()
+        suivreEcho departSecondes
         /// Rejoint le morceau en cours de route : le découpe à une mesure à venir, le charge, et le lance quand
         /// `place` y arrive. Rend la position du départ (secondes, fichier entier) et la mesure ; None : annulé, ou
         /// plus de mesure à rejoindre. Trop tard : une mesure plus loin, avec deux fois plus d'avance.
@@ -1717,6 +1761,8 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                                 pd.Send("/lecteur/coupe", [ I c; I (if coupes.Contains c then 1 else 0) ])
                             envoyerVolume v
                         envoyerVitesse ()
+                        echoEnvoye <- 0.0   // l'autre platine ne le connaît pas
+                        suivreEcho (Midi.secondes fichierJoue.Division carteJouee tick)
                         pretRecu.Reset() |> ignore
                         pd.Send("/lecteur/ping", [])
                         let pret = pretRecu.WaitOne 10000
@@ -1975,6 +2021,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                                 comprimer v c (seuil, ratio, gain)
                                 envois[c] <- voulu
             | None -> ()
+            suivreEcho (departSecondes + joue)
             match mesures |> Array.tryFindBack (fun (d, _) -> d <= departSecondes + joue + 0.001) with
             | Some(_, m) when m <> mesurePubliee ->
                 mesurePubliee <- m

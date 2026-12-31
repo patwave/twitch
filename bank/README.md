@@ -209,6 +209,8 @@ Un son se rend soit par soundfont (`sfont = { … }`), soit par un instrument SF
 chemin cherché dans `stream-midi/soundfonts`, par exemple `VSCO-2-CE/ViolinEns-KS.sfz`). Un son SFZ est joué
 par un `[else/sfz~]` propre à la voix, à sec, et un son de soundfont par une `[else/sfont~]` propre à la voix ;
 `hall` (0-127, 64 par défaut, 0 pour un plugin) règle l'envoi de la voix vers la salle commune du lecteur.
+`echo` (0-100, 0 par défaut) règle son envoi vers l'écho commun. Les réglages de cet écho sont les mêmes pour toutes les voix du morceau : `echo_type`
+(`digital`, `analog`, `tape`), `echo_time` (une division, `"1/8d"` par défaut, ou des ms, de 30 à 3000), `echo_feedback` (0-90 %, 50 par défaut) et `echo_mix` (0-100 %, 70 par défaut).
 Les autres clés (`trill`, `trill_velocity`,
 `ring`, `volume`) valent pour les deux.
 

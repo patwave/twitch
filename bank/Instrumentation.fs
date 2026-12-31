@@ -263,7 +263,7 @@ let private ecrireTone (t: Tone) =
 /// Jumeau : canal où phrase.fsx envoie une note répétée sur deux (même son, même volume, même coupure).
 /// Place : de -100 (gauche) à 100 (droite), 0 au centre (`place` du descriptif) ; seulement pour les sons SFZ.
 /// Gain (`level`, dB) et Tone (`synth`) : le volume et les réglages de son d'un plugin, qui ne suit pas le contrôleur 7.
-type Voix = { Piste: string; Canal: int; Jumeau: int option; Nom: string; Son: string; Rendu: RenduSfont; Volume: int; Place: int; Gain: int; Tone: Tone option; Solo: Solo option; Partie: Partie option }
+type Voix = { Piste: string; Canal: int; Jumeau: int option; Nom: string; Son: string; Rendu: RenduSfont; Volume: int; Place: int; Gain: int; Tone: Tone option; Echo: int; EchoType: int; EchoTime: string; EchoFeedback: int; EchoMix: int; Solo: Solo option; Partie: Partie option }
 
 /// Canaux d'une voix : le sien et son jumeau.
 let canauxDe (v: Voix) = v.Canal :: Option.toList v.Jumeau
@@ -634,8 +634,27 @@ let canauxParPiste (midi: string) =
         i <- fin
     List.ofSeq pistes
 
+/// Les types d'écho, dans l'ordre des numéros que reçoit Pd (echo.pd). Le lecteur n'a qu'un écho : toutes les voix d'un morceau ont le même.
+let typesEcho = [ "digital"; "analog"; "tape" ]
+/// Durées d'écho calées sur la musique, en noires : d pour pointée, t pour triolet.
+let divisionsEcho =
+    [ "1/32", 0.125; "1/16t", 1.0 / 6.0; "1/16", 0.25; "1/16d", 0.375; "1/8t", 1.0 / 3.0; "1/8", 0.5; "1/8d", 0.75
+      "1/4t", 2.0 / 3.0; "1/4", 1.0; "1/4d", 1.5; "1/2", 2.0 ]
+let dureeEchoDefaut = "1/8d"
+/// Bornes en ms : ce que garde la ligne à retard d'echo.pd.
+let echoMin, echoMax = 30, 3000
+/// Part de chaque retour qui repart dans l'écho (0 : une seule répétition ; plus de 90 ne s'éteindrait presque plus), et niveau de l'écho face au son direct, en %.
+let echoFeedbackDefaut, echoFeedbackMax, echoMixDefaut = 50, 90, 70
+[<RequireQualifiedAccess>]
+type DureeEcho = Noires of float | Ms of int
+/// « 1/8d » (une division) ou « 350 » (des millisecondes) ; None : ni l'un ni l'autre.
+let lireDureeEcho (t: string) =
+    match divisionsEcho |> List.tryFind (fun (nom, _) -> nom = t), System.Int32.TryParse t with
+    | Some(_, noires), _ -> Some(DureeEcho.Noires noires)
+    | None, (true, ms) when ms >= echoMin && ms <= echoMax && string ms = t -> Some(DureeEcho.Ms ms)
+    | _ -> None
 /// Clés d'une ligne `solo` : le son, les écarts de vélocité, la mesure du « Tutti » oublié, puis ce qu'une voix sait régler.
-let private clesSolo = [ "sound"; "velocity"; "tutti_bar"; "volume"; "level"; "synth"; "place"; "hall"; "play"; "parts" ]
+let private clesSolo = [ "sound"; "velocity"; "tutti_bar"; "volume"; "level"; "synth"; "place"; "hall"; "echo"; "echo_type"; "echo_time"; "echo_feedback"; "echo_mix"; "play"; "parts" ]
 
 /// Nom d'une voix dans un choix de son (voixAvec) : sa piste ; « <piste>/solo » pour la voix des passages « Solo » d'un pupitre.
 let nomSolo (piste: string) = piste + "/solo"
@@ -744,7 +763,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
             let t = TomlTable()
             t["track"] <- v["track"]
             t["instrument"] <- v["instrument"]
-            for k in [ "sound"; "volume"; "level"; "synth"; "place"; "hall"; "play" ] do match s.TryGetValue k with | true, x -> t[k] <- x | _ -> ()
+            for k in [ "sound"; "volume"; "level"; "synth"; "place"; "hall"; "echo"; "echo_type"; "echo_time"; "echo_feedback"; "echo_mix"; "play" ] do match s.TryGetValue k with | true, x -> t[k] <- x | _ -> ()
             t
         let lireVoix (v: TomlTable) =
             let piste = string v["track"]
@@ -914,6 +933,27 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                 | true, (:? int64 as n) when n >= -100L && n <= 100L -> int n
                 | true, x -> failwithf "%s: voice %s: place %O, expected -100 (left) to 100 (right)" (Path.GetFileName descriptif) piste x
                 | _ -> 0
+            let echo =
+                match v.TryGetValue "echo" with
+                | true, (:? int64 as n) when n >= 0L && n <= 100L -> int n
+                | true, x -> failwithf "%s: voice %s: echo %O, expected 0 to 100" (Path.GetFileName descriptif) piste x
+                | _ -> 0
+            let typeEcho =
+                match v.TryGetValue "echo_type" with
+                | true, (:? string as t) when List.contains t typesEcho -> List.findIndex ((=) t) typesEcho
+                | true, x -> failwithf "%s: voice %s: echo_type %O, expected %s" (Path.GetFileName descriptif) piste x (String.concat ", " typesEcho)
+                | _ -> 0
+            let dureeEcho =
+                match v.TryGetValue "echo_time" with
+                | true, (:? string as t) when (lireDureeEcho t).IsSome -> t
+                | true, (:? int64 as n) when (lireDureeEcho (string n)).IsSome -> string n
+                | true, x -> failwithf "%s: voice %s: echo_time %O, expected %d to %d (ms) or one of %s" (Path.GetFileName descriptif) piste x echoMin echoMax (String.concat ", " (List.map fst divisionsEcho))
+                | _ -> dureeEchoDefaut
+            let pourcent cle maximum defaut =
+                match v.TryGetValue cle with
+                | true, (:? int64 as n) when n >= 0L && n <= int64 maximum -> int n
+                | true, x -> failwithf "%s: voice %s: %s %O, expected 0 to %d" (Path.GetFileName descriptif) piste cle x maximum
+                | _ -> defaut
             let gain =
                 match v.TryGetValue "level" with
                 | true, (:? int64 as n) when rendu.Vst <> "" && n >= -24L && n <= 6L -> int n
@@ -942,7 +982,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                 | true, x -> failwithf "%s: voice %s: synth %O, expected { %s } on a plugin sound" (Path.GetFileName descriptif) piste x (String.concat "?, " connues + "?")
                 | _ -> None
             let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
-            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume; Place = place; Gain = gain; Tone = tone; Solo = None; Partie = None }
+            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume; Place = place; Gain = gain; Tone = tone; Echo = echo; EchoType = typeEcho; EchoTime = dureeEcho; EchoFeedback = pourcent "echo_feedback" echoFeedbackMax echoFeedbackDefaut; EchoMix = pourcent "echo_mix" 100 echoMixDefaut; Solo = None; Partie = None }
         [ for v in voix -> lireVoix v ]
         |> fun base' ->
             // une voix de plus par pupitre qui a des solos, sur un canal libre (le 10 reste aux percussions), après les autres
@@ -998,7 +1038,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                             | true, x -> failwithf "%s: voice %s: parts %O, expected [{ bars, sound?, volume?, play? }]" nom piste x
                             | _ -> []
                         [ for e in entrees do
-                            for k in e.Keys do if not (List.contains k [ "bars"; "sound"; "volume"; "level"; "synth"; "play" ]) then failwithf "%s: voice %s: parts: unknown key %s" nom piste k
+                            for k in e.Keys do if not (List.contains k [ "bars"; "sound"; "volume"; "level"; "synth"; "echo"; "echo_type"; "echo_time"; "echo_feedback"; "echo_mix"; "play" ]) then failwithf "%s: voice %s: parts: unknown key %s" nom piste k
                             match e.TryGetValue "bars" with
                             | true, (:? string as b) -> yield b, e
                             | _ -> failwithf "%s: voice %s: parts: each one needs bars = \"first-last\"" nom piste ]
@@ -1016,7 +1056,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                         | Some(_, e) ->
                             match e.TryGetValue "sound" with | true, (:? string as s) -> changerSon catalogue t s | true, x -> failwithf "%s: voice %s: parts: sound %O" nom piste x | _ -> ()
                             match e.TryGetValue "volume" with | true, x -> t["volume"] <- x | _ -> ()
-                            for k in [ "level"; "synth"; "play" ] do match e.TryGetValue k with | true, x -> t[k] <- x | _ -> ()
+                            for k in [ "level"; "synth"; "echo"; "echo_type"; "echo_time"; "echo_feedback"; "echo_mix"; "play" ] do match e.TryGetValue k with | true, x -> t[k] <- x | _ -> ()
                         | None -> ()
                         sons.TryFind(nomPartie cle mesures) |> Option.iter (changerSon catalogue t)
                         let p = lireVoix t
@@ -1069,11 +1109,11 @@ let voixPour racineBanque midi = voixAvec Map.empty racineBanque midi
 /// Mixage d'une voix choisi à l'écoute, en écarts autour de l'équilibre du descriptif. Level : dB ; Reverb : envoi vers la salle
 /// (sur 127) ; Pan : place (de -100 à gauche à 100 à droite). SlurOnset, SlurGap, RepeatGap : les intentions de jeu, en % de la note ; None : celles du
 /// morceau, ou du son choisi. Elles se calculent avec les notes : on les entend au départ suivant, pas pendant qu'on tire le curseur.
-type Dosage = { Level: int; Reverb: int; Pan: int; SlurOnset: int option; SlurGap: int option; RepeatGap: int option
+type Dosage = { Level: int; Reverb: int; Pan: int; Echo: int; EchoType: int option; EchoTime: string option; EchoFeedback: int option; EchoMix: int option; SlurOnset: int option; SlurGap: int option; RepeatGap: int option
                 Tone: Tone option }   // son d'un synthé ; None : celui du preset. Un arrangement d'avant ne l'a pas
 /// Les réglages de son qu'on entend : ceux de ce mixage, sinon ceux du morceau.
 let toneDe (d: Dosage) (v: Voix) = d.Tone |> Option.orElse v.Tone
-let dosageNeutre = { Level = 0; Reverb = 0; Pan = 0; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = None }
+let dosageNeutre = { Level = 0; Reverb = 0; Pan = 0; Echo = 0; EchoType = None; EchoTime = None; EchoFeedback = None; EchoMix = None; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = None }
 /// Passages réglés à part par ce mixage, qui ont besoin de leur voix (voixAvecParties).
 let partiesReglees (mix: Map<string, Dosage>) = [ for KeyValue(k, d) in mix do if estPartie k && d <> dosageNeutre then yield k ]
 /// Une voix avec les intentions de ce mixage ; inchangée si elle n'en a pas (`play`).
@@ -1094,6 +1134,14 @@ let volumeAvec (ecart: int) (v: Voix) =
     if ecart = 0 || v.Rendu.Vst <> "" then v.Volume
     else int (borner 1.0 127.0 (System.Math.Round(float v.Volume * 10.0 ** (float ecart / 40.0))))
 let salleAvec (d: Dosage) (envoi: int) = borner 0 127 (envoi + d.Reverb)
+/// Envoi d'une voix vers l'écho commun du lecteur, de 0 à 100.
+let echoAvec (d: Dosage) (v: Voix) = borner 0 100 (v.Echo + d.Echo)
+let typeEchoAvec (d: Dosage) (v: Voix) = d.EchoType |> Option.defaultValue v.EchoType |> borner 0 (typesEcho.Length - 1)
+let dureeEchoAvec (d: Dosage) (v: Voix) = d.EchoTime |> Option.filter (fun t -> (lireDureeEcho t).IsSome) |> Option.defaultValue v.EchoTime
+let feedbackEchoAvec (d: Dosage) (v: Voix) = d.EchoFeedback |> Option.defaultValue v.EchoFeedback |> borner 0 echoFeedbackMax
+let mixEchoAvec (d: Dosage) (v: Voix) = d.EchoMix |> Option.defaultValue v.EchoMix |> borner 0 100
+/// Comme elle s'écrit dans un descriptif : un nombre de ms, ou une division entre guillemets.
+let private ecrireDureeEcho (t: string) = match lireDureeEcho t with Some(DureeEcho.Ms n) -> string n | _ -> sprintf "\"%s\"" t
 let placeAvec (d: Dosage) (v: Voix) = borner -100 100 (v.Place + d.Pan)
 /// Contrôleur 10 pour une place de -100 à 100.
 let controleurPlace (place: int) = int (64.0 + System.Math.Round(float place * 0.63))
@@ -1158,12 +1206,12 @@ let private enEntrees (bloc: string[]) =
     res.ToArray()
 
 /// Écrit dans le descriptif d'un MIDI une version choisie à l'écoute (sons et mixage par voix) : elle devient le morceau. Seules les lignes `sound`,
-/// `volume`, `level`, `synth`, `hall`, `place` et `play` des voix changées bougent, et les réglages que le nouveau son ne sait pas jouer partent, comme à l'écoute
+/// `volume`, `level`, `synth`, `hall`, `place`, `echo` et `play` des voix changées bougent, et les réglages que le nouveau son ne sait pas jouer partent, comme à l'écoute
 /// (changerSon). Le fichier est relu : s'il ne donne pas la version entendue, il est remis comme il était et c'est une erreur.
 let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, string>) (mixage: Map<string, Dosage>) =
     let descriptif = Path.ChangeExtension(midi.Replace(".played.mid", ".mid"), ".toml")
     let avant = File.ReadAllText descriptif
-    let regler (v: Voix) = match mixage.TryFind(nomVoix v) with Some d -> { intentionsAvec d v with Volume = volumeAvec d.Level v; Place = placeAvec d v } | None -> v
+    let regler (v: Voix) = match mixage.TryFind(nomVoix v) with Some d -> { intentionsAvec d v with Volume = volumeAvec d.Level v; Place = placeAvec d v; Echo = echoAvec d v; EchoType = (if echoAvec d v = 0 then 0 else typeEchoAvec d v); EchoTime = (if echoAvec d v = 0 then dureeEchoDefaut else dureeEchoAvec d v); EchoFeedback = (if echoAvec d v = 0 then echoFeedbackDefaut else feedbackEchoAvec d v); EchoMix = (if echoAvec d v = 0 then echoMixDefaut else mixEchoAvec d v) } | None -> v
     let voulues =
         voixAvecParties sons (partiesReglees mixage) racineBanque midi |> List.map (fun v ->
             let d = mixage.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre
@@ -1182,7 +1230,8 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
         let jeu = match x.Rendu.Intentions with Some j -> sprintf ", play = { slur_onset = %g, slur_gap = %g, repeat_gap = %g }" j.Entree j.FinLiaison j.Repetition | None -> ""
         // toujours écrits : un passage prend sinon ceux de sa voix
         let synthe = if x.Rendu.Vst = "" then "" else sprintf ", level = %d, synth = %s" x.Gain (ecrireTone (defaultArg x.Tone toneNeutre))
-        sprintf "{ bars = \"%s\", sound = \"%s\", volume = %d%s%s }" x.Partie.Value.Mesures x.Son x.Volume synthe jeu
+        let echo = if x.Echo <> 0 || voulues |> List.exists (fun v -> v.Canal = x.Partie.Value.Voix && v.Echo <> 0) then sprintf ", echo = %d, echo_type = \"%s\", echo_time = %s, echo_feedback = %d, echo_mix = %d" x.Echo typesEcho[x.EchoType] (ecrireDureeEcho x.EchoTime) x.EchoFeedback x.EchoMix else ""
+        sprintf "{ bars = \"%s\", sound = \"%s\", volume = %d%s%s%s }" x.Partie.Value.Mesures x.Son x.Volume synthe echo jeu
     let partiesDe (v: Voix) = voulues |> List.filter (fun x -> x.Partie |> Option.exists (fun p -> p.Voix = v.Canal))
     let modeleAvant = Toml.ToModel avant
     let catalogue = lireCatalogue racineBanque
@@ -1216,6 +1265,11 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
               match v.Tone with Some t -> yield "synth = " + ecrireTone t | None -> ()
               if s.ContainsKey "place" || d.Pan <> 0 then yield sprintf "place = %d" v.Place
               if s.ContainsKey "hall" || d.Reverb <> 0 then yield sprintf "hall = %d" v.Rendu.Salle
+              if v.Echo <> 0 then yield sprintf "echo = %d" v.Echo
+              if v.EchoType <> 0 then yield sprintf "echo_type = \"%s\"" typesEcho[v.EchoType]
+              if v.EchoTime <> dureeEchoDefaut then yield "echo_time = " + ecrireDureeEcho v.EchoTime
+              if v.EchoFeedback <> echoFeedbackDefaut then yield sprintf "echo_feedback = %d" v.EchoFeedback
+              if v.EchoMix <> echoMixDefaut then yield sprintf "echo_mix = %d" v.EchoMix
               match v.Rendu.Intentions with
               | Some j when s.ContainsKey "play" || d.SlurOnset.IsSome || d.SlurGap.IsSome || d.RepeatGap.IsSome ->
                   yield sprintf "play = { slur_onset = %g, slur_gap = %g, repeat_gap = %g }" j.Entree j.FinLiaison j.Repetition
@@ -1245,6 +1299,11 @@ let enregistrerVersion (racineBanque: string) (midi: string) (sons: Map<string, 
                   if d.Tone.IsSome then yield "synth", (v.Tone |> Option.map ecrireTone)
                   if d.Reverb <> 0 then yield "hall", Some(string v.Rendu.Salle)
                   if d.Pan <> 0 then yield "place", Some(string v.Place)
+                  if d.Echo <> 0 then yield "echo", (if v.Echo = 0 then None else Some(string v.Echo))
+                  if d.Echo <> 0 || d.EchoType.IsSome then yield "echo_type", (if v.EchoType = 0 then None else Some(sprintf "\"%s\"" typesEcho[v.EchoType]))
+                  if d.Echo <> 0 || d.EchoTime.IsSome then yield "echo_time", (if v.EchoTime = dureeEchoDefaut then None else Some(ecrireDureeEcho v.EchoTime))
+                  if d.Echo <> 0 || d.EchoFeedback.IsSome then yield "echo_feedback", (if v.EchoFeedback = echoFeedbackDefaut then None else Some(string v.EchoFeedback))
+                  if d.Echo <> 0 || d.EchoMix.IsSome then yield "echo_mix", (if v.EchoMix = echoMixDefaut then None else Some(string v.EchoMix))
                   match v.Rendu.Intentions with
                   | Some j when d.SlurOnset.IsSome || d.SlurGap.IsSome || d.RepeatGap.IsSome ->
                       yield "play", Some(sprintf "{ slur_onset = %g, slur_gap = %g, repeat_gap = %g }   # %% de la note" j.Entree j.FinLiaison j.Repetition)

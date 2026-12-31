@@ -47,6 +47,7 @@ stream.pd                    racine
  │   │                       ([pd vers.sfz], canal retiré) ;
  │   │                       [pd voix.sfz] : voix sèches + salle commune (gain 0,3, puis deux else/conv~ par la réponse impulsionnelle de la salle, [pd reponse] la charge)
  │   │                       [pd record] : writesf~ sur la sortie de la platine (/lecteur/record)
+ │   ├ [echo $0]             un écho commun aux voix (/lecteur/echo), éteint tant qu'aucune n'en veut ; il rend dans les sorties sèches et la salle
  │   ├ [pd gain]             volume d'ensemble du morceau (/lecteur/gain), après [pd record]
  │   └ [pd silence]          ctl 123 / 120 sur les 16 canaux
  ├ [pd volume]               /sortie/volume, /sortie/dsp et /sortie/compression ; au chargement DSP allumé, volume 0,85
@@ -80,6 +81,11 @@ Entrée, UDP 9000 :
 | `/lecteur/vstmouvement` | `i` boîte, `i` numéro du paramètre, `f` position, `f` ampleur | le contrôleur 27 des notes ouvre ce bouton au-dessus de sa position, de l'ampleur au plus ; ampleur 0 : rien |
 | `/lecteur/vstplugin` | `i` boîte, `s` méthode, un argument | message passé tel quel au `vstplugin~` de la boîte : `program_write <fichier>` (sauver son réglage) ; `vis 1` rouvre le plugin dans le processus de Pd, qui se fige quelques secondes, pour montrer sa fenêtre |
 | `/lecteur/salle` | `i` canal, `i` 0-127 | envoi de la voix vers la salle commune (toutes les voix : soundfont, SFZ, VST) |
+| `/lecteur/echo` | `i` canal, `i` 0-100 | envoi de la voix vers l'écho commun de la platine (`echo.pd`) ; 0 au chargement. À envoyer après `/lecteur/voix`. Les voix d'une même boîte VST partagent le leur |
+| `/lecteur/echo.time` | `f` ms | durée de l'écho, de 30 à 3000 : des ms fixes, ou une division que le F# recalcule au tempo de chaque mesure (`divisionsEcho` d'`Instrumentation.fs`). Un changement passe d'une lecture à l'autre en 60 ms, sans glissement de hauteur |
+| `/lecteur/echo.feedback` | `i` 0-90 | part de chaque retour qui repart dans l'écho ; 0 : une seule répétition. À envoyer, comme le suivant, avant d'entendre l'écho : ils valent 0 au chargement du patch |
+| `/lecteur/echo.mix` | `i` 0-100 | niveau de l'écho face au son direct (70 par défaut côté F#) |
+| `/lecteur/echo.type` | `i` 0 à 2 | 0 digital (net, d'un côté à l'autre), 1 analogique (chaque retour plus sombre), 2 à bande (au milieu, saturé et un peu flottant, comme un Echoplex) ; les valeurs sont dans `[pd type]` de `echo.pd` |
 | `/lecteur/reponse` | `s` réponse impulsionnelle (chemin sous soundfonts, sans « -<fréquence>.wav ») | salle commune : charge `<chemin>-<fréquence de Pd>.wav` (stéréo) dans deux tables et la passe aux deux `[else/conv~]` ; `bank play` la tire de `halls.toml` |
 | `/lecteur/compression` | `i` canal, `f` seuil dB, `f` ratio, `f` gain dB | compresseur de la voix (`[else/compress~]` dans `[pd instrument]`, toutes les voix) ; ratio 1 = aucune compression |
 | `/lecteur/record` | `s` chemin absolu d'un `.wav` | écrit cette platine seule (24 bits, avant le gain et le limiteur de sortie) jusqu'à la fin de sa résonance ou au `charger` suivant ; à envoyer juste avant `/lecteur/lecture 1`. Sert aux arrangements à télécharger (`osc/src/Recordings.fs`) |
