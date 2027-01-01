@@ -3,6 +3,9 @@
 /// morceau, l'œuvre, le compositeur). Règles (PLAN.md, « Jouer un passage par son sens ») :
 /// - tous les mots désignent un morceau (titre, compositeur…) : le morceau entier ;
 /// - sinon, les passages où chaque mot se trouve, dont un au moins dans le passage lui-même ;
+/// - un style (styles.toml) : ses morceaux et ceux des styles qui en viennent ; d'autres mots précisent (« baroque triste »). Un mot de sens
+///   connu reste un sens : « romantique » veut dire l'amour, l'époque se dit « romantisme » ;
+/// - à défaut, une région du monde (« brésil ») ;
 /// - rien : on recommence avec les seuls mots reconnus (Listening.Vocabulaire.Comprendre) ; toujours rien, la musique enchaîne normalement.
 module Banque.Meaning
 
@@ -77,7 +80,31 @@ type Trouve =
     | Morceaux of Doctor.Mouvement list
     | Passages of (Doctor.Mouvement * Doctor.Passage) list
 
-let chercher (mouvements: Doctor.Mouvement list) (demande: string) =
+let private auSingulier (texte: string) =
+    " " + String.Join(" ", texte.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.map (fun w -> if w.Length > 4 && (w.EndsWith 's' || w.EndsWith 'x') then w.Substring(0, w.Length - 1) else w)) + " "
+
+/// Les expressions de `connues` que dit ce texte, la plus longue d'abord (« acid house » avant « house »), et ce qui reste du texte.
+let private extraire (connues: string list) (texte: string) =
+    ((([]: string list), auSingulier (Doctor.normaliser texte)), connues |> List.sortByDescending (fun e -> e.Length))
+    ||> List.fold (fun (dites, t) e -> if t.Contains e then e :: dites, t.Replace(e, " ") else dites, t)
+
+let rec chercher (mouvements: Doctor.Mouvement list) (demande: string) =
+    let nommes (noms: Styles.Style -> string list) (m: Doctor.Mouvement) = m.Styles |> List.collect noms |> List.map (Doctor.normaliser >> auSingulier) |> List.distinct
+    /// Les morceaux que désignent toutes les expressions dites, et le reste de la demande.
+    let parStyle noms =
+        let fiches = mouvements |> List.map (fun m -> m, nommes noms m)
+        let connues = fiches |> List.collect snd |> List.distinct |> List.filter (fun e -> not (synonymes.ContainsKey(e.Trim())))
+        match extraire connues demande with
+        | [], _ -> None
+        | dites, reste -> Some(fiches |> List.filter (fun (_, l) -> dites |> List.forall (fun e -> List.contains e l)) |> List.map fst, reste)
+    let duStyle () =
+        match parStyle Styles.noms with
+        | Some(l, reste) when not l.IsEmpty -> if (mots reste).IsEmpty then Morceaux l else chercher l reste
+        | _ -> Rien
+    let deLaRegion () =
+        match parStyle (fun s -> s.Region) with
+        | Some(l, reste) when not l.IsEmpty && (mots reste).IsEmpty -> Morceaux l
+        | _ -> Rien
     let mots = mots demande
     if mots.IsEmpty then Rien
     else
@@ -87,7 +114,9 @@ let chercher (mouvements: Doctor.Mouvement list) (demande: string) =
             if not exact.IsEmpty then exact
             elif mots |> List.forall synonymes.ContainsKey then []
             else mouvements |> List.filter (fun m -> let i = identite m in mots |> List.forall (ditExact i))
+        let styles = if designes.IsEmpty then duStyle () else Rien
         if not designes.IsEmpty then Morceaux designes
+        elif styles <> Rien then styles
         else
             let passages =
                 [ for m in mouvements do
@@ -100,7 +129,7 @@ let chercher (mouvements: Doctor.Mouvement list) (demande: string) =
             if not passages.IsEmpty then Passages passages
             else
                 match mouvements |> List.filter (fun m -> let t = identite m + caractere m in mots |> List.forall (dit t)) with
-                | [] -> Rien
+                | [] -> deLaRegion ()
                 | l -> Morceaux l
 
 /// Un passage plus court se prolonge avec les suivants du même morceau, ou à la fin du morceau avec les précédents (secondes).

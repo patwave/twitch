@@ -15,6 +15,7 @@ type Mouvement =
       Compositeur: string      // champ composer du descriptif, "" s'il manque
       Statut: string
       Duree: float
+      Styles: Styles.Style list // les siens, puis ceux dont ils viennent (styles.toml)
       Texte: string            // tout le texte du descriptif, normalisé, pour la recherche
       Descriptif: TomlTable option }
 
@@ -59,6 +60,7 @@ let private cleDeClassement (o: Oeuvre) (m: string) (toml: TomlTable option) =
 
 /// Tous les mouvements de la banque, numérotés dans l'ordre du catalogue (voir cleDeClassement).
 let mouvementsDe (racine: string) =
+    let catalogue = Styles.catalogue racine
     oeuvres racine
     |> List.collect (fun o -> mouvements o |> List.map (fun m -> o, m))
     |> List.map (fun (o, m) ->
@@ -71,11 +73,18 @@ let mouvementsDe (racine: string) =
         let statut = toml |> Option.map (fun t -> chaine t "status") |> Option.defaultValue "?"
         let compositeur = toml |> Option.map (fun t -> chaine t "composer") |> Option.defaultValue ""
         let joue = joue m
+        let styles =
+            match toml |> Option.map (fun t -> t.TryGetValue "styles") with
+            | Some(true, (:? TomlArray as a)) -> Styles.lignee catalogue [ for x in a do match x with :? string as s -> yield s | _ -> () ]
+            | _ -> []
         let duree = Etapes.duree (if File.Exists joue then joue else m)
         let texte =
             normaliser (String.Join(" ", [ yield o.Nom; yield Path.GetFileNameWithoutExtension m
+                                           for s in styles do
+                                               yield! Styles.noms s
+                                               yield! s.Region
                                            match toml with Some t -> yield! chaines t | None -> () ]))
-        { Numero = i + 1; Oeuvre = o; Mid = m; Titre = titre; Compositeur = compositeur; Statut = statut; Duree = duree; Texte = texte; Descriptif = toml })
+        { Numero = i + 1; Oeuvre = o; Mid = m; Titre = titre; Compositeur = compositeur; Statut = statut; Duree = duree; Styles = styles; Texte = texte; Descriptif = toml })
 
 /// Place d'un mouvement dans l'arborescence des pages (tree.js). Groupe : l'œuvre, "" si elle n'a qu'un morceau dans la liste ;
 /// Court : le titre sans le nom de l'œuvre.
@@ -215,7 +224,11 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
             | true, (:? TomlTable as t) -> t.Keys |> Set.ofSeq
             | _ -> Set.empty
         else Set.empty
-    [ for o in oeuvres racine do
+    let styles = Styles.catalogue racine
+    [ for KeyValue(id, s) in styles do
+        for p in s.Parents do
+            if not (styles.ContainsKey p) then yield { Grave = false; Ou = "styles.toml"; Quoi = sprintf "%s: unknown parent \"%s\"" id p }
+      for o in oeuvres racine do
         let traces = Empreintes.lire o.Dossier
         match Etapes.etatConstruire racine o traces with
         | Empreintes.AJour -> ()
@@ -236,6 +249,10 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
         match m.Descriptif with
         | None -> yield { Grave = true; Ou = ou; Quoi = "no description (.toml)" }
         | Some t ->
+            if not styles.IsEmpty then
+                match motsDe t "styles" with
+                | [] -> yield { Grave = false; Ou = ou; Quoi = "no style" }
+                | l -> for s in l do if not (styles.ContainsKey s) then yield { Grave = false; Ou = ou; Quoi = sprintf "style \"%s\" missing from styles.toml" s }
             match t.TryGetValue "voices" with
             | true, (:? TomlTableArray as voix) ->
                 for v in voix do

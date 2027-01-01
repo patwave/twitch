@@ -246,7 +246,8 @@
   <div class="hint">Click a movement to add it and see its sounds, double-click to play it now. Words with a meaning (orage, tendresse) play one passage; more words narrow it down (vivaldi chasse).</div>
   <div class="row"><button id="engraved" title="On: Play plays every movement whose score is engraved, in a loop. Off: Play plays the field above. Clicking it never starts or stops the music.">⟳ Loop all with a score</button></div>
   <div class="row">
-    <input type="text" id="filter" placeholder="Filter: title, work, arranger">
+    <input type="text" id="filter" placeholder="Filter: title, work, style, arranger">
+    <select id="style" title="Only this style, and the ones that come from it" hidden></select>
     <label><input type="checkbox" id="validated" checked> validated</label>
     <span class="d" id="todocount" style="color:#a0a0aa;font-size:11px"></span>
   </div>
@@ -1126,8 +1127,8 @@ function renderBank() {
     if (onlyValidated && m.status !== 'validated' && !isCurrent) continue;
     // on retrouve aussi un morceau par ses arrangeurs
     const own = arrangements.filter(a => a.movement === m.file);
-    const hay = plain(m.work + ' ' + (m.composer || '') + ' ' + (m.group || '') + ' ' + m.title + ' ' + m.number + ' ' + own.flatMap(a => ['a' + a.id, ...a.credits, ...a.keywords]).join(' '));
-    if (!words.every(w => hay.includes(w))) continue;
+    const hay = plain(m.work + ' ' + (m.composer || '') + ' ' + (m.group || '') + ' ' + m.title + ' ' + m.number + ' ' + (m.styleWords || '') + ' ' + own.flatMap(a => ['a' + a.id, ...a.credits, ...a.keywords]).join(' '));
+    if (!ofStyle($('style'), m) || !words.every(w => hay.includes(w))) continue;
     const w = m.work.replace(/^(validated|to-validate)\//, '');
     const template = document.createElement('template');
     const line = () => { template.innerHTML = `<li data-n="${m.number}" class="${m.status === 'validated' ? '' : 'todo'} ${isCurrent ? 'current' : ''}">` +
@@ -1139,14 +1140,15 @@ function renderBank() {
     // un cerveau d'avant ce rangement ne donne que le dossier
     pieces.push({ composer: m.composer || w.split('/')[0], group: m.group || '', current: isCurrent, line });
   }
-  showBank(pieces, words.length > 0);
+  showBank(pieces, words.length > 0 || !!$('style').value);
   const todo = bank.filter(m => m.status !== 'validated').length;
   $('todocount').textContent = todo ? `${todo} to validate` : '';
 }
 
 // validation : écrite dans la banque de ce poste, puis recopiée sur le serveur (quelques secondes)
 let canValidate = false, saving = 0, refused = null;   // refused : le refus, montré sous le morceau ; en haut du dock il ne se verrait pas
-const loadBank = () => fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; renderBank(); });
+const loadBank = () => fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; fillStyles($('style'), 'All styles', bank); renderBank(); });
+$('style').onchange = renderBank;
 fetch('/api/bank/state').then(r => r.json()).then(s => { canValidate = s.canValidate; renderBank(); }).catch(() => {});
 function setStatus(m, validated) {
   if (saving || (!validated && !confirm(`Put "${m.title}" back to validate?`))) return;

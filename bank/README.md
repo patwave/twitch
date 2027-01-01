@@ -22,6 +22,8 @@ les fichiers de `bank/` et de `bank/cli/src/` qu'utilisent les deux, plus `Selec
 ```sh
 bank list                       # mouvements numérotés : titre, durée, version jouée ou partition, statut
 bank list orage                 # recherche : tous les mots, dans titre, tags, description, sonnet…
+bank list baroque               # par style aussi (styles.toml), avec ceux qui en viennent
+bank styles                     # les styles présents et leurs auteurs ; bank styles all : tous ceux qu'on connaît
 bank play 7-9                   # par numéros (pd/stream.pd ouvert) ; ou : bank play Winter, bank play pluie
 bank play 1 --marker A          # seulement la partie A (jusqu'au repère suivant) ; aussi --marker 2, --marker A-C
                                 # la partition s'affiche dans le navigateur (http://127.0.0.1:9180), mesure en cours surlignée ;

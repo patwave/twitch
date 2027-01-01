@@ -22,7 +22,11 @@ type Movement =
       Short: string   // titre sans le nom de l'œuvre
       Duration: float
       Status: string   // validated, to-validate
+      Styles: string list   // ses styles et ceux dont ils viennent
+      StyleWords: string    // leurs autres noms et leurs régions, pour la recherche
       Played: bool }   // une version interprétée existe
+
+let private motsDeStyle (m: Doctor.Mouvement) = String.Join(" ", m.Styles |> List.collect (fun s -> Styles.noms s @ s.Region) |> List.distinct)
 
 /// Ce que montre le dock.
 type State =
@@ -1168,6 +1172,8 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
               Short = r.Court
               Duration = m.Duree
               Status = m.Statut
+              Styles = m.Styles |> List.map (fun s -> s.Name)
+              StyleWords = motsDeStyle m
               Played = File.Exists(Lieux.joue m.Mid) })
 
     /// Ce que la banque sait nommer : les morceaux validés, qu'on peut demander, et tous les morceaux, qu'on peut refuser (la musique de
@@ -2455,7 +2461,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated") |> Doctor.ranger
         |> List.map (fun r ->
             let m = r.Mouvement
-            {| movement = cle m.Mid; title = m.Titre; short = r.Court; group = r.Groupe; composer = r.Compositeur; seconds = m.Duree
+            {| movement = cle m.Mid; title = m.Titre; short = r.Court; group = r.Groupe; composer = r.Compositeur; seconds = m.Duree; styles = m.Styles |> List.map (fun s -> s.Name); styleWords = motsDeStyle m
                versions = tous |> List.filter (fun a -> a.Movement = cle m.Mid) |> List.truncate 30 |> List.map (fun a -> {| id = a.Id; authors = arrangements.Credits a |> List.truncate 4; keywords = a.Keywords |}) |})
 
     member this.PageVoices(movement: string, from: int) =

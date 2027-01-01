@@ -68,6 +68,17 @@ function pieceTree(list, storageKey, keepOrder) {
   return show;
 }
 
+// Le menu des styles présents dans ces morceaux, avec leur nombre ; caché s'il n'y en a pas (un cerveau d'avant ne les donne pas).
+function fillStyles(menu, all, pieces) {
+  const count = new Map(), chosen = menu.value;
+  for (const p of pieces) for (const s of p.styles || []) count.set(s, (count.get(s) || 0) + 1);
+  const option = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
+  menu.replaceChildren(option('', all), ...[...count].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([s, n]) => option(s, `${s} (${n})`)));
+  menu.value = count.has(chosen) ? chosen : '';
+  menu.hidden = !count.size;
+}
+const ofStyle = (menu, piece) => !menu.value || (piece.styles || []).includes(menu.value);
+
 // Choix du son d'une voix : ◀ son ▶ ; un clic sur le son ouvre une recherche et l'arborescence, repliée : type, famille ou synthé, catégorie, son.
 // Le même pour le dock et la page des spectateurs ; chaque page donne ses mots. Un choix laisse la liste ouverte, une seule à la fois.
 //   const show = soundPicker(texts);

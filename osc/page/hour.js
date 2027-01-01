@@ -170,22 +170,22 @@ $('plan').onclose = () => {
 
 // ---- ajouter un morceau
 let morceaux = null;
-const nu = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 function montrerChoix() {
-  const mots = nu($('search').value).split(/\s+/).filter(Boolean);
-  const l = (morceaux || []).filter(m => { const t = nu(m.composer + ' ' + m.title); return mots.every(w => t.includes(w)); });
+  const mots = plain($('search').value).split(/\s+/).filter(Boolean);
+  const l = (morceaux || []).filter(m => { const t = plain(m.composer + ' ' + m.title + ' ' + (m.styleWords || '')); return ofStyle($('style'), m) && mots.every(w => t.includes(w)); });
   $('works').replaceChildren(...(l.length ? l.map(m => el('li', { className: 'piece' }, bouton(el('span', {}, m.title, el('small', {}, `${m.composer}, ${duree(m.seconds)}`)), () => {
     $('pick').close();
     agir('piece', { movement: m.movement }, `C’est noté : ${m.title}.`)();
   }))) : [ligne('li', morceaux ? 'Rien trouvé.' : 'Un instant…', 'soft')]));
 }
-$('search').oninput = montrerChoix;
+$('search').oninput = $('style').onchange = montrerChoix;
 $('search').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
 $('addPiece').onclick = essayer(async () => {
   $('search').value = '';
   montrerChoix();
   $('pick').showModal();
   morceaux = await api('works');
+  fillStyles($('style'), 'Tous les styles', morceaux);
   montrerChoix();
 });
 

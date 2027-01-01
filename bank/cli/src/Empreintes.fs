@@ -9,10 +9,10 @@ open System.IO
 open System.Security.Cryptography
 open System.Text.Json
 
-/// Ce qui décrit le morceau sans régler son rendu : description, tags, humeur (clés de premier niveau,
+/// Ce qui décrit le morceau sans régler son rendu : description, tags, styles, humeur (clés de premier niveau,
 /// description sur plusieurs lignes comprise), tables [program], [to_listen] et [[passages]].
 let private tablesDescriptives = set [ "[[passages]]"; "[program]"; "[to_listen]" ]
-let private clesDescriptives = Text.RegularExpressions.Regex(@"^(description|tags|mood)\s*=")
+let private clesDescriptives = Text.RegularExpressions.Regex(@"^(description|tags|styles|mood)\s*=")
 let private guillemets3 = String('"', 3)
 let private sansDescription (lignes: string[]) =
     let mutable table = false        // dans une table descriptive
@@ -37,14 +37,15 @@ let private sansDescription (lignes: string[]) =
 /// Empreinte d'un fichier. Dans un .toml, les lignes `sound` et `volume` (rendu des voix, réglé à l'écoute
 /// par bank play) et ce qui décrit le morceau (sansDescription : sens, passages, programme, pour la
 /// recherche et le choix des extraits) sont ignorés : aucune étape ne les lit, les changer ne doit rien
-/// rendre périmé. ancienne : l'empreinte d'avant, qui comptait tout cela (traces déjà écrites).
+/// rendre périmé. ancienne : l'empreinte d'avant, qui comptait tout cela (traces déjà écrites), sauf
+/// les styles : ils sont venus après, une ancienne trace ne peut pas les avoir comptés.
 let private empreinte ancienne (chemin: string) =
     if not (File.Exists chemin) then "absent"
     else
         let octets =
             if chemin.EndsWith ".toml" then
                 File.ReadAllLines chemin
-                |> (if ancienne then id else sansDescription)
+                |> (if ancienne then Array.filter (fun l -> not (Text.RegularExpressions.Regex.IsMatch(l, @"^styles\s*="))) else sansDescription)
                 |> Array.filter (fun l -> not (Text.RegularExpressions.Regex.IsMatch(l, @"^\s*(sound|volume)\s*=")))
                 |> String.concat "\n" |> Text.Encoding.UTF8.GetBytes
             else File.ReadAllBytes chemin

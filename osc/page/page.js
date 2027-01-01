@@ -88,7 +88,8 @@ function montrerMorceaux() {
   } });
   const lignes = [];
   for (const m of morceaux) {
-    const n = m.versions.length, nom = plain(m.composer + ' ' + m.title);
+    const n = m.versions.length, nom = plain(m.composer + ' ' + m.title + ' ' + (m.styleWords || ''));
+    if (!ofStyle($('style'), m)) continue;
     if (mots.every(w => nom.includes(w))) { lignes.push(bouton(m, n ? `${n} arrangement${n > 1 ? 's' : ''}` : '', 0)); continue; }
     // sinon par ses arrangements : leurs auteurs, leurs mots clés ; un clic part de cette version
     for (const a of m.versions) {
@@ -96,7 +97,7 @@ function montrerMorceaux() {
       if (mots.every(w => t.includes(w))) lignes.push(bouton(m, `version de ${a.authors.join(', ')} (n° ${a.id})`, a.id));
     }
   }
-  montrerArbre(lignes, mots.length > 0);
+  montrerArbre(lignes, mots.length > 0 || !!$('style').value);
   if (!lignes.length) $('works').append(el('li', { className: 'soft' }, 'Rien trouvé.'));
 }
 
@@ -555,7 +556,8 @@ async function relire(revenu) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) relire(true); });
 window.addEventListener('focus', () => relire(true));
 
-async function lireMorceaux() { morceaux = await api('works'); montrerMorceaux(); }
+async function lireMorceaux() { morceaux = await api('works'); fillStyles($('style'), 'Tous les styles', morceaux); montrerMorceaux(); }
+$('style').onchange = montrerMorceaux;
 
 $('search').oninput = montrerMorceaux;
 $('keywords').oninput = () => { brouillon.keywords = $('keywords').value; garder(); };

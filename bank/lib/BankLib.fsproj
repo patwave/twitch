@@ -31,6 +31,7 @@
     <Compile Include="../cli/src/Lieux.fs" />
     <Compile Include="../cli/src/Empreintes.fs" />
     <Compile Include="../cli/src/Etapes.fs" />
+    <Compile Include="../cli/src/Styles.fs" />
     <Compile Include="../cli/src/Doctor.fs" />
     <Compile Include="../cli/src/Validation.fs" />
     <Compile Include="../cli/src/Trame.fs" />

@@ -75,7 +75,7 @@ type Music =
 /// Un seul message (500 caractères au plus). `page` : l'adresse de l'atelier des arrangements, "" tant qu'il n'est pas ouvert au public ; elle finit
 /// le message, sans point derrière, pour rester cliquable.
 let aide (page: string) =
-    "Commandes : !play orage ou !play vivaldi chasse (des mots, un titre, un auteur) · !play 28 (un numéro) · "
+    "Commandes : !play orage ou !play vivaldi chasse (des mots, un titre, un auteur, un style) · !play 28 (un numéro) · "
     + $"!play pas de piano (l'éviter {int Conversation.dureeRefus.TotalMinutes} min) · !next · !change violon (un autre instrument) · !echo · !tempo · !annule · "
     + "!list vivaldi (chercher) · !more (la suite) · !rules. Pour choisir ou changer, il faut suivre la chaîne."
     + (if page = "" then "" else $" Faites votre version d'un morceau : {page}")
@@ -163,7 +163,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 | [] -> []
         | tous ->
             let correspond (m: Music.Movement) =
-                let ou = simple (m.Work + " " + m.Title)
+                let ou = simple (m.Work + " " + m.Title + " " + m.StyleWords)
                 mots |> Array.forall ou.Contains
             match tous |> List.filter correspond with
             | [] -> [ "Rien trouvé, voir !list." ]

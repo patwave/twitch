@@ -12,6 +12,8 @@ let aide = """bank — the stream's music bank
                                 with title, duration, state; with words: those
                                 containing all of them (title, composer, tags, description, sonnet,
                                 passages…), and under each one the passages where they are
+  bank styles [all]             the styles of the pieces (styles.toml), with their authors; a style also
+                                counts the ones that come from it; all: every known style
   bank info <what>              what the description says: work, key, tempo, bars, description,
                                 tags, mood, program, voices, passages (marks, bars, intent)
                                 <what>: as for play
@@ -145,6 +147,15 @@ let liste racine (mots: string list) =
     let total = ms |> List.sumBy (fun m -> m.Duree)
     printfn "\n%d movement(s), %s%s" ms.Length (Etapes.formatDuree total)
         (if mots.IsEmpty then "" else sprintf " (of %d)" tous.Length)
+
+/// Les styles présents dans la banque, ou tous ceux qu'on connaît, avec leurs auteurs.
+let styles racine tout =
+    let ms = Doctor.mouvementsDe racine
+    for s in Styles.catalogue racine |> Map.toList |> List.map snd |> List.sortBy (fun s -> Doctor.normaliser s.Name) do
+        let l = ms |> List.filter (fun m -> m.Styles |> List.exists (fun x -> x.Id = s.Id))
+        if tout || not l.IsEmpty then
+            let auteurs = l |> List.map (fun m -> m.Compositeur) |> List.distinct
+            printfn "  %-26s %4d  %s" s.Name l.Length (if l.IsEmpty then gris (String.Join(", ", List.truncate 1 s.Region @ (s.Since |> Option.map string |> Option.toList))) else String.Join(", ", auteurs))
 
 // ── désigner des mouvements ─────────────────────────────────────────────────────────────────────
 
@@ -460,6 +471,7 @@ let main argv =
             let racine = racine banqueOpt
             match cmd with
             | "list" | "ls" -> liste racine reste; 0
+            | "styles" -> styles racine (reste = [ "all" ]); 0
             | "info" -> info racine reste; 0
             | "play" -> jouer racine reste; 0
             | "status" -> status racine reste; 0

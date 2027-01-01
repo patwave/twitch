@@ -111,7 +111,8 @@ les reprises du matériau (`= n`), la note la plus aiguë et les indications.
 
 En tête :
 - `status = "to-validate"`, `title`, `composer`, `catalog`, `key` (lire l'armure : `grep '\\key' source/*.ly`),
-  `time_signature`, `bars` (dernière mesure qui a des notes), `rubato`, `hall`, `description`, `tags`, `mood`.
+  `time_signature`, `bars` (dernière mesure qui a des notes), `rubato`, `hall`, `description`, `tags`, `mood`,
+  `styles` (un ou plusieurs noms de `styles.toml`, à la racine de la banque ; un style qui manque s'y ajoute, `bank doctor` signale les inconnus).
 - `[rights]` : `composer_death`, `sequence_license`, `credit` (source Mutopia avec son numéro, saisie, licence, sons).
 - **Tempo** : `tempo_marking` doit être un terme de `[terms]` de `interpretation.toml` (`bank tempo <morceau>`
   montre le résultat). Sans indication dans la partition, ou avec un métronome écrit : `[[tempo]] bar = 1,
