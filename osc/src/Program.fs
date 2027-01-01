@@ -374,10 +374,31 @@ let main args =
         | None -> ()
         | Some music ->
             musicPlaying <- fun () -> (fst (music.Snapshot())).Playing
+            // une relance voulue (server/restart.sh) : le chat est prévenu quand la musique se tait, et quand elle est revenue
+            let relance = Path.Combine(config.StateDir, "restarting")
+            music.OnRestart <- fun stopping ->
+              if not stopping then
+                File.Delete relance
+                Chat.say "La musique est revenue."
+              else
+                try File.WriteAllText(relance, "") with e -> eprintfn "restart: %s" e.Message
+                Chat.say "Petite maintenance : le serveur de musique redémarre, retour dans une vingtaine de secondes. Vos demandes sont gardées."
+            if File.Exists relance then
+                let recente = DateTime.UtcNow - File.GetLastWriteTimeUtc relance < TimeSpan.FromMinutes 10.0
+                File.Delete relance
+                if recente then
+                    Threading.Thread((fun () ->
+                        let limite = DateTime.UtcNow.AddMinutes 2.0
+                        let revenue () = (fst (music.Snapshot())).Bar >= 1 && (Chat.joined || not config.Chat.Enabled)
+                        while not (revenue ()) && DateTime.UtcNow < limite do Threading.Thread.Sleep 200
+                        if revenue () then Chat.say "La musique est revenue."), IsBackground = true, Name = "restart").Start()
             // le bot répond tout de suite au premier qui parle de quelque chose, sans commenter toute la discussion
             let derniereReponse = ref DateTime.MinValue
+            // le retard du stream, mesuré par le jeu du « top »
+            let latence = Latency.Service(config, fun texte -> Chat.say texte)
+            radio.PlayTop((fun () -> latence.Due), latence.Begin)
             ecouter <- fun nom message ->
-                let reponse = music.Listen(nom, message)
+                let reponse = if latence.Hear(nom, message) then "" else music.Listen(nom, message)
                 if reponse <> "" && DateTime.UtcNow - derniereReponse.Value > TimeSpan.FromSeconds 8.0 then
                     derniereReponse.Value <- DateTime.UtcNow
                     Chat.say $"@{nom} {reponse} Pas ça ? !annule"
@@ -401,6 +422,8 @@ let main args =
                             voixLues[(mouvement, version)] <- (DateTime.UtcNow, v)
                             v
                       Now = fun () -> box (music.PageNow())
+                      Schedule = fun () -> box (music.Schedule())
+                      Delay = fun login -> latence.Of login |> Option.map _.Seconds
                       Mine = fun qui -> box (music.PageMine(qui.Id, estLaChaine qui))
                       Downloads = fun () -> box (music.PageDownloads())
                       Download = music.PageDownload
@@ -497,6 +520,13 @@ let main args =
             // en boucle, tous les mouvements dont la partition est déjà gravée
             app.MapPost("/api/music/play-engraved", route (fun ctx -> essayer ctx music.PlayEngraved)) |> ignore
             app.MapPost("/api/music/pause", route (fun ctx -> essayer ctx music.Pause)) |> ignore
+            app.MapGet("/api/music/restart", route (fun ctx -> ctx.Response.WriteAsJsonAsync music.RestartState)) |> ignore
+            app.MapPost("/api/music/restart", route (fun ctx ->
+                task {
+                    use! doc = corps ctx
+                    music.AskRestart(match doc.RootElement.TryGetProperty "wanted" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> true)
+                    do! ctx.Response.WriteAsJsonAsync music.RestartState
+                })) |> ignore
             app.MapPost("/api/music/next", route (fun ctx -> essayer ctx music.Next)) |> ignore
             app.MapPost("/api/music/stop", route (fun ctx -> essayer ctx music.Stop)) |> ignore
             app.MapPost("/api/music/volume", route (fun ctx ->
@@ -627,6 +657,7 @@ let main args =
                     do! voix ctx (fun () -> box (music.PutInPiece(entier doc "id" 0)))
                 })) |> ignore
             app.MapGet("/api/music/arrangements", route (fun ctx -> voix ctx (fun () -> box (music.Arrangements())))) |> ignore
+            app.MapGet("/api/music/schedule", route (fun ctx -> voix ctx (fun () -> box (music.Schedule())))) |> ignore
             app.MapGet("/api/music/passages", route (fun ctx -> voix ctx (fun () -> box (music.Passages(string ctx.Request.Query["movement"]))))) |> ignore
             app.MapGet("/api/music/search", route (fun ctx -> voix ctx (fun () -> box (music.Search(string ctx.Request.Query["q"]))))) |> ignore
             app.MapPost("/api/music/passage/play", route (fun ctx ->

@@ -185,6 +185,10 @@ type Musique =
     { Works: unit -> obj
       Voices: string -> int -> obj
       Now: unit -> obj
+      /// L'heure qui vient (Schedule.fs)
+      Schedule: unit -> obj
+      /// Le retard du stream chez ce compte (s), sinon celui de tous ; None : jamais mesuré (Latency.fs)
+      Delay: string -> float option
       Mine: User -> obj
       Downloads: unit -> obj
       /// Le fichier d'un arrangement (son chemin) et le nom à lui donner
@@ -267,7 +271,8 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         let dePage (nom: string) = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
         let arbre (nom: string) = Text.Encoding.UTF8.GetBytes(View.fichierArbre nom)
         let fichiersPage =
-            [ "/", dePage "index.html", "text/html"; "/page.js", dePage "page.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
+            [ "/", dePage "index.html", "text/html"; "/api.js", dePage "api.js", "text/javascript"; "/page.js", dePage "page.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
+              "/hour", dePage "hour.html", "text/html"; "/hour.js", dePage "hour.js", "text/javascript"
               "/tree.js", arbre "tree.js", "text/javascript"; "/tree.css", arbre "tree.css", "text/css"
               "/knob.js", arbre "knob.js", "text/javascript"; "/knob.css", arbre "knob.css", "text/css"; "/knob.svg", arbre "knob.svg", "image/svg+xml" ]
         // leur empreinte, donnée avec chaque réponse : une page restée ouverte pendant une installation voit qu'elle est périmée (page.js)
@@ -380,6 +385,9 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         let post (chemin: string) (agir: HttpContext -> Task) = app.MapPost(chemin, RequestDelegate agir) |> ignore
         get "/api/works" (fun _ -> musique.Works())
         get "/api/now" (fun _ -> musique.Now())
+        get "/api/schedule" (fun ctx ->
+            let login = match comptes.Qui(jeton ctx) with Some u -> u.Login | None -> ""
+            box {| schedule = musique.Schedule(); delay = Option.toNullable (musique.Delay login) |})
         get "/api/downloads" (fun _ -> musique.Downloads())
         // le seul fichier servi : son chemin vient du numéro d'un arrangement, jamais du visiteur
         app.MapGet("/api/download", RequestDelegate(fun ctx ->

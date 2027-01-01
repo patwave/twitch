@@ -179,3 +179,27 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 #updated { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 24px; padding: 10px 16px; border: 1px solid var(--action); border-radius: 4px; background: var(--creux); }
 #updated[hidden] { display: none; }
 #updated p { flex: 1 1 260px; margin: 0; }
+
+/* ---- l'heure qui vient (hour.html) : une liste de haut en bas, le laiton pour la musique, un trait clair pour ce qu'on entend */
+.hour main { gap: 32px; max-width: 720px; }
+.hour > header { max-width: 720px; }
+#state:empty { display: none; }
+#current #title { font: 400 clamp(1.5rem, 4.5vw, 2.1rem)/1.2 var(--musique); text-wrap: balance; }
+#track { position: relative; height: 2px; margin: 22px 0 14px; background: var(--rail); }
+#track i { position: absolute; left: 0; top: 0; height: 2px; background: var(--action); }
+#track b { position: absolute; top: -6px; width: 2px; height: 14px; margin-left: -1px; background: var(--action); }
+#track #heard { background: var(--texte); }
+#rows { margin-top: 18px; }
+#rows li, #pieces details li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 12px; padding: 7px 10px; border-left: 2px solid var(--trait); }
+#rows .bar, #pieces .bar, #pieces time { color: var(--doux); font-size: .87rem; font-variant-numeric: tabular-nums; }
+#rows small { display: block; color: var(--doux); }
+#rows .past { color: var(--doux); }
+#rows .here { border-color: var(--action); background: var(--panneau); }
+#rows .heard { box-shadow: inset 2px 0 var(--texte); }
+#rows .change > div { color: var(--action); }
+#pieces > li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--trait); }
+#pieces strong { display: block; font: 400 1.15rem/1.3 var(--musique); }
+#pieces div > span { display: block; }
+#pieces .why { color: var(--action); font-size: .87rem; }
+#pieces summary { padding: 6px 0; color: var(--doux); font-size: .87rem; cursor: pointer; }
+@media (max-width: 480px) { #rows li, #pieces details li { grid-template-columns: 5rem minmax(0, 1fr); } }

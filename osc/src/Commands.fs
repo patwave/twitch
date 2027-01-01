@@ -52,8 +52,8 @@ type Music =
       /// Croît à chaque morceau qui commence
       Piece: unit -> int64
       NextBar: unit -> int
-      /// Un changement à cette mesure du morceau en cours (auteur)
-      Plan: string -> int -> Music.Planned -> Music.ChatPlan
+      /// Un changement à cette mesure du morceau en cours : auteur, mesure, changement, et ce qu'en montre l'heure qui vient (Schedule.fs)
+      Plan: string -> int -> Music.Planned -> string -> Music.ChatPlan
       /// L'arrangement en cours, ouvert au chat
       Open: unit -> Music.ChatOpen
       IsOpen: unit -> bool
@@ -195,9 +195,9 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         let m = RegularExpressions.Regex.Match(args, @"(?:^|\s)(?:(?:à|a|de|dès|des)\s+)?(?:la\s+)?(?:mesure|mes\.?|bar|m)\s*(\d{1,5})(?!\d)", RegularExpressions.RegexOptions.IgnoreCase)
         if m.Success then (args.Remove(m.Index, m.Length)).Trim(), Some(int m.Groups[1].Value) else args, None
 
-    /// La réponse à un changement demandé pour une mesure. `quoi` : « tempo à 80 % ».
-    let prevoir (a: Author) (mesure: int) (quoi: string) (voulu: Music.Planned) =
-        match music.Plan a.Name mesure voulu with
+    /// La réponse à un changement demandé pour une mesure. `quoi` : « tempo à 80 % » ; `montre` : le même, plus précis, pour l'heure qui vient.
+    let prevoirMontre (a: Author) (mesure: int) (quoi: string) (montre: string) (voulu: Music.Planned) =
+        match music.Plan a.Name mesure voulu montre with
         | Music.ChatPlan.Set ici ->
             let la = if ici > 0 then $" (on est à la mesure {ici})" else ""
             // un instrument change à la mesure que le lecteur a le temps de préparer, parfois la suivante
@@ -210,6 +210,8 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         | Music.ChatPlan.Own -> false, [ $"@{a.Name} ce morceau garde ce que son arrangement a choisi." ]
         | Music.ChatPlan.Full -> false, [ $"@{a.Name} trop de changements sont déjà prévus, réessayez dans un moment." ]
         | Music.ChatPlan.NotNow -> false, [ $"@{a.Name} pas en ce moment, réessayez au prochain morceau." ]
+
+    let prevoir a mesure quoi voulu = prevoirMontre a mesure quoi quoi voulu
 
     // les effets du chat s'enchaînent vite : le bot confirme le premier de chaque sorte dans un morceau, puis se tait ; un refus se dit toujours
     let confirmes = Collections.Generic.Dictionary<string, int64>()
@@ -246,7 +248,12 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
             elif attente > TimeSpan.Zero && not prioritaire then
                 [ $"@{a.Name} un instrument vient de changer, réessayez dans {int (ceil attente.TotalSeconds)} s." ]
             elif mesure.IsSome then
-                let pris, dit = prevoir a mesure.Value "changement d'instrument" (Music.Planned.Swap demande)
+                let montre =
+                    match Swaps.read args with
+                    | Swaps.Swap(i, c) -> $"{c.Name} à la place {i.Of}"
+                    | Swaps.Restore i -> $"retour {i.Of}"
+                    | _ -> "chaque instrument reprend sa place"
+                let pris, dit = prevoirMontre a mesure.Value "changement d'instrument" montre (Music.Planned.Swap demande)
                 if pris then dernierEchange <- maintenant ()
                 dit
             elif music.IsOpen() then
@@ -407,6 +414,10 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
 
     /// Réponses à écrire dans le chat ; [] : rien à dire (commande inconnue, ou liste déjà donnée à l'instant).
     member _.Traiter(auteur: Author, commande: string, args: string) : string list =
+        // au journal : la réponse seulement, ni le pseudo ni ce qui était demandé
+        let noter (reponses: string list) =
+            for r in reponses do printfn "chat: !%s -> %s" (commande.ToLowerInvariant()) (r.Replace($"@{auteur.Name} ", ""))
+            reponses
         lock verrou (fun () ->
             try
                 match commande.ToLowerInvariant() with
@@ -419,8 +430,8 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                     | None -> []
                 | "list" -> espacer (fun () -> liste args)
                 | "more" -> espacer page
-                | "next" -> [ suivant auteur ]
-                | "play" -> [ jouer auteur args ]
+                | "next" -> noter [ suivant auteur ]
+                | "play" -> noter [ jouer auteur args ]
                 | "annule" | "annuler" | "cancel" -> [ annuler auteur args ]
                 | "change" -> changerInstrument auteur args
                 | "echo" | "écho" -> echo auteur args
@@ -450,7 +461,7 @@ let creer (service: Music.Service) (page: string) (stateDir: string) =
           Bar = (fun () -> service.Bar)
           Piece = (fun () -> service.Piece)
           NextBar = (fun () -> service.NextBar)
-          Plan = (fun par mesure quoi -> service.Plan(mesure, quoi, par))
+          Plan = (fun par mesure quoi montre -> service.Plan(mesure, quoi, par, montre))
           Open = service.Open
           IsOpen = (fun () -> service.IsOpen)
           OpenSwap = (fun par demande -> service.OpenSwap(demande, par))

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>L'heure qui vient</title>
+  <link rel="stylesheet" href="page.css">
+  <script src="api.js" defer></script>
+  <script src="hour.js" defer></script>
+</head>
+<body class="hour">
+  <header>
+    <div>
+      <h1>L'heure qui vient</h1>
+      <p>Ce que la musique va jouer, dans l'ordre. Les heures sont approximatives.</p>
+    </div>
+    <a href="./">L'atelier</a>
+  </header>
+  <div id="updated" role="status" hidden>
+    <p>La page vient d'être mise à jour. Rechargez-la pour continuer.</p>
+    <button id="reload" type="button" class="primary">Recharger</button>
+  </div>
+  <main>
+    <p id="state" class="soft" role="status">…</p>
+    <section id="current" aria-label="Le morceau en cours" hidden>
+      <h2 id="title"></h2>
+      <p id="by" class="soft"></p>
+      <div id="track" aria-hidden="true"><i id="played"></i><b id="heard" hidden></b><b id="head"></b></div>
+      <p id="where"></p>
+      <p id="delay" class="soft"></p>
+      <ol id="rows"></ol>
+    </section>
+    <section aria-label="Ensuite">
+      <h2 id="nextHead" hidden>Ensuite</h2>
+      <p id="uncertain" class="soft" hidden>Le chat a refusé quelque chose : la musique de fond se choisit alors un morceau à la fois. Seuls les morceaux déjà demandés sont montrés ici.</p>
+      <ol id="pieces"></ol>
+    </section>
+  </main>
+</body>
+</html>

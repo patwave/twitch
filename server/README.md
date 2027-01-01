@@ -153,6 +153,13 @@ Le son de Pd du Mac doit arriver dans OBS par un périphérique virtuel, pas par
 BlackHole 2ch (choisi et enregistré dans ses préférences audio, à 48 kHz) ; OBS le prend en « Capture
 d'entrée audio », avec l'écoute (« Écouter et sortir ») vers la sortie habituelle.
 
+## Redémarrer pendant un stream
+
+`./restart.sh`, dans `~/twitch/server`, attend la fin du morceau et redémarre dans le silence. Le bot prévient le chat avant, et le dit quand la
+musique est revenue. Pour installer une version, tout copier à côté d'abord, puis donner l'échange en argument :
+`./restart.sh 'mv brain brain.old; mv brain.next brain'`. Après une relance d'une heure au plus, voulue ou non, le cerveau reprend le morceau coupé et
+les demandes en attente (`state/pending.json`, `state/rotation.json`) ; un morceau coupé deux fois de suite est sauté.
+
 ## Le chat Twitch
 
 Le cerveau peut tenir lui-même la connexion au chat, Mac éteint compris. Un token Twitch dure environ 4 h : le

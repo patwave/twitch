@@ -146,6 +146,8 @@ let mutable connected = false
 
 /// Écrit une ligne dans le chat, si on y est connecté avec le droit d'écrire ; sinon rien.
 let mutable say: string -> unit = ignore
+/// Le bot est entré dans le chat : il peut écrire.
+let mutable joined = false
 
 /// Twitch envoie un PING toutes les 5 minutes environ : un silence plus long est une liaison morte, que TCP
 /// peut ne jamais signaler (téléphone, tunnel).
@@ -234,6 +236,7 @@ let private session (chat: ChatConfig) (token: string) (canWrite: bool) (answer:
                 | "001" -> ()
                 | "JOIN" when line.Prefix.StartsWith(login + "!") ->
                     connected <- true
+                    joined <- true
                     say <- fun texte -> Task.Run(Func<Task>(fun () -> envoyer (fun () -> [ texte ]) :> Task)) |> ignore
                     printfn "Chat connecté au canal #%s" chat.Channel
                 | "NOTICE" ->

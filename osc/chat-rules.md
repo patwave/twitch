@@ -33,6 +33,8 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 
 - **Aucune IA ne lit le chat** : seulement des listes de mots et des règles simples.
 - Le bot ne garde pas les messages. Il compte les mots demandés qu'il ne connaît pas, sans noter qui les a écrits.
+- Les demandes qui attendent leur tour sont gardées avec votre pseudo, pour survivre à un redémarrage du serveur. Les réponses à `!next` et `!play` sont notées sans votre pseudo.
+- Quand la voix demande d'écrire « top », le bot mesure votre retard sur le stream et le garde un jour au plus, avec votre pseudo.
 - Un arrangement est signé de votre pseudo, et vous pouvez le supprimer.
 - Twitch garde ses propres traces du chat, selon ses règles à lui.
 

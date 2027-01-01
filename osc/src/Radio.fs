@@ -1,5 +1,5 @@
 /// La radio : une voix entre deux œuvres. D'abord un commentaire ou un petit fait, une pause sur deux ; puis une annonce, si l'œuvre qui
-/// arrive en a une.
+/// arrive en a une. De temps en temps, le jeu du « top » remplace le commentaire (Latency.fs).
 ///
 /// - Les phrases sont enregistrées d'avance dans la banque (voices/voices.toml et ses MP3) : rien n'est fabriqué pendant le stream.
 /// - Une phrase ne revient qu'après toutes les autres ; une annonce, pas avant trois heures.
@@ -15,7 +15,8 @@ open Tomlyn.Model
 open TwitchOsc.Config
 
 /// Une phrase enregistrée. Before : les morceaux que cette annonce peut précéder (« Bach/Air ») ; vide pour les autres phrases.
-type Phrase = { File: string; Before: string list }
+/// Top : dans le jeu du « top », l'instant du mot, en secondes depuis le début du fichier.
+type Phrase = { File: string; Before: string list; Top: float option }
 
 /// Said : les commentaires et petits faits dits depuis le début du tour. Announced : l'heure de la dernière diffusion de chaque annonce.
 type State = { On: bool; Volume: int; Said: string list; Announced: Map<string, DateTime> }
@@ -56,7 +57,8 @@ let load (voices: string) : Phrase list =
                     match p.TryGetValue "before" with
                     | true, (:? TomlArray as l) -> [ for x in l -> string x ]
                     | _ -> []
-                { File = string p["file"]; Before = before } ]
+                let top = match p.TryGetValue "top" with | true, (:? float as s) -> Some s | _ -> None
+                { File = string p["file"]; Before = before; Top = top } ]
             |> List.filter (fun p -> File.Exists(Path.Combine(voices, p.File)))
         | _ -> []
 
@@ -64,6 +66,7 @@ let private isIn (folders: string list) (p: Phrase) = folders |> List.exists (fu
 /// Les autres dossiers (theatrical, neutral, trials) sont gardés au cas où, mais jamais lus.
 let isRemark p = isIn [ "comments"; "asides"; "asides-cheerful" ] p
 let isAnnouncement p = isIn [ "announcements" ] p
+let isTop p = p.Top.IsSome && isIn [ "games" ] p
 
 /// Un commentaire ou un petit fait au hasard, parmi ceux qui restent à dire ; et ce qui est dit après lui.
 let pickRemark (rnd: Random) (said: string list) (phrases: Phrase list) =
@@ -102,6 +105,9 @@ type Service(config: Config, osc: Osc.Sender) =
     /// Fait dire la même chose aux suiveurs (Music.fs) : fichier, volume, heure ; et les fait taire.
     let mutable cue: string -> int -> DateTime -> unit = fun _ _ _ -> ()
     let mutable hush: unit -> unit = ignore
+    /// Le jeu du « top » : s'il faut y jouer, et à qui dire l'heure du mot.
+    let mutable topDue: unit -> bool = fun () -> false
+    let mutable topAt: DateTime -> unit = ignore
 
     let change f =
         lock sync (fun () ->
@@ -164,6 +170,9 @@ type Service(config: Config, osc: Osc.Sender) =
             finally
                 lock sync (fun () -> if current () then (talking <- false; sounding <- false))), IsBackground = true, Name = "radio").Start()
 
+    /// Cette phrase commence : Pd ouvre le fichier 100 ms avant de le jouer.
+    let announceTop (p: Phrase) = p.Top |> Option.iter (fun s -> topAt (DateTime.UtcNow.AddSeconds(0.1 + s)))
+
     let remember (p: Phrase) =
         if isAnnouncement p then change (fun s -> { s with Announced = s.Announced.Add(p.File, DateTime.UtcNow) })
 
@@ -171,6 +180,11 @@ type Service(config: Config, osc: Osc.Sender) =
     member _.Follow(say, stop) =
         cue <- say
         hush <- stop
+
+    /// Branche le jeu du « top » (Latency.fs).
+    member _.PlayTop(due, at) =
+        topDue <- due
+        topAt <- at
 
     /// Suiveur : dit cette phrase, choisie par le cerveau, à l'heure de ce poste.
     member _.Play(file: string, volume: int, at: DateTime) =
@@ -193,14 +207,19 @@ type Service(config: Config, osc: Osc.Sender) =
             // la musique ne dépend pas de la voix
             try
                 let phrases = load voices.Value
-                let remark = if Random.Shared.Next 2 = 0 then pickRemark Random.Shared state.Said phrases else None
+                let game =
+                    match (if topDue () then List.filter isTop phrases else []) with
+                    | [] -> None
+                    | l -> Some l[Random.Shared.Next l.Length]
+                let remark = if game.IsNone && Random.Shared.Next 2 = 0 then pickRemark Random.Shared state.Said phrases else None
                 let announcement = next |> Option.bind (fun piece -> pickAnnouncement DateTime.UtcNow state.Announced piece phrases)
-                match List.choose id [ Option.map fst remark; announcement ] with
+                match List.choose id [ game; Option.map fst remark; announcement ] with
                 | [] -> ()
                 | toSay ->
                     say toSay state.Volume start (fun p ->
                         match remark with
                         | Some(r, said) when r = p -> change (fun s -> { s with Said = said })
+                        | _ when isTop p -> announceTop p
                         | _ -> remember p)
             with e -> eprintfn "radio: %s" e.Message
 
@@ -212,10 +231,11 @@ type Service(config: Config, osc: Osc.Sender) =
             | "comment" -> [ "comments" ]
             | "aside" -> [ "asides"; "asides-cheerful" ]
             | "announcement" -> [ "announcements" ]
-            | _ -> failwith "kind is comment, aside or announcement"
+            | "top" -> [ "games" ]
+            | _ -> failwith "kind is comment, aside, announcement or top"
         match load voices.Value |> List.filter (isIn folders) with
         | [] -> failwith "no such phrase in the bank (voices/voices.toml)"
-        | l -> say [ l[Random.Shared.Next l.Length] ] state.Volume DateTime.UtcNow ignore
+        | l -> say [ l[Random.Shared.Next l.Length] ] state.Volume DateTime.UtcNow announceTop
 
     /// Coupe la voix seule : ni la musique, ni les applaudissements.
     member _.Stop() =

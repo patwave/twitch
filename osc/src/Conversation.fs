@@ -187,6 +187,9 @@ type Suivi(chemin: string, maintenant: unit -> DateTime) =
 
     member _.Next(actuel, recents) = lock verrou (fun () -> if actif then preparer actuel recents DateTime.MinValue longueur |> List.map montrer else [])
 
+    /// La même liste, limitée à ce dont on a parlé après `depuis`.
+    member _.NextSince(actuel, recents, depuis: DateTime) = lock verrou (fun () -> if actif then preparer actuel recents depuis longueur |> List.map montrer else [])
+
     /// Le prochain morceau, retiré de la liste. `depuis` : seulement si on en a parlé après.
     member _.Take(actuel, recents, depuis: DateTime) =
         lock verrou (fun () ->

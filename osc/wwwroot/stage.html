@@ -32,9 +32,8 @@
   /* l'intention du passage, en italique comme une indication de la partition */
   #intent { font-style: italic; font-size: 1.0625rem; line-height: 1.25; margin-top: 0.5625rem; }
   h2 { font-size: 0.8125rem; font-weight: 500; color: var(--quiet); }
-  #next { list-style: none; padding: 0; margin: 2px 0 0.5625rem; }
-  #next li { margin-top: 3px; }
-  #next small { font-size: 0.8125rem; color: var(--quiet); display: block; }
+  #next { list-style: none; padding: 0; margin: 1px 0 0.4375rem; }
+  #next small { font-size: 0.8125rem; color: var(--quiet); }
   #words { color: var(--gold); }
   #words .without { color: var(--quiet); }
   #words.invite { color: inherit; }
@@ -177,10 +176,12 @@ function onState(s) {
   setTheme(s.theme); renderNow(); progress();
 }
 
+// Le prochain changement prévu à une mesure (« !tempo 70 mesure 40 ») prend la place des mots du chat jusqu'à ce qu'il se fasse.
 // Ce qui vient, dans l'ordre où le serveur le prendra (Music.fs, prendre) : l'arrangement envoyé par un spectateur, les demandes, les
 // arrangements en attente, la suite d'une demande par mots, puis ce que le chat a préparé.
 function loadNext() {
-  get('/api/music/arrangements').then(j => {
+  // un serveur plus ancien (Oracle) ne connaît pas l'heure qui vient : la suite reste alors la sienne
+  Promise.all([get('/api/music/arrangements'), get('/api/music/schedule').catch(() => null)]).then(([j, hour]) => {
     const byId = id => (j.items || []).find(a => a.id === id);
     const queue = (j.queue || []).map(byId).filter(Boolean).map(a => ({ title: a.title, why: signature(a.signature) }));
     const wanted = d => ({ title: d.title, why: d.arrangement ? signature(d.label) : d.words ? `pour « ${d.words} »` : d.label, words: d.words });
@@ -188,17 +189,25 @@ function loadNext() {
     const asked = (j.asked || []).map(wanted), chain = (j.chain || []).map(wanted), talked = talk.on ? (talk.next || []).map(wanted) : [];
     const all = j.submitted ? [...queue.slice(0, 1), ...asked, ...queue.slice(1), ...chain, ...talked] : [...asked, ...queue, ...chain, ...talked];
     // sans rien du chat, la boucle : on sait toujours ce qui vient
-    if (all.length < 2 && j.background) all.push({ title: j.background });
+    const loop = hour ? hour.next.filter(e => e.piece.why === 'background').map(e => e.piece.title) : j.background ? [j.background] : [];
+    for (const title of loop) if (all.length < 3) all.push({ title });
+    const soon = hour && hour.changes.find(c => c.at > hour.position);
     const words = [...new Set([...asked, ...chain, ...talked].map(d => d.words).filter(Boolean))].slice(0, 5);
     const refused = talk.on ? (talk.refused || []).map(r => r.words).slice(0, 3) : [];
-    const key = JSON.stringify([all.slice(0, 2), words, refused]);
+    const key = JSON.stringify([all.slice(0, 3), words, refused, soon]);
     if (key === shownSide) return;
     shownSide = key;
     swap($('side'), () => {
       $('next').replaceChildren(...(all.length
-        ? all.slice(0, 2).map((d, i) => { const li = document.createElement('li'); li.append(el('div', d.title, 'one')); if (d.why && !i) li.append(el('small', d.why, 'one')); return li; })
+        ? all.slice(0, 3).map(d => { const li = el('li', d.title, 'one'); if (d.why) li.append(el('small', ' · ' + d.why)); return li; })
         : [el('li', 'Au gré du chat')]));
       const heard = words.length || refused.length;
+      if (soon) {
+        $('wordsHead').textContent = `Bientôt, mesure ${soon.bar}`;
+        $('words').classList.remove('invite');
+        $('words').textContent = `${soon.label}, par ${soon.by}`;
+        return;
+      }
       $('wordsHead').textContent = heard ? 'Entendu dans le chat' : 'Pour choisir';
       $('words').classList.toggle('invite', !heard);
       if (!heard) { $('words').textContent = 'Un titre ou une humeur dans le chat, et la musique suit.'; return; }

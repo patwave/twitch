@@ -1,7 +1,6 @@
 'use strict';
 // L'atelier : le brouillon reste dans ce navigateur (localStorage) ; le serveur ne le reçoit qu'à l'envoi.
 // Tout texte venu du serveur passe par textContent, jamais par du HTML.
-const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...enfants) => { const e = Object.assign(document.createElement(tag), props); e.append(...enfants); return e; };
 const NEUTRE = { level: 0, reverb: 0, pan: 0, echo: 0, echoType: null, echoTime: null, echoFeedback: null, echoMix: null };
 
@@ -78,23 +77,6 @@ let brouillon = { movement: '', from: 0, replace: false, sounds: {}, mix: {}, sp
 try { const lu = JSON.parse(localStorage.getItem('draft')); if (lu && typeof lu.movement === 'string') brouillon = { ...brouillon, ...lu }; } catch { /* rien de gardé */ }
 const garder = () => { try { localStorage.setItem('draft', JSON.stringify(brouillon)); } catch { /* navigation privée */ } };
 
-// L'atelier a été mis à jour pendant que la page était ouverte : ses boutons peuvent ne plus faire ce qu'ils disent. On propose de recharger ;
-// le brouillon est gardé (localStorage).
-let versionPage = null;
-function verifierVersion(r) {
-  const v = r.headers.get('X-Page');
-  if (!v) return;
-  versionPage ??= v;
-  if (v !== versionPage) $('updated').hidden = false;
-}
-
-async function api(chemin, corps) {
-  const r = await fetch('api/' + chemin, corps === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
-  verifierVersion(r);
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Le serveur ne répond pas.');
-  return j;
-}
 let effacer = 0;
 const dire = (texte, mal) => {
   $('message').textContent = texte;
