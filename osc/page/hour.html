@@ -13,14 +13,21 @@
     <div>
       <h1>L'heure qui vient</h1>
       <p>Ce que la musique va jouer, dans l'ordre. Les heures sont approximatives.</p>
+      <p><a href="./">L'atelier des arrangements</a></p>
     </div>
-    <a href="./">L'atelier</a>
+    <div id="account"></div>
   </header>
   <div id="updated" role="status" hidden>
     <p>La page vient d'être mise à jour. Rechargez-la pour continuer.</p>
     <button id="reload" type="button" class="primary">Recharger</button>
   </div>
   <main>
+    <section id="login" hidden>
+      <h2>Se connecter</h2>
+      <p>La connexion sert seulement à signer vos réglages. Aucun droit n'est demandé sur votre compte.</p>
+      <div id="loginCode"></div>
+    </section>
+    <p id="rule" class="soft"></p>
     <p id="state" class="soft" role="status">…</p>
     <section id="current" aria-label="Le morceau en cours" hidden>
       <h2 id="title"></h2>
@@ -29,12 +36,41 @@
       <p id="where"></p>
       <p id="delay" class="soft"></p>
       <ol id="rows"></ol>
+      <button id="planNow" type="button" class="act" hidden>Prévoir un changement</button>
     </section>
     <section aria-label="Ensuite">
-      <h2 id="nextHead" hidden>Ensuite</h2>
+      <div class="head"><h2 id="nextHead" hidden>Ensuite</h2><button id="addPiece" type="button" class="act" hidden>Ajouter un morceau</button></div>
       <p id="uncertain" class="soft" hidden>Le chat a refusé quelque chose : la musique de fond se choisit alors un morceau à la fois. Seuls les morceaux déjà demandés sont montrés ici.</p>
       <ol id="pieces"></ol>
     </section>
+
+    <dialog id="plan" aria-labelledby="planHead">
+      <form method="dialog">
+        <h2 id="planHead"></h2>
+        <p id="planPiece" class="soft"></p>
+        <div id="planWhat">
+          <label>Quoi <select id="kind"><option value="tempo">Le tempo</option><option value="echo">L'écho</option><option value="swap">Un instrument</option></select></label>
+          <label data-kind="tempo">Tempo <output id="tempoOut"></output><input id="tempo" type="range" min="50" max="150" step="5" value="100"></label>
+          <label data-kind="echo">Écho <select id="echo"><option value="0">Numérique, net</option><option value="1">Analogique, plus sourd</option><option value="2">À bande, qui ondule</option><option value="off">Enlever l'écho</option></select></label>
+          <label data-kind="swap">Instrument <select id="instrument"></select></label>
+          <label data-kind="swap">Joué par <select id="sound"></select></label>
+          <p data-kind="swap" class="soft">L'instrument reste changé dans les morceaux suivants, jusqu'à ce que quelqu'un le remette.</p>
+        </div>
+        <label>À la mesure <input id="bar" type="number" inputmode="numeric" required></label>
+        <label id="passageLine">Ou au début d'un passage <select id="passage"></select></label>
+        <div class="ends"><button type="submit" value="" formnovalidate>Annuler</button><button id="planOk" type="submit" value="ok" class="primary">Prévoir</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="pick" aria-labelledby="pickHead">
+      <form method="dialog">
+        <h2 id="pickHead">Ajouter un morceau</h2>
+        <input id="search" type="search" placeholder="Titre ou compositeur" aria-label="Chercher un morceau" autocomplete="off">
+        <ul id="works"></ul>
+        <div class="ends"><button value="">Fermer</button></div>
+      </form>
+    </dialog>
+    <p id="message" role="alert"></p>
   </main>
 </body>
 </html>

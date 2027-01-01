@@ -52,8 +52,10 @@ type Music =
       /// Croît à chaque morceau qui commence
       Piece: unit -> int64
       NextBar: unit -> int
-      /// Un changement à cette mesure du morceau en cours : auteur, mesure, changement, et ce qu'en montre l'heure qui vient (Schedule.fs)
-      Plan: string -> int -> Music.Planned -> string -> Music.ChatPlan
+      /// Un changement à cette mesure du morceau en cours : auteur, mesure, changement
+      Plan: string -> int -> Music.Planned -> Music.ChatPlan
+      /// Un morceau choisi sur la page de l'heure qui vient (auteur) ; None : il attend déjà
+      AskPiece: string -> string -> string option
       /// L'arrangement en cours, ouvert au chat
       Open: unit -> Music.ChatOpen
       IsOpen: unit -> bool
@@ -106,6 +108,21 @@ let private compositeur (m: Music.Movement) =
     match m.Work.Split '/' with
     | p when p.Length > 1 -> p[1]
     | _ -> m.Work
+
+/// Pourquoi un changement ne peut pas être prévu à cette mesure, pour le chat et pour la page.
+let pourquoiPas (mesure: int) (resultat: Music.ChatPlan) =
+    match resultat with
+    | Music.ChatPlan.Set _ -> ""
+    | Music.ChatPlan.Passed ici ->
+        let la = if ici > 0 then $", on est à la mesure {ici}" else ""
+        $"trop tard pour la mesure {mesure}{la}."
+    | Music.ChatPlan.Beyond derniere -> $"pas plus loin que la mesure {derniere} dans ce morceau."
+    | Music.ChatPlan.Own -> "ce morceau garde ce que son arrangement a choisi."
+    | Music.ChatPlan.Taken qui -> $"{qui} a déjà prévu ce genre de changement à la mesure {mesure}, choisissez-en une autre."
+    | Music.ChatPlan.Mine -> $"vous avez déjà {Music.linesEach} changements en attente, c'est le maximum."
+    | Music.ChatPlan.Full -> "trop de changements sont déjà prévus, réessayez dans un moment."
+    | Music.ChatPlan.NotNow -> "pas en ce moment, réessayez au prochain morceau."
+    | Music.ChatPlan.Gone -> "trop tard : c'est déjà joué, ou retiré."
 
 type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, maintenant: unit -> DateTime) =
     let verrou = obj ()
@@ -195,23 +212,15 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         let m = RegularExpressions.Regex.Match(args, @"(?:^|\s)(?:(?:à|a|de|dès|des)\s+)?(?:la\s+)?(?:mesure|mes\.?|bar|m)\s*(\d{1,5})(?!\d)", RegularExpressions.RegexOptions.IgnoreCase)
         if m.Success then (args.Remove(m.Index, m.Length)).Trim(), Some(int m.Groups[1].Value) else args, None
 
-    /// La réponse à un changement demandé pour une mesure. `quoi` : « tempo à 80 % » ; `montre` : le même, plus précis, pour l'heure qui vient.
-    let prevoirMontre (a: Author) (mesure: int) (quoi: string) (montre: string) (voulu: Music.Planned) =
-        match music.Plan a.Name mesure voulu montre with
+    /// La réponse à un changement demandé pour une mesure. `quoi` : « tempo à 80 % ».
+    let prevoir (a: Author) (mesure: int) (quoi: string) (voulu: Music.Planned) =
+        match music.Plan a.Name mesure voulu with
         | Music.ChatPlan.Set ici ->
             let la = if ici > 0 then $" (on est à la mesure {ici})" else ""
             // un instrument change à la mesure que le lecteur a le temps de préparer, parfois la suivante
             let ou = match voulu with Music.Planned.Swap _ -> "vers" | _ -> "à"
             true, [ $"@{a.Name} c'est noté : {quoi} {ou} la mesure {mesure}{la}." ]
-        | Music.ChatPlan.Passed ici ->
-            let la = if ici > 0 then $", on est à la mesure {ici}" else ""
-            false, [ $"@{a.Name} trop tard pour la mesure {mesure}{la}." ]
-        | Music.ChatPlan.Beyond derniere -> false, [ $"@{a.Name} pas plus loin que la mesure {derniere} dans ce morceau." ]
-        | Music.ChatPlan.Own -> false, [ $"@{a.Name} ce morceau garde ce que son arrangement a choisi." ]
-        | Music.ChatPlan.Full -> false, [ $"@{a.Name} trop de changements sont déjà prévus, réessayez dans un moment." ]
-        | Music.ChatPlan.NotNow -> false, [ $"@{a.Name} pas en ce moment, réessayez au prochain morceau." ]
-
-    let prevoir a mesure quoi voulu = prevoirMontre a mesure quoi quoi voulu
+        | non -> false, [ $"@{a.Name} {pourquoiPas mesure non}" ]
 
     // les effets du chat s'enchaînent vite : le bot confirme le premier de chaque sorte dans un morceau, puis se tait ; un refus se dit toujours
     let confirmes = Collections.Generic.Dictionary<string, int64>()
@@ -248,12 +257,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
             elif attente > TimeSpan.Zero && not prioritaire then
                 [ $"@{a.Name} un instrument vient de changer, réessayez dans {int (ceil attente.TotalSeconds)} s." ]
             elif mesure.IsSome then
-                let montre =
-                    match Swaps.read args with
-                    | Swaps.Swap(i, c) -> $"{c.Name} à la place {i.Of}"
-                    | Swaps.Restore i -> $"retour {i.Of}"
-                    | _ -> "chaque instrument reprend sa place"
-                let pris, dit = prevoirMontre a mesure.Value "changement d'instrument" montre (Music.Planned.Swap demande)
+                let pris, dit = prevoir a mesure.Value "changement d'instrument" (Music.Planned.Swap demande)
                 if pris then dernierEchange <- maintenant ()
                 dit
             elif music.IsOpen() then
@@ -328,13 +332,8 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         let regler (voeu: Music.TempoWish) =
             if not (a.Follower || a.Moderator || a.Broadcaster) then [ $"@{a.Name} il faut suivre la chaîne pour changer le tempo." ]
             elif mesure.IsSome then
-                let quoi =
-                    match voeu with
-                    | Music.TempoWish.Percent p -> $"tempo à {max 50 (min 150 p)} %%"
-                    | Music.TempoWish.Step d when d < 0 -> $"tempo plus lent de {-d} %%"
-                    | Music.TempoWish.Step d -> $"tempo plus rapide de {d} %%"
-                    | Music.TempoWish.Normal -> "retour au tempo normal"
-                prevoir a mesure.Value quoi (Music.Planned.Tempo voeu) |> snd
+                let voulu = Music.Planned.Tempo voeu
+                prevoir a mesure.Value (Music.plannedLabel voulu) voulu |> snd
             else
                 match music.SetTempo a.Name voeu, voeu with
                 | Music.ChatTempo.Done v, Music.TempoWish.Normal -> uneFois "tempo" [ $"@{a.Name} retour au tempo normal ({v} %%){depuis ()}." ]
@@ -412,6 +411,22 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                     dernierChangement <- maintenant ()
                     $"@{a.Name} à suivre : {m.Title}.")
 
+    /// Un morceau ajouté depuis la page de l'heure qui vient : aux mêmes conditions que « !play ».
+    member _.AjouterMorceau(auteur: Author, movement: string) : Result<string, string> =
+        lock verrou (fun () ->
+            let mutable fait = None
+            let dit =
+                changer auteur (fun () ->
+                    match music.AskPiece movement auteur.Name with
+                    | Some titre ->
+                        dernierChangement <- maintenant ()
+                        fait <- Some titre
+                        ""
+                    | None -> "ce morceau attend déjà son tour.")
+            match fait with
+            | Some titre -> Ok titre
+            | None -> Error(dit.Replace($"@{auteur.Name} ", "")))
+
     /// Réponses à écrire dans le chat ; [] : rien à dire (commande inconnue, ou liste déjà donnée à l'instant).
     member _.Traiter(auteur: Author, commande: string, args: string) : string list =
         // au journal : la réponse seulement, ni le pseudo ni ce qui était demandé
@@ -461,7 +476,8 @@ let creer (service: Music.Service) (page: string) (stateDir: string) =
           Bar = (fun () -> service.Bar)
           Piece = (fun () -> service.Piece)
           NextBar = (fun () -> service.NextBar)
-          Plan = (fun par mesure quoi montre -> service.Plan(mesure, quoi, par, montre))
+          Plan = (fun par mesure quoi -> service.Plan(mesure, quoi, par))
+          AskPiece = (fun movement par -> service.AskPiece(movement, par))
           Open = service.Open
           IsOpen = (fun () -> service.IsOpen)
           OpenSwap = (fun par demande -> service.OpenSwap(demande, par))

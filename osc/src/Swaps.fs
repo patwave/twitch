@@ -143,6 +143,14 @@ let forPiece (racine: string) (chosen: Map<string, string>) (fichier: string) : 
                 | Some(s, r) when s <> v.Son && possible v i r -> nomVoix v, s
                 | _ -> () ]
 
+/// Les instruments d'un morceau, et parmi leurs choix ceux qui y changeraient quelque chose.
+let choicesFor (racine: string) (fichier: string) : (Instrument * Choice list) list =
+    let siens = voixPour racine fichier |> List.choose ofVoice |> List.map (fun i -> i.Id) |> set
+    instruments
+    |> List.filter (fun i -> siens.Contains i.Id)
+    |> List.map (fun i -> i, i.Choices |> List.filter (fun c -> not (forPiece racine (Map.ofList [ i.Id, c.Sound ]) fichier).IsEmpty))
+    |> List.filter (fun (_, l) -> not l.IsEmpty)
+
 /// Les sons d'un arrangement que le chat a le droit de changer (!open) : `base'` ceux de son auteur, `chosen` ce que le chat a choisi, instrument →
 /// son, None pour le son d'origine du morceau. Une voix que le son choisi ne sait pas jouer garde le sien.
 let forOpen (racine: string) (chosen: Map<string, string option>) (base': Map<string, string>) (fichier: string) : Map<string, string> =

@@ -39,6 +39,7 @@
     <Compile Include="src/Undo.fs" />
     <Compile Include="src/Rotation.fs" />
     <Compile Include="src/Schedule.fs" />
+    <Compile Include="src/Moderators.fs" />
     <Compile Include="src/Music.fs" />
     <Compile Include="src/Wishes.fs" />
     <Compile Include="src/Commands.fs" />

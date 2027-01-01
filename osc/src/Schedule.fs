@@ -8,12 +8,18 @@ module TwitchOsc.Schedule
 /// Un passage du morceau. At : secondes depuis ce qu'on entendra de lui, à son tempo écrit.
 type Passage = { Bar: int; Label: string; At: float }
 /// Un changement demandé pour une mesure du morceau en cours (« !tempo 70 mesure 40 »).
-type Change = { Bar: int; Label: string; By: string; At: float }
-/// Un morceau à venir. Why : ce qui l'a fait venir, asked, arrangement, chat ou background ; Words : les mots qui l'ont trouvé ; By : qui l'a
-/// demandé ; Credits : les auteurs de la version ; Seconds : sa durée à son tempo ; Speed : ce tempo, en %.
+type Change = { Id: int; Bar: int; Label: string; By: string; At: float }
+/// Une ligne du script, gardée jusqu'à ce qu'elle soit jouée. What : le changement (Music.plannedText) ; Now : pour le morceau qu'on entend, sinon
+/// pour la prochaine fois que ce morceau commencera ; une relance du serveur la remet en attente du morceau, qui reprend au début.
+type Line = { Id: int; Movement: string; Bar: int; What: string; Label: string; By: string; Now: bool; Since: System.DateTime }
+/// Un morceau à venir. Why : ce qui l'a fait venir, asked, chain (un autre choix de la demande qui joue), arrangement, chat ou background ; Words : les mots qui l'ont trouvé ; By : qui l'a
+/// demandé ; Credits : les auteurs de la version ; Seconds : sa durée à son tempo ; Speed : ce tempo, en %. Id : la demande, 0 sinon ; Version :
+/// l'arrangement, 0 sinon ; Bars : les mesures qu'on en jouera (`span`) ; First, Last : celles où l'on peut prévoir un changement, 0 : aucune ;
+/// Lines : ceux qui l'attendent.
 type Piece =
     { Movement: string; Title: string; Composer: string; Why: string; Words: string; By: string; Credits: string list
-      Seconds: float; Speed: int; Passages: Passage list }
+      Seconds: float; Speed: int; Passages: Passage list
+      Id: int; Version: int; Bars: string; First: int; Last: int; Lines: Change list }
 /// Un morceau, et dans combien de secondes il commence.
 type Entry = { Start: float; Piece: Piece }
 
@@ -35,6 +41,15 @@ let span (bars: string) (starts: (int * float) list) (length: float) =
         let first = at (int a) |> Option.defaultValue 0.0
         first, (if b = "" then length else at (int b + 1) |> Option.defaultValue length)
     | _ -> 0.0, length
+
+/// Les mesures de cette partie où un changement a encore de la musique devant lui, `margin` secondes.
+let openBars (first: float, last: float) (margin: float) (starts: (int * float) list) =
+    starts |> List.filter (fun (_, s) -> s >= first - 0.05 && s < last - margin)
+
+/// Les lignes qui attendent un morceau vont à la première fois qu'il passe.
+let withLines (linesOf: Piece -> Change list) (pieces: Piece seq) : Piece seq =
+    let seen = System.Collections.Generic.HashSet<string>()
+    pieces |> Seq.map (fun p -> if seen.Add p.Movement then { p with Lines = linesOf p } else { p with First = 0; Last = 0 })
 
 /// Les passages qui commencent dans cette partie, et celui où elle commence.
 let passagesIn (first: float, last: float) (starts: (int * float) list) (passages: (int * string) list) : Passage list =

@@ -105,6 +105,9 @@ type Request =
       Command: string
       Args: string }
 
+/// Chaque message : le compte, et s'il modère (Moderators.fs).
+let mutable hear: string -> bool -> unit = fun _ _ -> ()
+
 /// Publie le message en OSC ; rend la commande qu'il porte, s'il en porte une ; sinon `listen` l'entend (auteur, message).
 let private handleMessage (osc: Sender) (prefix: string) (listen: string -> string -> unit) (line: IrcLine) : Request option =
     let message =
@@ -123,6 +126,7 @@ let private handleMessage (osc: Sender) (prefix: string) (listen: string -> stri
     let name =
         [ tag "display-name"; login; "?" ] |> List.find (fun s -> s <> "")
 
+    hear (tag "user-id") (tag "mod" = "1")
     osc.Send("/twitch/chat", [ S name; S message ])
 
     match parseCommand prefix message with

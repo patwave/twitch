@@ -189,6 +189,18 @@ type Musique =
       Schedule: unit -> obj
       /// Le retard du stream chez ce compte (s), sinon celui de tous ; None : jamais mesuré (Latency.fs)
       Delay: string -> float option
+      /// Modère-t-il le chat, ou est-ce la chaîne ?
+      Chief: User -> bool
+      /// Le script : par quoi remplacer les instruments d'un morceau ; puis ses actions, qui refusent en français (Arrangements.Spectateur)
+      Choices: string -> obj
+      AddPiece: string -> User -> unit
+      /// Le morceau ("" : celui qu'on entend), la mesure, le changement (Music.plannedText)
+      AddLine: string -> int -> string -> User -> unit
+      MoveLine: int -> int -> User -> unit
+      RemoveLine: int -> User -> unit
+      MovePiece: int -> bool -> User -> unit
+      /// La demande, ou l'arrangement en attente
+      RemovePiece: int -> int -> User -> unit
       Mine: User -> obj
       Downloads: unit -> obj
       /// Le fichier d'un arrangement (son chemin) et le nom à lui donner
@@ -257,6 +269,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         let connexionsTous = Compteur(60, TimeSpan.FromMinutes 10.0, maintenant)
         let envois = Compteur(6, TimeSpan.FromMinutes 10.0, maintenant)
         let retouches = Compteur(30, TimeSpan.FromMinutes 10.0, maintenant)
+        let lignes = Compteur(60, TimeSpan.FromMinutes 10.0, maintenant)
         let telechargements = Compteur(10, TimeSpan.FromMinutes 10.0, maintenant)
         let envoisFichiers = new Threading.SemaphoreSlim(6)   // à la fois : la connexion d'Oracle porte aussi le stream
         let dons = Compteur(30, TimeSpan.FromMinutes 1.0, maintenant)
@@ -386,8 +399,30 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         get "/api/works" (fun _ -> musique.Works())
         get "/api/now" (fun _ -> musique.Now())
         get "/api/schedule" (fun ctx ->
-            let login = match comptes.Qui(jeton ctx) with Some u -> u.Login | None -> ""
-            box {| schedule = musique.Schedule(); delay = Option.toNullable (musique.Delay login) |})
+            let qui = comptes.Qui(jeton ctx)
+            let login = match qui with Some u -> u.Login | None -> ""
+            box {| schedule = musique.Schedule(); delay = Option.toNullable (musique.Delay login); login = login
+                   follower = (match qui with Some u -> suiveur u | None -> false); chief = (match qui with Some u -> musique.Chief u | None -> false) |})
+        get "/api/script/choices" (fun ctx -> musique.Choices(string ctx.Request.Query["movement"]))
+        // chaque action du script rend l'heure qui vient, comme elle est devenue
+        let script (chemin: string) (agir: JsonElement -> User -> unit) =
+            post ("/api/script/" + chemin) (fun ctx ->
+                task {
+                    let u = connecte ctx
+                    let! e = corps ctx
+                    if not (suiveur u || musique.Chief u) then do! refuser ctx 403 "Il faut suivre la chaîne pour écrire dans le script. Si vous venez de la suivre, attendez cinq minutes."
+                    elif not (lignes.Passe u.Id) then do! refuser ctx 429 "Trop de changements, attendez un peu."
+                    else
+                        agir e u
+                        do! repondre ctx 200 {| ok = true |}
+                })
+        let vrai (e: JsonElement) (nom: string) = match e.TryGetProperty nom with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
+        script "piece" (fun e u -> musique.AddPiece (texte e "movement") u)
+        script "line" (fun e u -> musique.AddLine (texte e "movement") (entier e "bar") (texte e "what") u)
+        script "line/move" (fun e u -> musique.MoveLine (entier e "id") (entier e "bar") u)
+        script "line/remove" (fun e u -> musique.RemoveLine (entier e "id") u)
+        script "piece/move" (fun e u -> musique.MovePiece (entier e "id") (vrai e "earlier") u)
+        script "piece/remove" (fun e u -> musique.RemovePiece (entier e "id") (entier e "version") u)
         get "/api/downloads" (fun _ -> musique.Downloads())
         // le seul fichier servi : son chemin vient du numéro d'un arrangement, jamais du visiteur
         app.MapGet("/api/download", RequestDelegate(fun ctx ->

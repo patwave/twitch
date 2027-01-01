@@ -16,6 +16,8 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 ## Choisir la musique
 
 - `!help` donne les commandes. Lire et chercher est ouvert à tous ; `!play`, `!next`, `!change`, `!echo`, `!tempo` et l'atelier des arrangements demandent de suivre la chaîne.
+- La page [L'heure qui vient](https://nyktophilaxia.duckdns.org/hour) montre la suite. On y ajoute un morceau, et on y prévoit des changements (tempo, écho, instrument) à une mesure, même dans un morceau à venir : six en attente par personne.
+- Chacun ne touche qu'à ses réglages. Les modérateurs peuvent déplacer ou enlever ceux de tout le monde ; le bot prévient alors leur auteur.
 - Une phrase ordinaire suffit parfois : le bot reconnaît les titres, les compositeurs, les instruments et quelques mots d'ambiance.
 - Le stream arrive chez vous avec jusqu'à 30 secondes de retard. Votre demande est prise tout de suite, même si vous l'entendez plus tard.
 
@@ -33,7 +35,7 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 
 - **Aucune IA ne lit le chat** : seulement des listes de mots et des règles simples.
 - Le bot ne garde pas les messages. Il compte les mots demandés qu'il ne connaît pas, sans noter qui les a écrits.
-- Les demandes qui attendent leur tour sont gardées avec votre pseudo, pour survivre à un redémarrage du serveur. Les réponses à `!next` et `!play` sont notées sans votre pseudo.
+- Les demandes et les réglages qui attendent leur tour sont gardés avec votre pseudo, pour survivre à un redémarrage du serveur. Les réponses à `!next` et `!play` sont notées sans votre pseudo.
 - Quand la voix demande d'écrire « top », le bot mesure votre retard sur le stream et le garde un jour au plus, avec votre pseudo.
 - Un arrangement est signé de votre pseudo, et vous pouvez le supprimer.
 - Twitch garde ses propres traces du chat, selon ses règles à lui.

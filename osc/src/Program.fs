@@ -410,6 +410,13 @@ let main args =
             // la page où les spectateurs préparent leurs arrangements : un serveur web à part, qui n'a que ces actions
             let voixLues = Collections.Concurrent.ConcurrentDictionary<string * int, DateTime * obj>()
             let estLaChaine (u: Page.User) = config.Chat.Channel <> "" && String.Equals(u.Login, config.Chat.Channel, StringComparison.OrdinalIgnoreCase)
+            let estChef (u: Page.User) = estLaChaine u || Moderators.isOne u.Id
+            // « trop tard … » : une phrase du chat, que la page montre seule
+            let refuserLigne (pourquoi: string) : unit = raise (Arrangements.Spectateur(pourquoi.Substring(0, 1).ToUpperInvariant() + pourquoi.Substring 1))
+            let refuserSi pourquoi = if pourquoi <> "" then refuserLigne pourquoi
+            let tropTard = "trop tard : c'est déjà joué, ou retiré."
+            Moderators.load config.StateDir
+            Chat.hear <- Moderators.hear
             let pagePublique =
                 Page.start config
                     { Works = fun () -> box (music.PageWorks())
@@ -424,6 +431,30 @@ let main args =
                       Now = fun () -> box (music.PageNow())
                       Schedule = fun () -> box (music.Schedule())
                       Delay = fun login -> latence.Of login |> Option.map _.Seconds
+                      Chief = estChef
+                      Choices = fun mouvement ->
+                        music.SwapChoices mouvement
+                        |> List.map (fun (i, l) -> {| id = i.Id; name = i.Name; choices = l |> List.map (fun c -> {| sound = c.Sound; name = c.Name |}) |}) |> box
+                      AddPiece = fun mouvement qui ->
+                        match commandes with
+                        | Some c ->
+                            match c.AjouterMorceau({ Name = qui.Login; Follower = true; Moderator = estChef qui; Broadcaster = estLaChaine qui }, mouvement) with
+                            | Ok _ -> ()
+                            | Error pourquoi -> refuserLigne pourquoi
+                        | None -> refuserLigne "la musique n'est pas prête."
+                      AddLine = fun mouvement mesure quoi qui ->
+                        match Music.plannedRead quoi with
+                        | None -> refuserLigne "ce changement n'existe pas."
+                        | Some voulu -> Commands.pourquoiPas mesure (music.AddLine(mouvement, mesure, voulu, qui.Login)) |> refuserSi
+                      MoveLine = fun id mesure qui -> Commands.pourquoiPas mesure (music.MoveLine(id, mesure, qui.Login, estChef qui)) |> refuserSi
+                      RemoveLine = fun id qui -> if not (music.RemoveLine(id, qui.Login, estChef qui)) then refuserLigne tropTard
+                      MovePiece = fun id plusTot qui ->
+                        if not (music.MoveAsked(id, plusTot, qui.Login, estChef qui)) then refuserLigne "ce morceau ne peut pas aller plus loin dans ce sens."
+                      RemovePiece = fun id version qui ->
+                        let fait =
+                            if id > 0 then music.RemoveAsked(id, qui.Login, estChef qui)
+                            else version > 0 && music.RemoveQueued(version, qui.Login, qui.Id, estLaChaine qui, estChef qui)
+                        if not fait then refuserLigne tropTard
                       Mine = fun qui -> box (music.PageMine(qui.Id, estLaChaine qui))
                       Downloads = fun () -> box (music.PageDownloads())
                       Download = music.PageDownload

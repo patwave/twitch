@@ -202,4 +202,23 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 #pieces div > span { display: block; }
 #pieces .why { color: var(--action); font-size: .87rem; }
 #pieces summary { padding: 6px 0; color: var(--doux); font-size: .87rem; cursor: pointer; }
-@media (max-width: 480px) { #rows li, #pieces details li { grid-template-columns: 5rem minmax(0, 1fr); } }
+.hour .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#nextHead { flex: 1; }
+.hour .act { margin-top: 14px; }
+.hour .head .act { margin-top: 0; }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.acts button { min-height: 32px; padding: 3px 10px; color: var(--doux); font-size: .87rem; }
+#pieces .lines { margin-top: 10px; }
+#pieces .lines li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 12px; padding: 7px 10px; border-left: 2px solid var(--action); }
+#pieces .lines li > div { color: var(--action); }
+#pieces .lines small { display: block; color: var(--doux); }
+.hour dialog { width: min(440px, calc(100vw - 32px)); margin: auto; padding: 24px; border: 1px solid var(--action); border-radius: 4px; background: var(--fond); color: inherit; }
+.hour dialog::backdrop { background: rgb(0 0 0 / .6); }
+.hour dialog form, #planWhat { display: grid; gap: 14px; }
+.hour dialog label { color: var(--doux); font-size: .87rem; }
+.hour dialog label :is(select, input) { display: block; margin-top: 4px; color: var(--texte); font-size: 1rem; }
+.hour dialog output { float: right; color: var(--texte); }
+input[type=number] { width: 100%; min-height: 38px; padding: 5px 12px; border: 1px solid var(--trait); border-radius: 4px; background: var(--creux); }
+.hour .ends { display: flex; justify-content: flex-end; gap: 10px; }
+#pick #works { max-height: 50vh; margin: 0; overflow-y: auto; }
+@media (max-width: 480px) { #pieces .lines li, #rows li, #pieces details li { grid-template-columns: 5rem minmax(0, 1fr); } }

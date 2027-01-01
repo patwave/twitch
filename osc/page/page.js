@@ -1,7 +1,6 @@
 'use strict';
 // L'atelier : le brouillon reste dans ce navigateur (localStorage) ; le serveur ne le reçoit qu'à l'envoi.
 // Tout texte venu du serveur passe par textContent, jamais par du HTML.
-const el = (tag, props = {}, ...enfants) => { const e = Object.assign(document.createElement(tag), props); e.append(...enfants); return e; };
 const NEUTRE = { level: 0, reverb: 0, pan: 0, echo: 0, echoType: null, echoTime: null, echoFeedback: null, echoMix: null };
 
 // Noms français des sons du catalogue. '' : variante d'un autre son, pas proposée.
@@ -77,15 +76,6 @@ let brouillon = { movement: '', from: 0, replace: false, sounds: {}, mix: {}, sp
 try { const lu = JSON.parse(localStorage.getItem('draft')); if (lu && typeof lu.movement === 'string') brouillon = { ...brouillon, ...lu }; } catch { /* rien de gardé */ }
 const garder = () => { try { localStorage.setItem('draft', JSON.stringify(brouillon)); } catch { /* navigation privée */ } };
 
-let effacer = 0;
-const dire = (texte, mal) => {
-  $('message').textContent = texte;
-  $('message').className = mal ? 'bad' : '';
-  clearTimeout(effacer);
-  // une erreur reste jusqu'au message suivant
-  if (!mal) effacer = setTimeout(() => { $('message').textContent = ''; }, 8000);
-};
-const essayer = f => async (...a) => { try { await f(...a); } catch (e) { dire(e.message, true); } };
 
 // ---- 1. le morceau
 const montrerArbre = pieceTree($('works'), 'folders');
@@ -463,12 +453,7 @@ function montrerCompte() {
     b.onclick = essayer(connecter);
     $('account').replaceChildren(b);
   } else $('account').replaceChildren();
-  if (moi.code) {
-    // seule une adresse de Twitch est ouverte
-    const sur = moi.url.startsWith('https://www.twitch.tv/');
-    $('loginCode').replaceChildren(el('p', {}, sur ? el('a', { href: moi.url, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Twitch et approuver') : '', ' avec ce code :'), el('p', { className: 'code' }, moi.code),
-      el('p', { className: 'soft' }, 'N’approuvez que si ce code est le même sur Twitch. Cette page continue toute seule ensuite.'));
-  }
+  if (moi.code) montrerCode(moi);
   // un champ qu'on est en train d'écrire n'est pas remplacé
   if ($('mineList').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
   $('mineList').replaceChildren(...(moi.mine || []).map(a => {
