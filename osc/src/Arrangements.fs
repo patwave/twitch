@@ -57,6 +57,14 @@ let motsSurs (texte: string) =
 
 let private meme (a: string) (b: string) = String.Equals(a, b, StringComparison.OrdinalIgnoreCase)
 let private uniques (noms: string list) = noms |> List.fold (fun acc n -> if List.exists (meme n) acc then acc else acc @ [ n ]) []
+let private etAutres n = if n > 0 then sprintf " · and %d other%s" n (if n > 1 then "s" else "") else ""
+/// Signature courte d'une orchestration par défaut, d'après ses auteurs, le plus récent d'abord : deux au plus, et combien d'autres.
+let signatureDe (auteurs: string list) =
+    match uniques auteurs with
+    | [] -> ""
+    | l -> "arranged by " + String.Join(" & ", List.truncate 2 l) + etAutres (l.Length - 2)
+/// Les auteurs d'une nouvelle orchestration par défaut : ceux de la version choisie, puis ceux de la précédente, dont elle part.
+let auteursDuDefaut (version: string list) (avant: string list) = version @ avant |> List.filter (String.IsNullOrWhiteSpace >> not) |> uniques
 
 /// Les essais ont des numéros à part, bien au-dessus de ceux du registre.
 let premierEssai = 1_000_000
@@ -128,7 +136,7 @@ type Registre(chemin: string) =
         let autres = (this.Credits a).Length - ici.Length - origine.Length
         "arranged by " + String.Join(" & ", ici)
         + (match origine with [ o ] -> ", after " + o | _ -> "")
-        + (if autres > 0 then sprintf " · and %d other%s" autres (if autres > 1 then "s" else "") else "")
+        + etAutres autres
 
     /// Change le son d'une voix (`Son`) ou son mixage (`Mixage`), en partant de `base'` (0 : le morceau de la banque) ; "" : le son du descriptif. Rend
     /// l'essai qui en résulte, le même tant qu'on part de lui ; sa version de départ (None : le morceau de la banque) s'il ne reste rien de changé.

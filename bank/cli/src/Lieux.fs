@@ -69,16 +69,17 @@ let joue (mid: string) = Path.ChangeExtension(mid, ".played.mid")
 let evenements (mid: string) = Path.ChangeExtension(mid, ".events.tsv")
 let descriptif (mid: string) = Path.ChangeExtension(mid, ".toml")
 
-/// Où est maintenant un fichier d'une œuvre : une œuvre validée (ou remise à valider) change de dossier, même
-/// pendant qu'elle attend dans la liste de lecture. Rend le chemin tel quel s'il existe ou reste introuvable.
+/// Le dossier des œuvres, à la racine de la banque : pieces/<compositeur>/<œuvre>/.
+let dossierDesOeuvres = "pieces"
+
+/// Un chemin de la banque sans son dossier du haut : « Vivaldi/Spring ».
+let sansHaut (chemin: string) = chemin.Substring(chemin.IndexOf '/' + 1)
+
+/// Où est maintenant un fichier d'une œuvre : une liste de lecture gardée peut dater d'avant le dossier unique. Rend le chemin tel
+/// quel s'il existe ou reste introuvable.
 let actuel (racine: string) (fichier: string) =
     if File.Exists fichier then fichier
     else
         let relatif = Path.GetRelativePath(racine, fichier).Replace('\\', '/')
-        [ "validated/", "to-validate/"; "to-validate/", "validated/" ]
-        |> List.tryPick (fun (de, vers) ->
-            if not (relatif.StartsWith de) then None
-            else
-                let c = Path.Combine(racine, vers + relatif.Substring de.Length)
-                if File.Exists c then Some c else None)
-        |> Option.defaultValue fichier
+        let c = Path.Combine(racine, dossierDesOeuvres, sansHaut relatif)
+        if (relatif.StartsWith "validated/" || relatif.StartsWith "to-validate/") && File.Exists c then c else fichier

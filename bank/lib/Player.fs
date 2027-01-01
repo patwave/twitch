@@ -1201,6 +1201,8 @@ type Seance =
       /// Ce qui devrait se jouer ensuite (fichier et sons choisis), sans rien retirer des files : ses plugins s'ouvrent d'avance.
       /// None : la suite de la liste.
       Ensuite: unit -> (string * Map<string, string>) option
+      /// Demandé avant chaque partition de la suite : vrai pour la passer (mise de côté depuis que la liste est faite).
+      Ecarter: string -> bool
       Sons: string -> Map<string, string>
       /// Mixage des voix (nomVoix → écarts), demandé avec les sons
       Dosages: string -> Map<string, Dosage>
@@ -2250,6 +2252,9 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         | Some partition -> if jouer true (aJouer partition, partition) then suite l
         | None ->
             match l with
+            | m :: reste when seance.Ecarter(snd m) ->
+                rang <- rang + 1
+                suite reste
             | m :: reste ->
                 apresCelui <- reste |> List.tryHead |> Option.map fst
                 if jouer false m then suite reste
@@ -2319,7 +2324,7 @@ let run racine partitions opts interactif lire publier =
             s.Split([| ',' |], StringSplitOptions.RemoveEmptyEntries)
             |> Array.map (fun c -> match c.Split '=' with [| v; son |] -> v.Trim(), son.Trim() | _ -> echouer 2 "--sound %s: expected <voice>=<sound>" c)
             |> Map.ofArray
-    runAvec { Relais = ignore; Inserer = (fun () -> None); Ensuite = (fun () -> None); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Vitesse = (fun _ -> None); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Gain = (fun _ _ -> 0.0); Record = fun _ _ -> "" } racine partitions opts interactif lire publier
+    runAvec { Relais = ignore; Inserer = (fun () -> None); Ensuite = (fun () -> None); Ecarter = (fun _ -> false); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Vitesse = (fun _ -> None); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Gain = (fun _ _ -> 0.0); Record = fun _ _ -> "" } racine partitions opts interactif lire publier
     // n sur le dernier morceau : personne ne prend la suite
     let texte k d = opts |> Map.tryFind k |> Option.defaultValue d
     endormir (texte "--host" "127.0.0.1") (int (texte "--port" "9000"))

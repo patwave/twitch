@@ -301,18 +301,18 @@ let main args =
                 do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
         })) |> ignore
 
-    // validation des morceaux dans la banque de ce poste : /api/bank, à part de /api/music qui peut aller au cerveau
+    // mettre un morceau de côté ou le reprendre, dans la banque de ce poste : /api/bank, à part de /api/music qui peut aller au cerveau
     let banque = Bank.start config
-    app.MapGet("/api/bank/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| canValidate = banque.IsSome |})) |> ignore
-    app.MapPost("/api/bank/status", route (fun ctx ->
+    app.MapGet("/api/bank/state", route (fun ctx -> ctx.Response.WriteAsJsonAsync {| canHold = banque.IsSome |})) |> ignore
+    app.MapPost("/api/bank/hold", route (fun ctx ->
         task {
             try
                 use! doc = JsonDocument.ParseAsync ctx.Request.Body
                 let r = doc.RootElement
-                let oeuvre, titre, valide = r.GetProperty("work").GetString(), r.GetProperty("title").GetString(), r.GetProperty("validated").GetBoolean()
+                let oeuvre, titre, deCote = r.GetProperty("work").GetString(), r.GetProperty("title").GetString(), r.GetProperty("held").GetBoolean()
                 match banque with
-                | None -> failwith "no bank to validate in on this machine (it must be a git repository)"
-                | Some b -> do! Task.Run(fun () -> b.Set(oeuvre, titre, valide))
+                | None -> failwith "no bank to write in on this machine (it must be a git repository)"
+                | Some b -> do! Task.Run(fun () -> b.Hold(oeuvre, titre, deCote))
                 do! ctx.Response.WriteAsJsonAsync {| ok = true |}
             with ex ->
                 ctx.Response.StatusCode <- 400
@@ -680,12 +680,12 @@ let main args =
             app.MapPost("/api/music/arrangements/keep", route (fun ctx ->
                 task {
                     use! doc = corps ctx
-                    do! voix ctx (fun () -> box (music.KeepVersion(entier doc "id" 0, texte doc "author")))
+                    do! voix ctx (fun () -> box (music.KeepArrangement(entier doc "id" 0, texte doc "author")))
                 })) |> ignore
-            app.MapPost("/api/music/arrangements/put-in-piece", route (fun ctx ->
+            app.MapPost("/api/music/arrangements/make-default", route (fun ctx ->
                 task {
                     use! doc = corps ctx
-                    do! voix ctx (fun () -> box (music.PutInPiece(entier doc "id" 0)))
+                    do! voix ctx (fun () -> box (music.MakeDefault(entier doc "id" 0)))
                 })) |> ignore
             app.MapGet("/api/music/arrangements", route (fun ctx -> voix ctx (fun () -> box (music.Arrangements())))) |> ignore
             app.MapGet("/api/music/schedule", route (fun ctx -> voix ctx (fun () -> box (music.Schedule())))) |> ignore

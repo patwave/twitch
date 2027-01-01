@@ -32,7 +32,7 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
   puis lance ce serveur au démarrage d'OBS, s'ils ne tournent pas déjà ; journal dans
   `$TMPDIR/music-server.log`.
 - **Dock** : *Docks > Docks de navigateur personnalisés*, `http://127.0.0.1:3000/music.html`. La banque
-  (filtrable, validés seulement par défaut), lecture d'une suite (`28-39 1 12`, `Winter`, mots-clés,
+  (filtrable), lecture d'une suite (`28-39 1 12`, `Winter`, mots-clés,
   comme `bank play`), pause, suivant, arrêt, volume général, morceau et mesure en cours.
 - **Partition** : source Navigateur d'OBS sur `http://127.0.0.1:9180` (mesure jouée surlignée), ivoire sur noir ;
   `http://127.0.0.1:9180/?theme=light` pour un papier crème. Au démarrage,
@@ -47,7 +47,7 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
   Elles viennent du serveur qui tient le chat (`server/README.md`) ; la ligne « Alert test » du dock en montre une fausse.
 - **Son** : source « Capture audio macOS » sur l'application Pd.
 - **La musique ne s'arrête pas** : au démarrage, la musique de fond part en boucle (mouvements dont la
-  partition est gravée, sinon les validés) ; une sélection jouée une fois enchaîne dessus ; une erreur de
+  partition est gravée, sinon tous ceux qui sont prêts) ; une sélection jouée une fois enchaîne dessus ; une erreur de
   lecture (Pd absent…) devient un silence de `SILENCE_SECONDS`, puis le mouvement suivant. Seul Stop fait taire.
 - **Onglets du dock** : *Stream* (serveur, délais, chat, thème, alertes), *Practice* (tempo, passages, partition) et *Sounds*
   (sons et mixage par voix). Lecture, volume et liste des morceaux restent toujours visibles ; un point rouge sur *Stream* signale un problème.
@@ -63,9 +63,13 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
   Les réglages d’une voix sont des boutons rotatifs, au dock comme dans l’atelier : une classe commune, `Knob` (`bank/cli/src/knob.js`, `knob.css`, `knob.svg`), posée sur un vrai `<input type="range">`.
   Le Moog ne joue qu'une note à la fois : il n'est proposé qu'aux voix sans accords (5 % de notes en accord au plus, `Midi.monophonique`), et le
   serveur le refuse ailleurs. Une version qui l'avait déjà sur une telle voix le garde.
-- **Validation** : dans la liste du dock, « Validate » valide un mouvement (décocher « validated » pour voir ceux qui
-  restent), « undo », sous la souris, le remet à valider. Comme `bank validate` : écrit dans la banque de ce poste, puis
+- **Mettre de côté** : un morceau est joué et demandé dès qu'il est prêt (version jouée, licence notée, un son par voix) ; s'il ne l'est
+  pas, la liste dit ce qui manque. « Hold », sous la souris, le met de côté : la musique de fond et le chat ne le jouent plus, même s'il
+  attendait déjà son tour ; « Release » le reprend. Le dock, lui, peut toujours le jouer. Comme `bank hold` : écrit dans la banque de ce poste, puis
   recopié chez le cerveau. Le commit dans la banque reste à faire. Le bouton n'apparaît que si la banque est un dépôt git.
+- **Orchestration par défaut** : « Make default », sous une version ou un essai, en fait celle que le morceau joue quand personne n'en a
+  choisi d'autre. Ses auteurs restent cités, au dock et sur le stream (`orchestrated_by` dans le descriptif). Seulement sur le poste qui a
+  le dépôt de la banque, quand son serveur joue cette banque (pas en suiveur).
 - **Relais** : le dock montre si le relais du serveur diffuse, et l'arrête ou le relance (Stop demande une
   confirmation : la chaîne passe hors ligne). Par SSH, avec `-x` (sans renvoi X11 : sinon `xauth` de
   XQuartz bloque la session et aucune commande ne part).
@@ -77,7 +81,7 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `GET /api/music/events` | le même état en SSE, à chaque changement |
 | `POST /api/music/play` | `{ "what": "28-39 1 12" }` : remplace la lecture en cours |
 | `POST /api/music/pause`, `/next`, `/stop` | pause / reprise, mouvement suivant, arrêt |
-| `POST /api/music/play-engraved` | en boucle, la musique de fond (mouvements à partition gravée, sinon validés) |
+| `POST /api/music/play-engraved` | en boucle, la musique de fond (mouvements prêts à partition gravée, sinon tous ceux qui sont prêts) |
 | `POST /api/music/volume` | `{ "value": 85 }` : volume général (0-100) |
 | `GET /api/music/voices` | voix d'un mouvement (`?movement=<fichier>`, sinon celui qui joue) dans une version (`&arrangement=<n>`, 0 : le morceau de la banque) : son d'origine, entendu, choisi, notes extrêmes ; sons du catalogue et leur étendue |
 | `POST /api/music/sound` | `{ "movement": "spring-2-largo.mid", "arrangement": 0, "voice": "solo:", "sound": "flute", "author": "Léo" }` : change une voix (`""` : son d'origine) ; c'est un essai, en mémoire seulement, que `arrangements/keep` enregistre. Au dock, « Keep » et « Discard » restent en haut de l'onglet Sounds tant qu'un essai attend ; « Discard » remet chaque voix comme dans la version de départ, et l'essai s'efface ; « Replace » garde l'essai à la place de la version dont il part, si on en est le seul auteur. « Arrangements » liste toutes les versions gardées |
@@ -85,9 +89,9 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `POST /api/music/speed` | `{ "value": 80 }` : tempo du mouvement joué, en % (50 à 150) ; gardé quand il se rejoue ou qu'un passage tourne en boucle, le morceau suivant reprend le sien (100, ou celui gardé avec l'arrangement), jamais enregistré. Les coups d'archet restent ceux du tempo normal |
 | `POST /api/music/live-tuning` | `{ "on": false }` : autorise ou bloque le réglage en direct par les auteurs (case « Live tuning by authors » du dock, gardée d'un démarrage à l'autre) ; bloquer remet le morceau qui passe comme il est enregistré. `state` donne `liveTuning` et `liveAuthor` |
 | `GET /api/music/tempos?movement=spring-1-allegro.mid` | indications de tempo telles qu'on les entend : mesure, temps, texte, valeur dans la battue de la mesure, écrite ou non dans le descriptif (`own`) |
-| `POST /api/music/tempos` | `{ "movement", "marks": [{ "bar": 28, "beat": 1, "bpm": 106 }] }` : écrit ces `[[tempo]]` dans un morceau pas encore validé et refait sa version jouée ; `bpm` `null` rend la mesure à la partition. En cas d'écart à la relecture, rien n'est changé |
-| `POST /api/music/arrangements/keep` | `{ "id", "author" }` : garde l'essai. Morceau pas encore validé, sur le poste où est le dépôt de la banque : écrit dans son descriptif, sans signature. Sinon il devient un arrangement signé et entre dans la playlist (sauf s'il joue déjà) |
-| `POST /api/music/arrangements/put-in-piece` | `{ "id" }` : écrit cette version dans un morceau déjà validé, qui le reste (poste où est le dépôt de la banque, tempo inchangé). Les autres versions du morceau gardent leurs sons et leur mixage ; celle-ci s'en va si elle vient du dock, reste si elle est à un spectateur |
+| `POST /api/music/tempos` | `{ "movement", "marks": [{ "bar": 28, "beat": 1, "bpm": 106 }] }` : écrit ces `[[tempo]]` dans un morceau et refait sa version jouée ; `bpm` `null` rend la mesure à la partition. En cas d'écart à la relecture, rien n'est changé |
+| `POST /api/music/arrangements/keep` | `{ "id", "author" }` : garde l'essai : il devient un arrangement signé et entre dans la playlist (sauf s'il joue déjà) |
+| `POST /api/music/arrangements/make-default` | `{ "id" }` : cette version, ou cet essai, devient l'orchestration par défaut du morceau ; ses auteurs restent cités (poste où est le dépôt de la banque, tempo inchangé). Les autres versions du morceau gardent leurs sons et leur mixage ; celle-ci s'en va si elle vient du dock, reste si elle est à un spectateur |
 | `POST /api/music/reverb` | `{ "movement", "arrangement", "change", "author", "preview" }` : la réverbération de toutes les voix, de `change` en plus ou en moins (sur 127) ; les écarts entre les voix restent |
 | `POST /api/music/echo` | `{ "movement", "arrangement", "type", "time", "feedback", "mix", "author" }` : l'écho de toutes les voix qui en ont, chaque champ facultatif : type (0 digital, 1 analogique, 2 à bande), durée (`"1/8d"` : une division, d pointée, t triolet ; `"350"` : des ms, de 30 à 3000), feedback (0 à 90 %), niveau (0 à 100 %) |
 | `GET /api/music/arrangements` | arrangements signés (auteurs, origine, crédits, nombre de lectures), playlist, et l'essai en cours (`trial`, `null` s'il n'y en a pas) |
@@ -210,7 +214,7 @@ En résumé : `dotnet run` dans un terminal (ou `bash scripts/start-live.sh` qui
 | `MUSIC_AUTOSTART` | `false` : pas de musique de fond au démarrage (défaut `true`) |
 | `MUSIC_BRAIN` | Séance avec un cerveau distant (ex. `ws://127.0.0.1:3100/api/music/session`) : ce serveur devient suiveur, son Pd joue ce que joue le cerveau, à la même mesure, et le dock parle au cerveau à travers lui. Vide : ce serveur est le cerveau |
 | `MUSIC_TUNNEL` | Suiveur : tunnel SSH vers le cerveau, ouvert et rouvert tout seul (argument de `ssh -L`, ex. `3100:127.0.0.1:3000`, vers `RELAY_SSH`) |
-| `MUSIC_BRAIN_BANK` | Suiveur : dossier de la copie de la banque chez le cerveau, sur l'hôte `RELAY_SSH` (défaut `stream-midi`), où le dock recopie une œuvre validée |
+| `MUSIC_BRAIN_BANK` | Suiveur : dossier de la copie de la banque chez le cerveau, sur l'hôte `RELAY_SSH` (défaut `stream-midi`), où le dock recopie une œuvre mise de côté ou reprise |
 | `MUSIC_SYNC_WAIT` | Cerveau : attente maximale des suiveurs avant un départ commun, en secondes (défaut 5) ; un suiveur plus lent rejoint en cours de route |
 | `MUSIC_MONITOR` | Cerveau : `true` pour mesurer la charge du serveur et les décrochages du son de Pd, montrés dans le dock (Linux seulement ; défaut `false`) |
 | `RELAY_SSH` | Hôte SSH du relais du stream (`opc@…`), pour le bouton Stop/Start du dock ; vide = pas de bouton |

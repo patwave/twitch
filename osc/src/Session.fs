@@ -448,6 +448,7 @@ let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) 
             { Relais = ignore
               Inserer = fun () -> None   // le cerveau dit tout ce qui se joue
               Ensuite = fun () -> None
+              Ecarter = fun _ -> false
               Sons = fun _ -> sons
               Dosages = fun _ -> l.Dosages
               Vitesse = fun _ -> None   // suivi() reprend celle de la lecture

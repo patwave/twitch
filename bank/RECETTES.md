@@ -46,8 +46,8 @@ Le titre, l'instrumentation et la licence sont dans l'en-tête du `.ly` (`mutopi
 ## 3. Acquérir et préparer
 
 ```sh
-GITHUB_TOKEN=$(gh auth token) dotnet fsi ~/repo/twitch/bank/acquire.fsx ftp/<chemin> to-validate/<Compositeur>/<Œuvre>
-bank prepare $PWD/to-validate/<Compositeur>/<Œuvre> <préfixe>        # préfixe en minuscules : carmen-prelude
+GITHUB_TOKEN=$(gh auth token) dotnet fsi ~/repo/twitch/bank/acquire.fsx ftp/<chemin> pieces/<Compositeur>/<Œuvre>
+bank prepare $PWD/pieces/<Compositeur>/<Œuvre> <préfixe>        # préfixe en minuscules : carmen-prelude
 ```
 
 C'est bon quand `prepare` finit par `prepare OK`. Sinon, selon le message :
@@ -110,7 +110,7 @@ La forme d'abord : `dotnet fsi ~/repo/twitch/bank/form.fsx $PWD/<préfixe>-1.eve
 les reprises du matériau (`= n`), la note la plus aiguë et les indications.
 
 En tête :
-- `status = "to-validate"`, `title`, `composer`, `catalog`, `key` (lire l'armure : `grep '\\key' source/*.ly`),
+- `title`, `composer`, `catalog`, `key` (lire l'armure : `grep '\\key' source/*.ly`),
   `time_signature`, `bars` (dernière mesure qui a des notes), `rubato`, `hall`, `description`, `tags`, `mood`,
   `styles` (un ou plusieurs noms de `styles.toml`, à la racine de la banque ; un style qui manque s'y ajoute, `bank doctor` signale les inconnus).
 - `[rights]` : `composer_death`, `sequence_license`, `credit` (source Mutopia avec son numéro, saisie, licence, sons).

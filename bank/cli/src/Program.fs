@@ -54,9 +54,10 @@ let aide = """bank — the stream's music bank
                                 runs in the foreground; other options go to Pd (-audiodev 2…)
   bank vst-clean                remove vstplugin~'s search caches (found and ignored plugins)
   bank doctor                   descriptions, sounds, events, played versions, duration vs target
-  bank validate <what>          mark movements as validated (numbers, works or keywords, as for
-                                play); a work moves to validated/ once all its movements are
-  bank unvalidate <what>        back to to-validate (the work moves back to to-validate/)
+  bank hold <what>              set movements aside (numbers, works or keywords, as for play):
+                                neither the background music nor the chat plays them
+  bank release <what>           play them again; a movement is ready as soon as nothing is
+                                missing (played version, license, a sound for each voice)
   bank dump <what> [--score]    MIDI probe: tracks, channels, programs, controllers, meta events
                                 <what>: as for play, or MIDI files
   bank markers <what> [--score] [--tempo]
@@ -321,40 +322,33 @@ let run racine (args: string list) =
                 faits <- faits + 1
     printfn "%s" (if faits = 0 then vert "everything is up to date" else sprintf "%d step(s) redone" faits)
 
-// ── validate / unvalidate ───────────────────────────────────────────────────────────────────────
+// ── hold / release ──────────────────────────────────────────────────────────────────────────────
 
-/// Passe les mouvements désignés au statut voulu ("validated" ou "to-validate"), puis range chaque
-/// œuvre concernée : dans validated/ quand tous ses mouvements sont validés, sinon dans to-validate/.
-let valider racine (statut: string) (quoi: string list) =
+/// Met des mouvements de côté (ni joués ni demandés), ou les reprend.
+let mettreDeCote racine (deCote: bool) (quoi: string list) =
     if quoi.IsEmpty then failwith "what? numbers, works or keywords, as for play"
     let choisis = designer racine quoi
-    if statut = "validated" then
-        let graves = Validation.problemes racine choisis
-        if not graves.IsEmpty then
-            for c in graves do eprintfn "  %s %-34s %s" (rouge "✗") c.Ou c.Quoi
-            failwith "not validated: fix these first (bank run, bank doctor)"
-    let r = Validation.appliquer racine statut choisis
+    let changes = Hold.appliquer deCote choisis
+    let apres = Doctor.mouvementsDe racine
     for m in choisis do
-        if m.Statut = statut then printfn "  %3d  %s: already %s" m.Numero m.Titre statut
-        else printfn "  %3d  %s → %s" m.Numero m.Titre (if statut = "validated" then vert statut else jaune statut)
-    for avant, apres in r.Deplacees do printfn "  %s → %s" avant (gras apres)
-    let tous = Doctor.mouvementsDe racine
-    let valide = tous |> List.filter (fun m -> m.Statut = "validated") |> List.sumBy (fun m -> m.Duree)
-    printfn "\nvalidated: %s of %s target; commit in the bank when you are done" (Etapes.formatDuree valide) (Etapes.formatDuree (2.0 * 3600.0))
+        let la = apres |> List.find (fun x -> x.Mid = m.Mid)
+        let etat = if la.Pret then vert "ready" else jaune la.Manque
+        printfn "  %3d  %s: %s%s" m.Numero m.Titre (if List.contains m changes then "" else "already ") etat
 
 // ── doctor ──────────────────────────────────────────────────────────────────────────────────────
 
-let objectif = 2.0 * 3600.0   // deux heures de musique validée avant le premier stream
+let objectif = 2.0 * 3600.0   // deux heures de musique prête avant le premier stream
 
 let doctor racine =
     let ms = Doctor.mouvementsDe racine
     let constats = Doctor.diagnostiquer racine ms
     for c in constats |> List.sortBy (fun c -> not c.Grave, c.Ou) do
         printfn "  %s %-34s %s" (if c.Grave then rouge "✗" else jaune "·") c.Ou c.Quoi
-    let valide = ms |> List.filter (fun m -> m.Statut = "validated") |> List.sumBy (fun m -> m.Duree)
-    let total = ms |> List.sumBy (fun m -> m.Duree)
-    printfn "\nvalidated: %s of %s target (%.0f %%); to validate: %s"
-        (Etapes.formatDuree valide) (Etapes.formatDuree objectif) (100.0 * valide / objectif) (Etapes.formatDuree (total - valide))
+    let prets, autres = ms |> List.partition (fun m -> m.Pret)
+    let pret = prets |> List.sumBy (fun m -> m.Duree)
+    for m in autres do printfn "  %s %-34s not ready: %s" (jaune "·") (Path.GetFileNameWithoutExtension m.Mid) m.Manque
+    printfn "\nready: %d of %d movements, %s of %s target (%.0f %%)"
+        prets.Length ms.Length (Etapes.formatDuree pret) (Etapes.formatDuree objectif) (100.0 * pret / objectif)
     let graves = constats |> List.filter (fun c -> c.Grave) |> List.length
     printfn "%s" (if graves = 0 then vert "nothing serious" else rouge (sprintf "%d problem(s)" graves))
     if graves > 0 then exit 1
@@ -487,8 +481,8 @@ let main argv =
                     0
                 | [ nom ] -> if Trame.verifier racine nom > 0 then 1 else 0
                 | _ -> eprintfn "bank program [<program>]"; 2
-            | "validate" -> valider racine "validated" reste; 0
-            | "unvalidate" -> valider racine "to-validate" reste; 0
+            | "hold" -> mettreDeCote racine true reste; 0
+            | "release" -> mettreDeCote racine false reste; 0
             | _ -> eprintfn "unknown command: %s\n\n%s" cmd aide; 2
     with e ->
         eprintfn "%s" (rouge e.Message)

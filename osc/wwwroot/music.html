@@ -38,13 +38,13 @@
     li .num { width: 2.2em; text-align: right; color: #a0a0aa; flex: none; }
     li .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     li .d { color: #a0a0aa; flex: none; }
-    li.todo .t { color: #a0a0aa; }
+    li.aside .t { color: #a0a0aa; }
     #bank li.piece { flex-wrap: wrap; } #bank li.piece .t { min-width: 0; flex-basis: 0; }
     li .refused { flex-basis: 100%; color: #ff7b72; font-size: 12px; white-space: normal; }
     li button { flex: none; padding: 0 8px; font-size: 11px; line-height: 18px; }
-    li.todo button { background: #2e8b57; } li.todo button:hover { background: #267a4b; }
-    /* remettre à valider : discret, seulement sous la souris */
-    li:not(.todo) button { visibility: hidden; } li:not(.todo):hover button { visibility: visible; }
+    li .missing { flex-basis: 100%; color: #a0a0aa; font-size: 12px; white-space: normal; }
+    /* mettre de côté : discret, seulement sous la souris */
+    li:not(.aside) button { visibility: hidden; } li:not(.aside):hover button, li:not(.aside) button:focus-visible { visibility: visible; }
     /* onglets */
     .tabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 2px solid #3c3f4a; }
     .tabs button { background: none; color: #a0a0aa; border-radius: 5px 5px 0 0; }
@@ -227,7 +227,7 @@
       </div>
       <div id="voices"></div>
       <div class="credits" id="credits"></div>
-      <button class="wide" id="putinpiece" title="Writes these sounds and settings in the piece itself, which stays validated" hidden>↧ Put into the piece</button>
+      <button class="wide" id="makedefault" title="This version becomes the way the piece sounds when nobody chose another one. Its authors stay credited" hidden>★ Make default</button>
       <label class="field" id="keywordsrow" title="Words people can type to find and play this version">Keywords <input type="text" id="keywords" maxlength="200" placeholder="spooky, night, circus"></label>
       <div class="row" style="margin:8px 0 0">
         <button class="primary" id="switchsounds" title="The music goes on, in this version, from a coming bar">⇄ Switch to it now</button>
@@ -248,8 +248,7 @@
   <div class="row">
     <input type="text" id="filter" placeholder="Filter: title, work, style, arranger">
     <select id="style" title="Only this style, and the ones that come from it" hidden></select>
-    <label><input type="checkbox" id="validated" checked> validated</label>
-    <span class="d" id="todocount" style="color:#a0a0aa;font-size:11px"></span>
+    <span class="d" id="asidecount" style="color:#a0a0aa;font-size:11px"></span>
   </div>
   <ul id="bank"></ul>
 
@@ -304,7 +303,7 @@ function renderState() {
     const title = s.title.includes(' — ') ? s.title.split(' — ') : ['', s.title];
     html = `<div class="title">${esc(title[1])}</div>` +
            `<div class="meta">${esc([s.composer, title[0]].filter(Boolean).join(" — "))}</div>` +
-           (s.signature ? `<div class="signature">A${s.arrangement} · ${esc(s.signature)}</div>` : '') +
+           (s.signature ? `<div class="signature">${s.arrangement ? `A${s.arrangement} · ` : 'Default, '}${esc(s.signature)}</div>` : '') +
            (isTrial(s.arrangement) ? '<div class="signature">Trial, not saved</div>' : '') +
            (herePassage(s) ? `<div class="intent">Passage ${passagesFor(s.movement).passages.indexOf(herePassage(s)) + 1} / ${passagesFor(s.movement).passages.length}: ${esc(herePassage(s).intent || herePassage(s).tags.join(', '))}</div>` : '') +
            (s.bars ? `<div class="mode">${s.loopRank ? '⟳ in a loop, ' : ''}${s.bars.endsWith('-') ? `chosen by words: from bar ${parseInt(s.bars)} to the end` : `this passage only, bars ${esc(s.bars.replace('-', '–'))}`}</div>` : '') +
@@ -460,7 +459,7 @@ function renderTempos() {
     return `<div class="mark"><span class="where">${markWhere(m)}</span><span class="what" title="${esc(m.name)}">${what}${m.gradual ? ' (gradual)' : ''}</span>` +
       `<span class="unit">${UNITS[m.unit] || esc(m.unit)} =</span>` + (!tempos.canKeep ? `<b>${m.bpm}</b>` : `<input type="text" inputmode="decimal" data-mark="${key}" value="${m.bpm}">` +
       `<button data-dropmark="${key}" ${m.own ? '' : 'class="none" disabled'} title="This tempo was set by hand. Remove it: the tempo the score gives comes back">✕</button>`) + `</div>`;
-  }).join('') + (tempos.canKeep ? '' : '<div class="credits">This piece is validated, so its tempos are locked. To change them, click “undo” next to it in the list of pieces below, then validate it again.</div>');
+  }).join('') + (tempos.canKeep ? '' : '<div class="credits">Tempos are changed on the computer that holds the bank.</div>');
   const again = typing && document.querySelector(`[data-mark="${typing}"]`);
   if (again) { again.value = typed; again.focus(); }
   $('tempoadd').hidden = !tempos.canKeep;
@@ -669,23 +668,22 @@ function renderVoices() {
   $('keywordsrow').hidden = !shown;
   // toujours là, même quand la musique est passée à un autre morceau : l'essai attend sous son nom
   const kept = toKeep(), away = kept && kept.movement !== voices.movement;
-  const inPiece = !!voices.inPiece && !away;   // pas encore validé : garder écrit dans le morceau, sans signature
   $('keepsounds').disabled = !kept;
   $('discardsounds').hidden = !kept;
   renderReplace();
   renderVersions();
   $('discardsounds').disabled = discarding;
-  $('author').hidden = inPiece;
-  $('keepsounds').textContent = away ? `✓ Keep the trial of ${titleOf(kept.movement)}` : inPiece ? '✓ Keep in the piece' : '✓ Keep this version';
-  $('keepsounds').title = !kept ? 'Change a sound or a setting first: there is nothing to keep yet' : inPiece ? 'Writes these sounds and settings in the piece itself; they are validated with it' : 'Saves this trial as a signed version and adds it to the playlist';
-  $('putinpiece').hidden = !voices.locked || !voices.arrangement;
+  $('keepsounds').textContent = away ? `✓ Keep the trial of ${titleOf(kept.movement)}` : '✓ Keep this version';
+  $('keepsounds').title = !kept ? 'Change a sound or a setting first: there is nothing to keep yet' : 'Saves this trial as a signed version and adds it to the playlist';
+  $('makedefault').hidden = !voices.canMakeDefault || !voices.arrangement;
   if (shown && document.activeElement !== $('keywords')) $('keywords').value = shown.keywords.join(', ');
   // le morceau montré est celui qui joue, dans une autre version ou avec des changements pas encore entendus : on y passe sans l'arrêter
   const here = !!(state && state.playing && state.movement.replace('.played.mid', '.mid') === voices.movement);
   const unheard = voices.voices.some(v => v.playing && (v.playing !== (v.chosen || v.sound) || [...KNOBS, ...PLAYING].some(k => v.heard[k.key] !== v.mix[k.key]) || ['echoType', 'echoTime', 'echoFeedback', 'echoMix'].some(k => v.heard[k] !== v.mix[k]) || JSON.stringify(v.heard.tone || null) !== JSON.stringify(v.mix.tone || null)));
   $('switchsounds').hidden = !(here && (unheard || state.arrangement !== voices.arrangement));
   $('switchsounds').textContent = here && voices.arrangement && state.arrangement === voices.arrangement ? '⇄ Hear the changes now' : '⇄ Switch to it now';
-  $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: keep it or discard it.' : !shown ? '' :
+  $('credits').innerHTML = isTrial(voices.arrangement) ? 'Trial, not saved: keep it, make it the default, or discard it.' :
+    !shown ? ((voices.orchestratedBy || []).length ? `Default orchestration by ${esc(voices.orchestratedBy.join(' · '))}` : '') :
     `Credits: ${esc(shown.credits.join(' · '))}` + (shown.from ? ` · made from A${shown.from}` : '') + (shown.speed && shown.speed !== 100 ? ` · tempo ${shown.speed} %` : '') +
     '<br>A change starts a trial from this version.';
   if ($('arranging').contains(document.activeElement) && document.activeElement.tagName === 'SELECT' || dragging) { missed = true; return; }   // une liste ouverte, un curseur tenu : rien ne bouge sous la souris
@@ -732,12 +730,12 @@ const showSounds = soundPicker({
 });
 // Mixage d'une voix : niveau (dB, autour de l'équilibre du morceau), envoi vers la salle, place. On l'entend pendant qu'on tire le
 // curseur (si c'est la version qui joue), et il s'enregistre quand on le lâche. Le serveur reçoit des écarts avec l'origine.
-// Ce que le morceau a déjà gardé : un synthé montre son vrai niveau, morceau validé ou non, et va donc toujours jusqu'à +6 dB.
-const keptLevel = v => (v.synth ? v.balance : v.kept) || 0;
+// Ce que le morceau a déjà gardé : un synthé montre son vrai niveau, et va donc toujours jusqu'à +6 dB.
+const keptLevel = v => (v.synth && v.balance) || 0;
 const KNOBS = [
   { key: 'level', name: 'Volume', min: -24, max: () => 6, base: keptLevel,   // plage fixe : un même volume est toujours au même endroit
     stop: v => keptLevel(v) + Math.max(v.top, v.mix.level),   // un son déjà fort s'arrête avant le bout
-    title: 'Volume. For a synth, or in a piece not validated yet, 0 dB is the sound as the catalog has it, so what you kept stays shown; otherwise, 0 dB is the balance of the piece',
+    title: 'Volume. For a synth, 0 dB is the sound as the catalog has it; otherwise, 0 dB is the balance of the piece',
     text: d => (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d) + ' dB' },
   { key: 'reverb', name: 'Reverb', min: 0, max: () => 127, base: v => v.reverb, title: 'How much of the hall: close to far', text: n => Math.round(n / 1.27) + ' %' },
   { key: 'pan', name: 'Balance', min: -100, max: () => 100, base: v => v.pan, title: 'Left to right', text: n => n === 0 ? 'center' : (n < 0 ? 'L ' : 'R ') + Math.abs(n) },
@@ -1016,8 +1014,8 @@ function keepTrial(old) {
   const kept = toKeep();
   if (!voices || !kept) return;
   const away = kept.movement !== voices.movement;
-  if ((away || !voices.inPiece) && !$('author').value.trim()) { showError('Sign first: who is arranging?'); $('author').focus(); return; }
-  const movement = voices.movement, inPiece = voices.inPiece && !away;
+  if (!$('author').value.trim()) { showError('Sign first: who is arranging?'); $('author').focus(); return; }
+  const movement = voices.movement;
   keepResult = null; renderKeep();
   return post('arrangements/keep', { id: kept.id, author: $('author').value }).then(async v => {
     if (!v || !v.voices) {
@@ -1033,7 +1031,7 @@ function keepTrial(old) {
       return;
     }
     voicesAsked++;
-    keepResult = { movement, arrangement: v.arrangement, text: inPiece ? '✓ Saved in the piece' : saved };
+    keepResult = { movement, arrangement: v.arrangement, text: saved };
     selected = movement; showVoices(v);
     loadArrangements();
   });
@@ -1086,20 +1084,20 @@ $('discardsounds').onclick = async () => {
   keepResult = { movement: voices.movement, arrangement: voices.arrangement, failed: !!failed, text: failed ? '✕ Not discarded: ' + failed : '✓ Trial discarded' };
   await loadArrangements();
 };
-$('putinpiece').onclick = () => {
+$('makedefault').onclick = () => {
   if (!voices || !voices.arrangement) return;
   const a = arrangement(voices.arrangement), movement = voices.movement;
   const name = a ? `A${a.id}` : 'this trial';
-  if (!confirm(`Write ${name} in "${shortTitle(voices.title)}"? The original changes and stays validated.` + (a && a.viewer ? '' : ` ${a ? name : 'The trial'} then goes away: it is the original.`))) return;
+  if (!confirm(`Make ${name} the default of "${shortTitle(voices.title)}"? It replaces the sounds the piece has now.` + (a && a.viewer ? '' : ` ${a ? name : 'The trial'} then leaves the list: it is the default.`))) return;
   keepResult = null; renderKeep();
-  post('arrangements/put-in-piece', { id: voices.arrangement }).then(v => {
+  post('arrangements/make-default', { id: voices.arrangement }).then(v => {
     if (!v || !v.voices) {
-      keepResult = { movement, failed: true, text: '✕ Not written: ' + (v && v.error || 'no answer from the server') };
+      keepResult = { movement, failed: true, text: '✕ Default not changed: ' + (v && v.error || 'no answer from the server') };
       renderKeep();
       return;
     }
     voicesAsked++;
-    keepResult = { movement, arrangement: 0, text: '✓ Written in the piece, still validated' };
+    keepResult = { movement, arrangement: 0, text: '✓ This is now the default' };
     version = 0; selected = movement; showVoices(v);
     loadArrangements();
   });
@@ -1118,44 +1116,41 @@ fetch('/api/stage').then(r => r.json()).then(s => { scorePort = s.scorePort; ren
 const showBank = pieceTree($('bank'), 'folders');
 function renderBank() {
   const words = plain($('filter').value).split(/\s+/).filter(Boolean);
-  const onlyValidated = $('validated').checked;
   const current = state && state.movement ? state.movement : '';
   const pieces = [];
   for (const m of bank) {
-    // le mouvement qui joue reste toujours dans la liste, même à valider sous le filtre « validated »
     const isCurrent = state && state.title && state.title.endsWith(m.title);
-    if (onlyValidated && m.status !== 'validated' && !isCurrent) continue;
     // on retrouve aussi un morceau par ses arrangeurs
     const own = arrangements.filter(a => a.movement === m.file);
     const hay = plain(m.work + ' ' + (m.composer || '') + ' ' + (m.group || '') + ' ' + m.title + ' ' + m.number + ' ' + (m.styleWords || '') + ' ' + own.flatMap(a => ['a' + a.id, ...a.credits, ...a.keywords]).join(' '));
     if (!ofStyle($('style'), m) || !words.every(w => hay.includes(w))) continue;
-    const w = m.work.replace(/^(validated|to-validate)\//, '');
+    const w = m.work.replace(/^[^/]*\//, ''), held = m.status === 'held', aside = held || m.status === 'incomplete';   // aside : ni joué ni demandé
     const template = document.createElement('template');
-    const line = () => { template.innerHTML = `<li data-n="${m.number}" class="${m.status === 'validated' ? '' : 'todo'} ${isCurrent ? 'current' : ''}">` +
+    const line = () => { template.innerHTML = `<li data-n="${m.number}" class="${aside ? 'aside' : ''} ${isCurrent ? 'current' : ''}">` +
             `<span class="num">${m.number}</span><span class="t" title="${esc(m.title)}">${esc(m.short || m.title)}</span>${own.length ? `<span class="arr" title="Click, then choose one in Version">${own.length} arranged version${own.length > 1 ? 's' : ''}</span>` : ''}<span class="d">${duration(m.duration)}</span>` +
             (scorePort ? `<a class="score" target="_blank" rel="noopener" href="http://127.0.0.1:${scorePort}/?read=${encodeURIComponent(m.file)}" title="Read the score, without playing it, in the score page already open; Cmd-click: in another one">Score</a>` : '') +
-            (!canValidate ? '' : m.status === 'validated'
-              ? `<button data-to="0" ${saving ? 'disabled' : ''} title="Back to validate: out of the chat and of the background music">undo</button>`
-              : `<button data-to="1" ${saving ? 'disabled' : ''} title="Validate: the chat and the background music can play it">${saving === m.number ? '…' : 'Validate'}</button>`) + (refused && refused.file === m.file ? `<div class="refused" role="alert">${esc(refused.text)}</div>` : '') + `</li>`; return template.content.firstElementChild; };
+            (!canHold ? '' : held
+              ? `<button data-held="0" ${saving ? 'disabled' : ''} title="The chat and the background music can play it again">${saving === m.number ? '…' : 'Release'}</button>`
+              : `<button data-held="1" ${saving ? 'disabled' : ''} title="Set it aside: the chat and the background music stop playing it">${saving === m.number ? '…' : 'Hold'}</button>`) +
+            (aside && !held && m.missing ? `<div class="missing">Not ready: ${esc(m.missing)}</div>` : '') + (refused && refused.file === m.file ? `<div class="refused" role="alert">${esc(refused.text)}</div>` : '') + `</li>`; return template.content.firstElementChild; };
     // un cerveau d'avant ce rangement ne donne que le dossier
     pieces.push({ composer: m.composer || w.split('/')[0], group: m.group || '', current: isCurrent, line });
   }
   showBank(pieces, words.length > 0 || !!$('style').value);
-  const todo = bank.filter(m => m.status !== 'validated').length;
-  $('todocount').textContent = todo ? `${todo} to validate` : '';
+  const count = s => bank.filter(m => m.status === s).length;
+  $('asidecount').textContent = [[count('held'), 'on hold'], [count('incomplete'), 'not ready']].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(', ');
 }
 
-// validation : écrite dans la banque de ce poste, puis recopiée sur le serveur (quelques secondes)
-let canValidate = false, saving = 0, refused = null;   // refused : le refus, montré sous le morceau ; en haut du dock il ne se verrait pas
+// mise de côté : écrite dans la banque de ce poste, puis recopiée sur le serveur (quelques secondes)
+let canHold = false, saving = 0, refused = null;   // refused : le refus, montré sous le morceau ; en haut du dock il ne se verrait pas
 const loadBank = () => fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; fillStyles($('style'), 'All styles', bank); renderBank(); });
 $('style').onchange = renderBank;
-fetch('/api/bank/state').then(r => r.json()).then(s => { canValidate = s.canValidate; renderBank(); }).catch(() => {});
-function setStatus(m, validated) {
-  if (saving || (!validated && !confirm(`Put "${m.title}" back to validate?`))) return;
+fetch('/api/bank/state').then(r => r.json()).then(s => { canHold = s.canHold; renderBank(); }).catch(() => {});
+function setHeld(m, held) {
+  if (saving || (held && !confirm(`Put "${m.title}" on hold? The chat and the background music stop playing it.`))) return;
   saving = m.number; refused = null; renderBank();
-  fetch('/api/bank/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ work: m.work, title: m.title, validated }) })
+  fetch('/api/bank/hold', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ work: m.work, title: m.title, held }) })
     .then(r => r.json()).then(j => { if (j.error) refused = { file: m.file, text: j.error };
-      if (voices && voices.movement === m.file) { loadVoices(m.file); loadTempos(m.file); }   // verrouillé ou non, le morceau montré le dit tout de suite
       return loadBank(); })
     .catch(e => { refused = { file: m.file, text: String(e) }; }).finally(() => { saving = 0; renderBank(); });
 }
@@ -1172,7 +1167,7 @@ $('bank').addEventListener('click', e => {
   const li = e.target.closest('li[data-n]');
   if (!li) return;
   const button = e.target.closest('button');
-  if (button) { setStatus(bank.find(m => m.number === Number(li.dataset.n)), button.dataset.to === '1'); return; }
+  if (button) { setHeld(bank.find(m => m.number === Number(li.dataset.n)), button.dataset.held === '1'); return; }
   if (loopAll) setLoopAll(false);   // choisir des morceaux, c'est revenir à la sélection
   const what = $('what');
   // des mots et un numéro ne se mélangent pas : le numéro les remplace
@@ -1259,7 +1254,6 @@ $('tempo').addEventListener('dblclick', () => sendTempo(100));
 $('volume').addEventListener('input', e => { volumeDragging = true; $('volval').textContent = e.target.value; });
 $('volume').addEventListener('change', e => { volumeDragging = false; post('volume', { value: Number(e.target.value) }); });
 $('filter').addEventListener('input', renderBank);
-$('validated').addEventListener('change', renderBank);
 
 loadBank().catch(() => showError('Music is off on the server (bank not found)'));
 

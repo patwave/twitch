@@ -31,8 +31,8 @@ bank play 1 --marker A          # seulement la partie A (jusqu'au repère suivan
 bank status                     # à jour, périmé, retouché à la main
 bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
 bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
-bank validate 1-3               # valide des mouvements, tels qu'on les a entendus ; l'œuvre passe dans validated/ quand tous le sont
-bank unvalidate 2               # retour à valider (l'œuvre revient dans to-validate/)
+bank hold 12                    # met un mouvement de côté : ni la musique de fond ni le chat ne le jouent ; bank release 12 le reprend
+                                # sinon, il est prêt dès qu'il a une version jouée, une licence notée et un son par voix (bank doctor dit ce qui manque)
 bank info 26                    # ce que dit le descriptif : description, programme, voix, passages (repère, mesures, intention)
 bank play 17 --passage 2        # un passage de bank info (son rang ou son repère, ou 2-4) ; --bars 5-27 : des mesures
 bank list chasse                # mouvements trouvés, et sous chacun les passages où sont les mots
@@ -54,10 +54,10 @@ ou le dépôt voisin `../stream-midi`.
 ## Acquérir une œuvre Mutopia
 
 ```sh
-dotnet fsi bank/acquire.fsx ftp/VivaldiA/O8/spring <banque>/to-validate/Vivaldi/Spring   # source, références, provenance
-dotnet fsi bank/prepare.fsx <banque>/to-validate/Vivaldi/Spring spring                # conversion, compilation, comparaison, patch
-dotnet fsi bank/build.fsx <banque>/to-validate/Vivaldi/Spring                        # doit être conforme
-dotnet fsi bank/markers.fsx <banque>/to-validate/Vivaldi/Spring/*.mid                     # repères en mesures, pour le descriptif
+dotnet fsi bank/acquire.fsx ftp/VivaldiA/O8/spring <banque>/pieces/Vivaldi/Spring   # source, références, provenance
+dotnet fsi bank/prepare.fsx <banque>/pieces/Vivaldi/Spring spring                # conversion, compilation, comparaison, patch
+dotnet fsi bank/build.fsx <banque>/pieces/Vivaldi/Spring                        # doit être conforme
+dotnet fsi bank/markers.fsx <banque>/pieces/Vivaldi/Spring/*.mid                     # repères en mesures, pour le descriptif
 ```
 
 Contrôleurs : `mididump.fsx` liste ceux de chaque piste. Un CC 91 (reverb) est jeté par le lecteur ;
@@ -79,7 +79,7 @@ outils en font une version jouée, `<mouvement>.played.mid`, d'après ce que veu
 de la partition et la table de référence `interpretation.toml` (racine de la banque) :
 
 ```sh
-dotnet fsi bank/interpret.fsx <banque>/to-validate/Vivaldi/Summer      # les quatre, dans l'ordre
+dotnet fsi bank/interpret.fsx <banque>/pieces/Vivaldi/Summer      # les quatre, dans l'ordre
 dotnet fsi bank/interpret.fsx <œuvre> --skip phrase,ornaments        # pour écouter l'effet de chacun
 ```
 
@@ -248,7 +248,7 @@ volume = 90          # absent = 100
 ```
 
 Ces deux clés ne comptent pas dans les empreintes : les changer ne rend pas l'interprétation périmée. Une fois
-les réglages enregistrés, `bank validate`.
+les réglages enregistrés, rien d'autre à faire : le morceau les joue à sa prochaine lecture.
 
 ## Analyser
 

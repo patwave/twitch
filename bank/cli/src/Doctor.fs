@@ -13,11 +13,17 @@ type Mouvement =
       Mid: string
       Titre: string
       Compositeur: string      // champ composer du descriptif, "" s'il manque
-      Statut: string
+      DeCote: bool             // hold = true : ni joué ni demandé, tant qu'on ne le reprend pas
+      Manque: string           // ce qui empêche de le jouer ou de le demander (en anglais, comme le dock) ; "" : il est prêt
+      Orchestrateurs: string list // qui a fait l'orchestration par défaut (orchestrated_by), vide si personne n'a signé
       Duree: float
       Styles: Styles.Style list // les siens, puis ceux dont ils viennent (styles.toml)
       Texte: string            // tout le texte du descriptif, normalisé, pour la recherche
       Descriptif: TomlTable option }
+    /// Prêt : la musique de fond le joue et le chat peut le demander.
+    member m.Pret = m.Manque = ""
+    /// Pour les listes : ready, held, ou incomplete.
+    member m.Statut = if m.Pret then "ready" elif m.DeCote then "held" else "incomplete"
 
 let normaliser (s: string) =
     let d = s.ToLowerInvariant().Normalize(Text.NormalizationForm.FormD)
@@ -45,8 +51,7 @@ let private chaine (t: TomlTable) cle =
     | _ -> ""
 
 /// Clé de classement : compositeur (nom de famille), catalogue en ordre naturel (Op. 8 n° 2 avant
-/// n° 10), puis numéro de mouvement. Le dossier n'y entre pas : un mouvement garde son rang quand son
-/// œuvre passe de to-validate/ à validated/.
+/// n° 10), puis numéro de mouvement. Le dossier du haut n'y entre pas.
 let private cleDeClassement (o: Oeuvre) (m: string) (toml: TomlTable option) =
     let naturel (s: string) = Text.RegularExpressions.Regex.Replace(s, @"\d+", fun x -> x.Value.PadLeft(8, '0'))
     let compositeur = toml |> Option.map (fun t -> chaine t "composer") |> Option.defaultValue ""
@@ -58,9 +63,44 @@ let private cleDeClassement (o: Oeuvre) (m: string) (toml: TomlTable option) =
         | _ -> Int32.MaxValue
     normaliser nom, normaliser compositeur, naturel catalogue, numero, naturel (Path.GetFileName o.Dossier), Path.GetFileName m
 
+/// Une liste de chaînes du descriptif ; vide si elle manque.
+let private liste (t: TomlTable) cle =
+    match t.TryGetValue cle with
+    | true, (:? TomlArray as a) -> [ for x in a do match x with :? string as s -> yield s | _ -> () ]
+    | _ -> []
+
+let mutable private sonsLus: (string * DateTime * Set<string>) option = None
+/// Les noms des sons du catalogue, relus quand instrumentation.toml change ; vide s'il manque.
+let private sonsConnus (racine: string) =
+    let c = Path.Combine(racine, "instrumentation.toml")
+    if not (File.Exists c) then Set.empty
+    else
+        let quand = File.GetLastWriteTimeUtc c
+        match sonsLus with
+        | Some(f, q, s) when f = c && q = quand -> s
+        | _ ->
+            let s = match Tomlyn.Toml.ToModel(File.ReadAllText c).TryGetValue "sounds" with | true, (:? TomlTable as t) -> t.Keys |> Set.ofSeq | _ -> Set.empty
+            sonsLus <- Some(c, quand, s)
+            s
+
+/// Ce qui manque dans un descriptif pour que le morceau soit joué : des droits notés, et un son connu pour chaque voix.
+let private manquesDuDescriptif (sons: Set<string>) (t: TomlTable) =
+    [ match t.TryGetValue "rights" with
+      | true, (:? TomlTable as r) when (chaine r "sequence_license").Trim() <> "" -> ()
+      | _ -> yield "no license noted ([rights] sequence_license)"
+      match t.TryGetValue "voices" with
+      | true, (:? TomlTableArray as voix) ->
+        for v in voix do
+            match chaine v "sound" with
+            | "" -> yield sprintf "voice %s has no sound" (chaine v "track")
+            | s when not (sons.Contains s) -> yield sprintf "sound \"%s\" missing from instrumentation.toml" s
+            | _ -> ()
+      | _ -> yield "description without [[voices]]" ]
+
 /// Tous les mouvements de la banque, numérotés dans l'ordre du catalogue (voir cleDeClassement).
 let mouvementsDe (racine: string) =
     let catalogue = Styles.catalogue racine
+    let sons = sonsConnus racine
     oeuvres racine
     |> List.collect (fun o -> mouvements o |> List.map (fun m -> o, m))
     |> List.map (fun (o, m) ->
@@ -70,21 +110,25 @@ let mouvementsDe (racine: string) =
     |> List.sortBy fst
     |> List.mapi (fun i (_, (o, m, toml)) ->
         let titre = toml |> Option.map (fun t -> chaine t "title") |> Option.filter ((<>) "") |> Option.defaultValue (Path.GetFileNameWithoutExtension m)
-        let statut = toml |> Option.map (fun t -> chaine t "status") |> Option.defaultValue "?"
         let compositeur = toml |> Option.map (fun t -> chaine t "composer") |> Option.defaultValue ""
         let joue = joue m
         let styles =
-            match toml |> Option.map (fun t -> t.TryGetValue "styles") with
-            | Some(true, (:? TomlArray as a)) -> Styles.lignee catalogue [ for x in a do match x with :? string as s -> yield s | _ -> () ]
-            | _ -> []
+            toml |> Option.map (fun t -> Styles.lignee catalogue (liste t "styles")) |> Option.defaultValue []
+        let deCote = match toml |> Option.map (fun t -> t.TryGetValue "hold") with Some(true, (:? bool as b)) -> b | _ -> false
+        let manque =
+            if deCote then "on hold"
+            elif not (File.Exists joue) then "no played version yet: bank run"
+            else match toml with None -> "no description (.toml)" | Some t -> manquesDuDescriptif sons t |> List.tryHead |> Option.defaultValue ""
         let duree = Etapes.duree (if File.Exists joue then joue else m)
         let texte =
-            normaliser (String.Join(" ", [ yield o.Nom; yield Path.GetFileNameWithoutExtension m
+            normaliser (String.Join(" ", [ yield sansHaut o.Nom; yield Path.GetFileNameWithoutExtension m
                                            for s in styles do
                                                yield! Styles.noms s
                                                yield! s.Region
                                            match toml with Some t -> yield! chaines t | None -> () ]))
-        { Numero = i + 1; Oeuvre = o; Mid = m; Titre = titre; Compositeur = compositeur; Statut = statut; Duree = duree; Styles = styles; Texte = texte; Descriptif = toml })
+        { Numero = i + 1; Oeuvre = o; Mid = m; Titre = titre; Compositeur = compositeur; DeCote = deCote; Manque = manque
+          Orchestrateurs = (toml |> Option.map (fun t -> liste t "orchestrated_by") |> Option.defaultValue [])
+          Duree = duree; Styles = styles; Texte = texte; Descriptif = toml })
 
 /// Place d'un mouvement dans l'arborescence des pages (tree.js). Groupe : l'œuvre, "" si elle n'a qu'un morceau dans la liste ;
 /// Court : le titre sans le nom de l'œuvre.
@@ -93,15 +137,14 @@ type Rangement = { Mouvement: Mouvement; Compositeur: string; Groupe: string; Co
 /// Le compositeur et l'œuvre d'un mouvement, d'après son dossier ; les pièces d'un recueil (Kinderszenen/1, /2…) sont de la même œuvre.
 let dossiers (m: Mouvement) =
     match m.Oeuvre.Nom.Split('/') |> List.ofArray with
-    | _statut :: compositeur :: oeuvre :: _ -> compositeur, oeuvre
+    | _haut :: compositeur :: oeuvre :: _ -> compositeur, oeuvre
     | l -> List.last l, ""
 
-/// Le chemin d'un mouvement dans la banque, sans son statut ni son extension : « Vivaldi/Spring/spring-1-allegro ».
+/// Le chemin d'un mouvement dans la banque, sans le dossier du haut ni son extension : « Vivaldi/Spring/spring-1-allegro ».
 let chemin (racine: string) (m: Mouvement) =
-    let relatif = Path.ChangeExtension(Path.GetRelativePath(racine, m.Mid), null).Replace('\\', '/')
-    relatif.Substring(relatif.IndexOf '/' + 1)
+    sansHaut (Path.ChangeExtension(Path.GetRelativePath(racine, m.Mid), null).Replace('\\', '/'))
 
-/// Range ces mouvements par compositeur et par œuvre, d'après leurs dossiers (validated/<compositeur>/<œuvre>/…) ; les noms
+/// Range ces mouvements par compositeur et par œuvre, d'après leurs dossiers (pieces/<compositeur>/<œuvre>/…) ; les noms
 /// montrés viennent des descriptifs : le nom le plus fréquent du compositeur, et ce que les titres d'une œuvre ont en commun.
 let ranger (ms: Mouvement list) =
     let noms =
@@ -217,13 +260,7 @@ let passageEnMesures (m: Mouvement) (spec: string) =
 type Constat = { Grave: bool; Ou: string; Quoi: string }
 
 let diagnostiquer (racine: string) (ms: Mouvement list) =
-    let sons =
-        let c = Path.Combine(racine, "instrumentation.toml")
-        if File.Exists c then
-            match Tomlyn.Toml.ToModel(File.ReadAllText c).TryGetValue "sounds" with
-            | true, (:? TomlTable as t) -> t.Keys |> Set.ofSeq
-            | _ -> Set.empty
-        else Set.empty
+    let sons = sonsConnus racine
     let styles = Styles.catalogue racine
     [ for KeyValue(id, s) in styles do
         for p in s.Parents do
@@ -243,7 +280,7 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
         | Empreintes.AJour -> ()
         | Empreintes.Jamais -> yield { Grave = false; Ou = ou; Quoi = "played version never fingerprinted: bank run" }
         | Empreintes.Perime _ when not (File.Exists(joue m.Mid)) -> yield { Grave = true; Ou = ou; Quoi = "no played version yet: bank run" }
-        // pas grave : on valide ce qu'on a entendu, et une règle changée depuis ne doit pas obliger à recalculer puis à tout réécouter
+        // pas grave : on garde ce qu'on a entendu, une règle changée depuis ne doit pas obliger à tout recalculer
         | Empreintes.Perime _ -> yield { Grave = false; Ou = ou; Quoi = "computed before the score or the interpretation rules last changed; bank run would change some notes" }
         | Empreintes.Retouche fs -> yield { Grave = false; Ou = ou; Quoi = "played version edited by hand: " + String.Join(", ", fs) }
         match m.Descriptif with
@@ -253,13 +290,7 @@ let diagnostiquer (racine: string) (ms: Mouvement list) =
                 match motsDe t "styles" with
                 | [] -> yield { Grave = false; Ou = ou; Quoi = "no style" }
                 | l -> for s in l do if not (styles.ContainsKey s) then yield { Grave = false; Ou = ou; Quoi = sprintf "style \"%s\" missing from styles.toml" s }
-            match t.TryGetValue "voices" with
-            | true, (:? TomlTableArray as voix) ->
-                for v in voix do
-                    let son = chaine v "sound"
-                    if son = "" then yield { Grave = true; Ou = ou; Quoi = sprintf "voice %s has no sound" (chaine v "track") }
-                    elif not (sons.Contains son) then yield { Grave = true; Ou = ou; Quoi = sprintf "sound \"%s\" missing from instrumentation.toml" son }
-            | _ -> yield { Grave = true; Ou = ou; Quoi = "description without [[voices]]" }
+            for quoi in manquesDuDescriptif sons t do yield { Grave = true; Ou = ou; Quoi = quoi }
             match t.TryGetValue "to_listen" with
             | true, (:? TomlTable as a) ->
                 match a.TryGetValue "points" with

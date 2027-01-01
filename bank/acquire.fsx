@@ -1,7 +1,7 @@
 // Acquiert une œuvre du Mutopia Project : sources LilyPond, MIDI publiés, provenance.
 //
 //   dotnet fsi bank/acquire.fsx <chemin Mutopia> <dossier de l'œuvre>
-//   ex. : dotnet fsi bank/acquire.fsx ftp/VivaldiA/O8/spring <banque>/to-validate/Vivaldi/Spring
+//   ex. : dotnet fsi bank/acquire.fsx ftp/VivaldiA/O8/spring <banque>/pieces/Vivaldi/Spring
 //
 // Remplit source/ (fichiers .ly, .lyi, .ily et Makefile, à plat, intacts), reference/ (MIDI publiés par
 // Mutopia, construits avec la version de LilyPond d'origine) et un build.json de départ.

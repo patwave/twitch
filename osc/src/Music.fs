@@ -21,7 +21,8 @@ type Movement =
       Group: string   // l'œuvre, pour l'arborescence ; "" : un seul morceau
       Short: string   // titre sans le nom de l'œuvre
       Duration: float
-      Status: string   // validated, to-validate
+      Status: string   // ready, held, incomplete (Doctor.Mouvement.Statut)
+      Missing: string  // pourquoi il n'est pas prêt, "" s'il l'est
       Styles: string list   // ses styles et ceux dont ils viennent
       StyleWords: string    // leurs autres noms et leurs régions, pour la recherche
       Played: bool }   // une version interprétée existe
@@ -105,10 +106,9 @@ type Voice =
       Chosen: string   // celui de la version montrée ; "" : celui du descriptif
       Mix: Instrumentation.Dosage     // celui de la version montrée, en écarts
       Heard: Instrumentation.Dosage   // celui qu'on entend ; neutre si le mouvement ne joue pas
-      Bottom: int      // le plus petit et le plus grand écart de niveau possibles (dB) : la plage fixe du curseur, moins Kept
+      Bottom: int      // le plus petit et le plus grand écart de niveau possibles (dB) : dans la plage fixe du curseur
       Top: int
-      Kept: int        // morceau pas encore validé : ce que le descriptif a déjà gardé, en dB par rapport au son (0 sinon)
-      Balance: int     // niveau de départ de la voix, en dB par rapport à son son, que le morceau soit validé ou non
+      Balance: int     // niveau de départ de la voix, en dB par rapport à son son
       Reverb: int      // envoi vers la salle (0-127) et place (-100 à 100) d'origine
       Pan: int
       Echo: int        // envoi vers l'écho (0-100) d'origine
@@ -658,15 +658,22 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         | _ -> ()
 
 
+    /// La signature de ce qu'on entend : la version, sinon les auteurs de l'orchestration par défaut du morceau ; "" si personne n'a signé.
+    let signatureEntendue (version: Arrangements.Arrangement option) =
+        match version, mouvementJoue with
+        | Some a, _ -> arrangements.Signature a
+        | None, Some m -> Arrangements.signatureDe m.Orchestrateurs
+        | None, None -> ""
+
     let sonsDe (arrangement: int) = arrangements.Find arrangement |> Option.map (fun a -> a.Sounds) |> Option.defaultValue Map.empty
 
     /// La musique de fond, quand rien d'autre n'est demandé : les mouvements dont la partition est gravée (la
-    /// vue a de quoi montrer), sinon les validés, mélangés (melanger).
+    /// vue a de quoi montrer), sinon tous ceux qui sont prêts, mélangés (melanger).
     /// Ce qu'on refuse en ce moment vient en dernier.
     let parDefaut () =
-        let tous = Doctor.mouvementsDe racine
-        match tous |> List.filter (fun m -> Player.estGrave m.Mid) with
-        | [] -> tous |> List.filter (fun m -> m.Statut = "validated")
+        let prets = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Pret)
+        match prets |> List.filter (fun m -> Player.estGrave m.Mid) with
+        | [] -> prets
         | graves -> graves
         |> melanger Random.Shared (fun m -> m.Oeuvre.Dossier) (fun m ->
             match lectures.TryGetValue(Path.GetFileName(joue m)) with
@@ -679,14 +686,16 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     let mutable tour: Doctor.Mouvement list = []
     let voirTour () = lock verrou (fun () -> (if tour.IsEmpty then tour <- parDefaut ()); tour)
     let prendreTour () = lock verrou (fun () -> (let t = voirTour () in tour <- []; t))
+    /// Mis de côté (ou devenu incomplet) depuis que la musique de fond est tirée : elle le passe. Une sélection du dock le joue quand même.
+    let ecarte (mid: string) = etat.Background && Doctor.mouvementsDe racine |> List.exists (fun m -> cle m.Mid = partitionDe mid && not m.Pret)
     /// Ce que la liste jouera si personne ne demande rien.
     let prochainDeFond () =
         if not etat.Playing || (etat.Background && conversation.RefuseDepuis.IsSome) then None
         else
-            match suite |> List.tryItem etat.Rank with
+            match suite |> List.skip (min suite.Length (max 0 etat.Rank)) |> List.tryFind (ecarte >> not) with
             | Some m -> Some m
             | None when enBoucle && not etat.Background -> List.tryHead suite
-            | None -> voirTour () |> List.tryHead |> Option.map (fun m -> m.Mid)
+            | None -> voirTour () |> List.map (fun m -> m.Mid) |> List.tryFind (ecarte >> not)
 
     /// Joue ces mouvements, une fois ou en boucle ; remplace la lecture en cours. La musique ne s'arrête jamais
     /// d'elle-même : une erreur devient un silence de SILENCE_SECONDS puis la suite repart au mouvement suivant,
@@ -762,7 +771,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                 changer (fun e ->
                     { e with
                         Arrangement = entendu |> Option.map (fun a -> a.Id) |> Option.defaultValue 0
-                        Signature = entendu |> Option.map arrangements.Signature |> Option.defaultValue ""
+                        Signature = (if p.Mouvement = etat.Movement || entendu.IsSome then signatureEntendue entendu else "")   // un nouveau morceau : ci-dessous, une fois connu
                         Arrangements = e.Arrangements + 1L })
             // une demande par mots (!play) est arrivée : la musique de fond, ou un passage trouvé par des mots, leur cède la place à la fin d'un passage,
             // sinon à la première mesure quand ils attendent depuis trop longtemps
@@ -782,6 +791,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             if p.Mouvement <> "" && p.Mouvement <> etat.Movement then
                 mouvementJoue <- Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle (joue m) = p.Mouvement)
                 mouvementJoue |> Option.iter (fun m -> joueLe[cle m.Mid] <- DateTime.UtcNow)
+                if entendu.IsNone then changer (fun e -> { e with Signature = signatureEntendue None })
                 nbLectures <- nbLectures + 1L
                 lectures[p.Mouvement] <- nbLectures
                 let reste =
@@ -835,7 +845,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                     changer (fun e ->
                         { e with
                             Arrangement = a |> Option.map (fun a -> a.Id) |> Option.defaultValue 0
-                            Signature = a |> Option.map arrangements.Signature |> Option.defaultValue ""
+                            Signature = signatureEntendue a
                             Arrangements = e.Arrangements + 1L }))
                 // quand la version n'en choisit pas, ces sons sont ceux du chat (!change), ou aucun
                 let echanges = if sansSons entendu then sons else Map.empty
@@ -914,6 +924,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                                 else conversation.Take(mouvementJoue, derniersJoues (), (if fil.IsEmpty then DateTime.MinValue else filDepuis))
                             fil <- fil |> List.filter (fun d -> trouver d.Movement |> Option.exists (fun m -> conversation.Permis(m, sonsDe d.Arrangement)))
                             match dit, fil with
+                            | Some c, _ when trouver c.Movement |> Option.forall (fun m -> not m.Pret) -> prendre ()
                             | Some c, _ ->
                                 fil <- fil |> List.filter (fun d -> d.Movement <> c.Movement)
                                 jouerDemande (demandeDe c)
@@ -949,6 +960,9 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                         | Some a -> jouerArrangement a
                 and jouerArrangement (a: Arrangements.Arrangement) =
                     match trouver a.Movement with
+                    | Some m when a.Owner <> "" && not m.Pret ->
+                        printfn "music: A%d skipped, %s: %s" a.Id a.Movement m.Manque
+                        prendre ()
                     | Some m ->
                         annoncer m
                         enCours <- Some { Id = 0; Movement = cle m.Mid; Title = m.Titre; Rank = 0; Bars = ""; Label = ""; By = ""; Arrangement = a.Id; Words = ""; Then = []; At = DateTime.UtcNow }
@@ -959,6 +973,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                 and jouerDemande (d: Asked) =
                     match trouver d.Movement, (if d.Arrangement > 0 then arrangements.Find d.Arrangement else None) with
                     | Some _, None when d.Arrangement > 0 -> prendre ()   // supprimé depuis
+                    | Some m, _ when d.By <> "" && not m.Pret -> prendre ()   // demandé par le chat, mis de côté depuis
                     | Some m, a ->
                         annoncer m
                         enCours <- Some { d with Then = [] }
@@ -990,6 +1005,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                         prochainDeFond () |> Option.bind (fun mid ->
                             let nom = cle mid
                             avec nom (versionEnBoucle nom |> Option.map (fun a -> a.Id) |> Option.defaultValue 0)))
+              Ecarter = ecarte
               // demandé en premier : un morceau de la suite prend ici sa version
               Sons = fun partition ->
                 if not insere then prepare <- versionEnBoucle (partitionDe partition)
@@ -1103,6 +1119,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                 let mutable liste = choisis
                 let mutable restants = liste |> List.map (fun m -> m.Mid)
                 while not arretDemande do
+                    if restants.IsEmpty then silence ()   // rien de prêt dans la banque
                     rang <- 0
                     suite <- restants
                     let opts = options ()   // volume courant
@@ -1172,21 +1189,22 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
               Short = r.Court
               Duration = m.Duree
               Status = m.Statut
+              Missing = m.Manque
               Styles = m.Styles |> List.map (fun s -> s.Name)
               StyleWords = motsDeStyle m
               Played = File.Exists(Lieux.joue m.Mid) })
 
-    /// Ce que la banque sait nommer : les morceaux validés, qu'on peut demander, et tous les morceaux, qu'on peut refuser (la musique de
-    /// fond en joue qui ne sont pas encore validés).
+    /// Ce que la banque sait nommer : les morceaux prêts, qu'on peut demander, et tous les morceaux, qu'on peut refuser (la musique de
+    /// fond, elle, ne joue que des morceaux prêts).
     member private _.Vocabulaires() =
         match vocabulaire with
-        | Some(quand, valides, tous) when DateTime.UtcNow - quand < TimeSpan.FromMinutes 1.0 -> valides, tous
+        | Some(quand, prets, tous) when DateTime.UtcNow - quand < TimeSpan.FromMinutes 1.0 -> prets, tous
         | _ ->
             let mouvements = Doctor.mouvementsDe racine
-            let valides = Listening.Vocabulaire(mouvements |> List.filter (fun m -> m.Statut = "validated"))
+            let prets = Listening.Vocabulaire(mouvements |> List.filter (fun m -> m.Pret))
             let tous = Listening.Vocabulaire mouvements
-            vocabulaire <- Some(DateTime.UtcNow, valides, tous)
-            valides, tous
+            vocabulaire <- Some(DateTime.UtcNow, prets, tous)
+            prets, tous
     member private this.Vocabulaire() = fst (this.Vocabulaires())
     /// Sépare ce qu'une phrase demande de ce qu'elle refuse, parmi tous les morceaux.
     member private this.Separer(phrase: string) = (snd (this.Vocabulaires())).Separer phrase
@@ -1334,10 +1352,10 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
 
     /// Demande du chat, par des mots : prend la place de la musique de fond ou d'un autre passage demandé, à la fin du passage qu'on entend ou
     /// peu après (publier) ; passe après un arrangement ou un morceau choisi au dock. Rend ce qui viendra, en français (titre, ce que raconte le passage, mots gardés s'il a fallu en laisser) ; None : rien ne correspond, la musique enchaîne
-    /// normalement. Morceaux validés seulement.
+    /// normalement. Morceaux prêts seulement.
     member this.Ask(demande: string, par: string) =
-        let valides = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
-        match this.Choix(demande, par, valides, None) with
+        let prets = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Pret)
+        match this.Choix(demande, par, prets, None) with
         | [] -> None
         | premier :: _ ->
             this.Inscrire(premier, par)
@@ -1363,7 +1381,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
 
     /// Un morceau choisi sur la page de l'heure qui vient : comme un titre demandé dans le chat. None : il attend déjà son tour.
     member this.AskPiece(movement: string, par: string) =
-        let m: Doctor.Mouvement = this.Valide movement
+        let m: Doctor.Mouvement = this.Disponible movement
         if lock verrou (fun () -> demandes |> List.exists (fun d -> d.Movement = cle m.Mid && d.Bars = "" && d.Arrangement = 0)) then None
         else
             this.Inscrire(this.Fabriquer(m, None, "", par, ""), par)
@@ -1475,8 +1493,8 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
 
     /// « !play pas de vivaldi » : plus de cela pendant un temps. Rend les mots refusés ; None : ce n'est pas un refus.
     member this.Refuse(demande: string, par: string) =
-        let valides = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
-        match (this.Chercher(demande, valides)).refus with
+        let prets = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Pret)
+        match (this.Chercher(demande, prets)).refus with
         | None -> None
         | Some r ->
             this.Refuser(par, r)
@@ -1543,7 +1561,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     /// Appelé quand la musique s'est tue pour une relance : le chat est prévenu (Program.fs).
     member _.OnRestart with set f = previensRelance <- f
 
-    /// Joue en boucle la musique de fond : les mouvements dont la partition est gravée (sinon les validés).
+    /// Joue en boucle la musique de fond : les mouvements dont la partition est gravée (sinon tous ceux qui sont prêts).
     /// Déjà en cours : rien n'est relancé (un second clic recommençait la boucle depuis le début).
     member _.PlayEngraved() =
         if passageEnBoucle.IsSome || not (etat.Playing && etat.Background) then
@@ -1608,7 +1626,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         | c :: _ when c.Words = mots -> $"« {mots} », c'est noté pour la suite : {c.Title}."
         | _ -> $"« {mots} », c'est noté pour la suite."
 
-    /// Un message du chat, hors commande : ce qu'il évoque prépare la suite. Morceaux validés seulement. Rend la réponse du bot, sans le nom ;
+    /// Un message du chat, hors commande : ce qu'il évoque prépare la suite. Morceaux prêts seulement. Rend la réponse du bot, sans le nom ;
     /// "" : rien à dire (rien compris, ou on en parlait déjà).
     member this.Listen(qui: string, message: string) : string =
         if not conversation.On then ""
@@ -1624,11 +1642,11 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             let parMotsCles: Conversation.Candidat list =
                 if motsCles.IsEmpty then []
                 else
-                    let valides = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
+                    let prets = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Pret)
                     let combien (a: Arrangements.Arrangement) = motsCles |> List.filter (fun k -> List.contains k a.Keywords) |> List.length
                     let plus = arranges |> List.map combien |> List.max
                     arranges |> List.filter (fun a -> combien a = plus) |> List.choose (fun a ->
-                        valides |> List.tryFind (fun m -> cle m.Mid = a.Movement)
+                        prets |> List.tryFind (fun m -> cle m.Mid = a.Movement)
                         |> Option.filter (fun m -> match refuse with Some r -> (Listening.Vocabulaire.Garder(r, a.Sounds, m, [])).IsSome | None -> true)
                         |> Option.map (fun m -> version m a))
             let entendu =
@@ -1648,9 +1666,9 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             | Listening.Envie s ->
                 let candidats: Conversation.Candidat list =
                     if s.Nature = Listening.Version then
-                        let valides = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
+                        let prets = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Pret)
                         arranges |> List.filter (fun a -> List.contains s.Auteur a.Authors) |> List.choose (fun a ->
-                            valides |> List.tryFind (fun m -> cle m.Mid = a.Movement && (s.Choix.IsEmpty || s.Choix |> List.exists (fun (x, _) -> x.Mid = m.Mid)))
+                            prets |> List.tryFind (fun m -> cle m.Mid = a.Movement && (s.Choix.IsEmpty || s.Choix |> List.exists (fun (x, _) -> x.Mid = m.Mid)))
                             |> Option.filter (fun m -> match refuse with Some r -> (Listening.Vocabulaire.Garder(r, a.Sounds, m, [])).IsSome | None -> true)
                             |> Option.map (fun m -> version m a))
                     else
@@ -1679,9 +1697,9 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
 
     /// Les mots d'une demande que la banque ne connaît pas, comptés : ils pourront enrichir les synonymes.
     member this.Miss(demande: string) =
-        let valides = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated")
+        let prets = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Pret)
         conversation.Noter(
-            Meaning.mots demande |> List.filter (fun w -> w.Length >= 4 && Seq.forall Char.IsLetter w && this.Comprendre(w, valides) = "" && (snd (this.Separer("sans " + w))).IsNone) |> List.truncate 5)
+            Meaning.mots demande |> List.filter (fun w -> w.Length >= 4 && Seq.forall Char.IsLetter w && this.Comprendre(w, prets) = "" && (snd (this.Separer("sans " + w))).IsNone) |> List.truncate 5)
 
     member _.SwitchConversation(oui: bool) = conversation.Switch oui; arrangementsChanges ()
     /// Pas ce morceau, pendant un temps.
@@ -1694,11 +1712,10 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     /// Lève un refus, par ses mots.
     member _.AllowAgain(mots: string) = conversation.Lever mots; arrangementsChanges ()
 
-    /// Garder une version de ce mouvement l'écrit dans le morceau : il n'est pas encore validé, et cette banque est celle où l'on valide.
-    member private _.DansLeMorceau(m: Doctor.Mouvement) = m.Statut <> "validated" && Directory.Exists(Path.Combine(racine, ".git"))
+    /// Cette banque est celle où l'on travaille (un dépôt git, pas la copie du serveur) : le dock peut changer l'orchestration par défaut
+    /// (MakeDefault) et les tempos des morceaux.
+    member private _.BanqueDeTravail = Directory.Exists(Path.Combine(racine, ".git"))
 
-    /// Un morceau validé de cette machine : on n'y écrit que si on le demande (PutInPiece).
-    member private _.Verrouille(m: Doctor.Mouvement) = m.Statut = "validated" && Directory.Exists(Path.Combine(racine, ".git"))
 
     /// Les voix d'un mouvement (fichier de partition ou joué ; "" : celui qui joue) et les sons du catalogue, dans une version :
     /// 0 le morceau de la banque, sinon un arrangement ; -1 : celle qu'on entend, ou celle qu'on est en train de fabriquer.
@@ -1733,7 +1750,6 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             let depart =
                 Instrumentation.voixAvecParties choisis enPassages racine fichier
                 |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
-            let dansLeMorceau = this.DansLeMorceau m
             let joues =
                 let descriptif = Path.ChangeExtension(fichier.Replace(".played.mid", ".mid"), ".toml")
                 passagesJoues.GetOrAdd((fichier, File.GetLastWriteTimeUtc fichier, File.GetLastWriteTimeUtc descriptif), fun _ -> Player.passagesJoues racine fichier)
@@ -1744,13 +1760,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                 Instrumentation.voixAvecParties Map.empty enPassages racine fichier |> List.map (fun v ->
                     let nom = Instrumentation.nomVoix v
                     let hauteurs = notes.TryFind v.Piste |> Option.defaultValue [] |> List.map (fun n -> n.Hauteur)
-                    let garde =
-                        match depart.TryFind nom with
-                        | Some d when dansLeMorceau && d.Rendu.Vst <> "" -> d.Gain
-                        | Some d when dansLeMorceau && d.Volume > 0 && d.Rendu.Vst = "" && (catalogue.TryFind d.Son |> Option.exists (fun r -> r.Volume > 0)) ->
-                            int (round (40.0 * log10 (float d.Volume / float catalogue[d.Son].Volume)))
-                        | _ -> 0
-                    let bas, haut = match depart.TryFind nom with Some d -> Instrumentation.ecartsDuCurseur garde d | None -> 0, 0
+                    let bas, haut = match depart.TryFind nom with Some d -> Instrumentation.ecartsDuCurseur 0 d | None -> 0, 0
                     { Voice = nom
                       Of = (if Instrumentation.estPartie nom then Instrumentation.pisteDePartie nom else "")
                       Bars = (if Instrumentation.estPartie nom then Instrumentation.mesuresDePartie nom else "")
@@ -1763,7 +1773,6 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                       Heard = mixageEntendu.TryFind nom |> Option.defaultValue Instrumentation.dosageNeutre
                       Bottom = bas
                       Top = haut
-                      Kept = garde
                       Balance =
                         (match depart.TryFind nom with
                          | Some d when d.Rendu.Vst <> "" -> d.Gain
@@ -1799,7 +1808,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                       Group = (if synthe then (nomsPlugins.TryFind r.Vst |> Option.defaultWith (fun () -> IO.Path.GetFileNameWithoutExtension r.Vst)) + (if categorie = "" then "" else " · " + categorie) else r.Famille)
                       Tags = tags; Mono = SynthTone.monophonique r; Synth = SynthTone.modele r; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
-            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); inPiece = dansLeMorceau; locked = this.Verrouille m; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous
+            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); canMakeDefault = this.BanqueDeTravail; orchestratedBy = m.Orchestrateurs; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous
                copied = (match orchestrationCopiee with Some(titre, _) -> titre | None -> "") |}
 
     /// Retient l'orchestration de cette version : pour chaque voix, son son et ses réglages tels qu'on les entend, sans les passages réglés à part.
@@ -1955,7 +1964,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             changer (fun e ->
                 { e with
                     Arrangement = resultat |> Option.map (fun a -> a.Id) |> Option.defaultValue 0
-                    Signature = resultat |> Option.map arrangements.Signature |> Option.defaultValue "" })
+                    Signature = signatureEntendue resultat })
         arrangementsChanges ()
         this.Voices(mouvement, (match resultat with Some a -> a.Id | None -> 0))
 
@@ -2246,9 +2255,9 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             true
         | _ -> false
 
-    /// Par quoi on peut remplacer les instruments d'un morceau validé, parmi ce que propose « !change ».
+    /// Par quoi on peut remplacer les instruments d'un morceau prêt, parmi ce que propose « !change ».
     member this.SwapChoices(movement: string) =
-        let fichier = joue (this.Valide movement)
+        let fichier = joue (this.Disponible movement)
         echangesPossibles.GetOrAdd((fichier, File.GetLastWriteTimeUtc fichier), fun _ -> Swaps.choicesFor racine fichier)
 
     /// Fait chaque ligne du morceau en cours à sa mesure, et donne à un morceau qui commence celles qui l'attendaient. Un seul fil, lancé au démarrage.
@@ -2431,14 +2440,14 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = partitionDe movement) with
         | None -> failwithf "no movement %s in the bank" movement
         | Some m ->
-            {| movement = cle m.Mid; canKeep = this.DansLeMorceau m; lastBar = TempoMarks.derniereMesure m.Mid
+            {| movement = cle m.Mid; canKeep = this.BanqueDeTravail; lastBar = TempoMarks.derniereMesure m.Mid
                marks = TempoMarks.lire racine m.Mid |> List.map (fun r -> {| bar = r.Bar; beat = r.Beat; name = r.Name; bpm = r.Bpm; unit = r.Unit; gradual = r.Gradual; own = r.Own |}) |}
 
-    /// Écrit des tempos dans un morceau pas encore validé et refait sa version jouée ; on l'entend à sa prochaine lecture, ou au tour de boucle suivant.
+    /// Écrit des tempos dans un morceau et refait sa version jouée ; on l'entend à sa prochaine lecture, ou au tour de boucle suivant.
     member this.KeepTempos(movement: string, changements: (int * float * float option) list) =
         lock verrouTempos (fun () ->
             match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = partitionDe movement) with
-            | Some m when this.DansLeMorceau m ->
+            | Some m when this.BanqueDeTravail ->
                 // refaire une version périmée changerait aussi autre chose que le tempo
                 if Etapes.etatInterpreter racine m.Mid (Empreintes.lire m.Oeuvre.Dossier) <> Empreintes.AJour then
                     failwith "this piece is not up to date: rebuild it first (bank run), listen, then set its tempos"
@@ -2446,26 +2455,26 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                 // le tempo est maintenant dans le morceau : le curseur d'essai ne s'y ajoute pas
                 if fst tempo = cle m.Mid then tempo <- "", 100
                 this.Tempos movement
-            | Some _ -> failwith "this piece is validated, or the bank is not on this machine: its tempos cannot be changed here"
+            | Some _ -> failwith "the bank is not on this machine: tempos cannot be changed here"
             | None -> failwithf "no movement %s in the bank" movement)
 
-    // ---- la page des spectateurs (Page.fs) : morceaux validés seulement, et rien de ce qui se passe dans le serveur
+    // ---- la page des spectateurs (Page.fs) : morceaux prêts seulement, et rien de ce qui se passe dans le serveur
 
-    member private _.Valide(movement: string) =
-        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> m.Statut = "validated" && cle m.Mid = movement) with
+    member private _.Disponible(movement: string) =
+        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> m.Pret && cle m.Mid = movement) with
         | Some m -> m
         | None -> raise (Arrangements.Spectateur "Ce morceau n'est pas disponible.")
 
     member _.PageWorks() =
         let tous = arrangements.All()
-        Doctor.mouvementsDe racine |> List.filter (fun m -> m.Statut = "validated") |> Doctor.ranger
+        Doctor.mouvementsDe racine |> List.filter (fun m -> m.Pret) |> Doctor.ranger
         |> List.map (fun r ->
             let m = r.Mouvement
             {| movement = cle m.Mid; title = m.Titre; short = r.Court; group = r.Groupe; composer = r.Compositeur; seconds = m.Duree; styles = m.Styles |> List.map (fun s -> s.Name); styleWords = motsDeStyle m
                versions = tous |> List.filter (fun a -> a.Movement = cle m.Mid) |> List.truncate 30 |> List.map (fun a -> {| id = a.Id; authors = arrangements.Credits a |> List.truncate 4; keywords = a.Keywords |}) |})
 
     member this.PageVoices(movement: string, from: int) =
-        let m = this.Valide movement
+        let m = this.Disponible movement
         if from <> 0 && not (arrangements.All() |> List.exists (fun a -> a.Id = from && a.Movement = cle m.Mid)) then raise (Arrangements.Spectateur "Cette version n'existe plus.")
         let v = this.Voices(movement, from)
         {| movement = movement; title = v.title; from = from; speed = tempoGarde (arrangements.Find from)
@@ -2542,6 +2551,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         let demande pourquoi (d: Asked) =
             match bibliotheque.TryFind d.Movement, (if d.Arrangement > 0 then arrangements.Find d.Arrangement else None) with
             | Some _, None when d.Arrangement > 0 -> None
+            | Some m, _ when d.By <> "" && not m.Pret -> None
             | Some m, a -> Some { morceau pourquoi d.Words d.By d.Bars a m with Id = d.Id }
             | None, _ -> None
         let dit (c: Conversation.Prepared) =
@@ -2562,7 +2572,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             (if envoye then List.truncate 1 versions @ choisis @ List.skip (min 1 versions.Length) versions else choisis @ versions)
             @ List.choose dit parle
             @ (choix |> List.filter (fun d -> parle |> List.forall (fun c -> c.Movement <> d.Movement)) |> List.choose (demande "chain"))
-        let deFond (mids: string list) = mids |> Seq.choose (fun mid -> bibliotheque.TryFind(partitionDe mid)) |> Seq.map (fun m -> morceau "background" "" "" "" (versionEnBoucle (cle m.Mid)) m)
+        let deFond (mids: string list) = mids |> Seq.choose (fun mid -> bibliotheque.TryFind(partitionDe mid)) |> Seq.filter (fun m -> m.Pret || not etat.Background) |> Seq.map (fun m -> morceau "background" "" "" "" (versionEnBoucle (cle m.Mid)) m)
         let fond =
             if refus then Seq.empty
             elif enBoucle && not etat.Background then Seq.append (deFond reste) (deFond suite)
@@ -2605,7 +2615,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     member _.LiveMine(owner: string, chaine: bool) : obj =
         lock verrou (fun () ->
             directs <- directs |> Map.filter (fun _ d -> DateTime.UtcNow - d.At < TimeSpan.FromHours 1.0)
-            let ici = match entendu, mouvementJoue with | Some a, Some m when etat.Playing && etat.Movement <> "" && m.Statut = "validated" -> a.Id | _ -> 0
+            let ici = match entendu, mouvementJoue with | Some a, Some m when etat.Playing && etat.Movement <> "" && m.Pret -> a.Id | _ -> 0
             // des réglages d'un passage précédent attendent une réponse : elle vient avant d'autres réglages
             let enAttente = directs |> Map.toList |> List.map fst |> List.sortByDescending ((=) ici)
             enAttente @ [ ici ] |> List.choose arrangements.Find |> List.tryFind (fun a -> not (Arrangements.estEssai a.Id) && estASoi owner chaine a)
@@ -2683,7 +2693,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     /// Un arrangement entier, envoyé depuis la page. Tout est vérifié ici : la page peut envoyer n'importe quoi. Rend son titre, combien passent avant,
     /// et s'il en remplace un qui attendait. `swap` : il remplace sa version de départ, si elle est à lui. `queued` faux : seulement enregistré.
     member this.Submit(movement: string, from: int, swap: bool, queued: bool, chaine: bool, sounds: Map<string, string>, mix: Map<string, Instrumentation.Dosage>, speed: int, author: string, owner: string, keywords: string) =
-        let m = this.Valide movement
+        let m = this.Disponible movement
         let fichier = joue m
         let originales = Instrumentation.voixPour racine fichier |> List.map (fun v -> Instrumentation.nomVoix v, v) |> Map.ofList
         let connus = Instrumentation.lireCatalogue racine
@@ -2712,7 +2722,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     member this.SendMine(id: int, owner: string, chaine: bool) =
         match arrangements.Find id with
         | Some a when not (Arrangements.estEssai id) && estASoi owner chaine a ->
-            let m = this.Valide a.Movement
+            let m = this.Disponible a.Movement
             let _, remplace = arrangements.Send(id, owner)
             arrangementsChanges ()
             {| id = id; title = m.Titre; ahead = (List.tryFindIndex ((=) id) arrangements.Queue |> Option.defaultValue -1); replaced = remplace |}
@@ -2799,7 +2809,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         let avant = autres |> List.map (fun a -> a.Id, this.Voices(a.Movement, a.Id).voices)
         if (autres |> List.exists (fun a -> a.Id <> version.Id)) && this.Voices(version.Movement, version.Id).voices |> List.exists (fun v -> v.Removable) then
             failwith "this version sets passages apart, and this piece has other versions that would get them too: delete those first"
-        Validation.sansRejouer racine m (fun () -> Instrumentation.enregistrerVersion racine (joue m) version.Sounds version.Mix)
+        Hold.sansRejouer racine m (fun () -> Instrumentation.enregistrerVersion racine (joue m) version.Sounds version.Mix)
         for id, voix in avant do
             let duMorceau = this.Voices(version.Movement, 0).voices |> List.map (fun v -> v.Voice, v.Sound) |> Map.ofList
             let sons =
@@ -2821,50 +2831,33 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         entendu <- relire entendu
         prepare <- relire prepare
 
-    /// Écrit une version dans un morceau validé, qui le reste. Faite au dock, elle n'a plus lieu d'être et s'en va ; celle d'un spectateur reste à lui.
-    member this.PutInPiece(id: int) =
+    /// Cette version (ou cet essai) devient l'orchestration par défaut du morceau ; ses auteurs restent cités. Faite au dock, elle n'a plus
+    /// lieu d'être et s'en va ; celle d'un spectateur reste à lui.
+    member this.MakeDefault(id: int) =
         let version = match arrangements.Find id with Some a -> a | None -> failwith "this version no longer exists"
         match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = version.Movement) with
-        | Some m when this.Verrouille m ->
+        | Some m when this.BanqueDeTravail ->
             if version.Speed <> 100 then failwith "this version changes the tempo: a tempo is set in the piece itself, in Practice"
             let ici = etat.Playing && (mouvementJoue |> Option.exists (fun x -> cle x.Mid = version.Movement))
             let sonnait = entendu |> Option.exists (fun a -> a.Id = id)
             let original = ici && entendu.IsNone
+            let auteurs = Arrangements.auteursDuDefaut (arrangements.Credits version) m.Orchestrateurs
             this.EcrireDansLeMorceau(m, version)
+            Hold.signer m auteurs
+            if sonnait || original then mouvementJoue <- Doctor.mouvementsDe racine |> List.tryFind (fun x -> x.Mid = m.Mid) |> Option.orElse mouvementJoue
             if version.Owner = "" then
                 if passageEnBoucle |> Option.exists (fun b -> b.Arrangement = id) || versionsEnBoucle.TryFind version.Movement = Some id then suivreBoucle version.Movement 0
                 if Arrangements.estEssai id then arrangements.DropTrial id else this.RemoveArrangement id
                 if sonnait then
                     entendu <- None
-                    changer (fun e -> { e with Arrangement = 0; Signature = "" })
+                    changer (fun e -> { e with Arrangement = 0; Signature = signatureEntendue None })
                 if prepare |> Option.exists (fun a -> a.Id = id) then prepare <- None
             arrangementsChanges ()
-            // ce qui joue relit le morceau, comme après Keep
+            // ce qui joue relit le morceau
             if (original || sonnait && version.Owner = "") && not etat.Paused && not etat.Mixing then this.SwitchArrangement 0
             this.Voices(version.Movement, 0)
-        | Some _ -> failwith "this piece is not validated: Keep already writes in it"
+        | Some _ -> failwith "the bank is not on this machine: the default orchestration cannot be changed here"
         | None -> failwithf "no movement %s in the bank" version.Movement
-
-    /// Garde un essai : dans le morceau s'il n'est pas encore validé (sans signature, et pris avec la validation), sinon en arrangement signé.
-    member this.KeepVersion(id: int, author: string) =
-        let essai = match arrangements.Trial with Some e when e.Id = id -> e | _ -> failwith "nothing to keep: this trial no longer exists"
-        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = essai.Movement) with
-        // un tempo de l'arrangement ne s'écrit pas dans le morceau : il reste un arrangement
-        | Some m when essai.Speed = 100 && this.DansLeMorceau m ->
-            this.EcrireDansLeMorceau(m, essai)
-            let ici = etat.Playing && (mouvementJoue |> Option.exists (fun x -> cle x.Mid = essai.Movement))
-            let sonnait = entendu |> Option.exists (fun a -> a.Id = id)
-            if passageEnBoucle |> Option.exists (fun b -> b.Arrangement = id) || versionsEnBoucle.TryFind essai.Movement = Some id then suivreBoucle essai.Movement 0
-            arrangements.DropTrial id
-            // ce qu'on entend est écrit dans le morceau : sa version, sans écart. Un relais le relit, pour que les curseurs repartent de là.
-            if sonnait then
-                entendu <- None
-                changer (fun e -> { e with Arrangement = 0; Signature = "" })
-            if prepare |> Option.exists (fun a -> a.Id = id) then prepare <- None
-            arrangementsChanges ()
-            if ici && not etat.Paused && not etat.Mixing then this.SwitchArrangement 0
-            this.Voices(essai.Movement, 0)
-        | _ -> this.KeepArrangement(id, author)
 
     /// Garde l'essai : il devient un arrangement signé. S'il joue ou se prépare, il continue sous son numéro.
     member this.KeepArrangement(id: int, author: string) =
@@ -2940,8 +2933,8 @@ let start (config: Config) (applause: Applause.Service) (radio: Radio.Service) (
         Player.prechauffer racine config.OscHost config.OscPort
         // ENGRAVE=false : rien ne se grave (pendant un stream, LilyPond prenait le processeur à Pd)
         View.gravure <- config.Music.Engrave
-        // partitions gravées d'avance, les validées d'abord : une lecture part tout de suite et trouve la sienne
-        let mouvements = Doctor.mouvementsDe racine |> List.sortBy (fun m -> if m.Statut = "validated" then 0 else 1)
+        // partitions gravées d'avance, celles des morceaux prêts d'abord : une lecture part tout de suite et trouve la sienne
+        let mouvements = Doctor.mouvementsDe racine |> List.sortBy (fun m -> if m.Pret then 0 else 1)
         Player.graverDavance (mouvements |> List.map (fun m -> m.Mid))
         printfn "music: bank %s, Pd %s:%d (replies on %d), score on http://127.0.0.1:%d/%s"
             racine config.OscHost config.OscPort config.Music.PdReplyPort config.Music.ScorePort

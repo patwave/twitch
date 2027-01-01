@@ -103,7 +103,7 @@ let private simple (s: string) =
     |> String.filter (fun c -> Globalization.CharUnicodeInfo.GetUnicodeCategory c <> Globalization.UnicodeCategory.NonSpacingMark)
     |> _.ToLowerInvariant()
 
-/// Compositeur : premier dossier après le statut (validated/Vivaldi/…).
+/// Compositeur : premier dossier après celui des œuvres (pieces/Vivaldi/…).
 let private compositeur (m: Music.Movement) =
     match m.Work.Split '/' with
     | p when p.Length > 1 -> p[1]
@@ -131,7 +131,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
     let mutable dernierEchange = DateTime.MinValue
     let mutable suite: string list = []   // ce que !more montrera
 
-    let valides () = music.Bank() |> List.filter (fun m -> m.Status = "validated")
+    let prets () = music.Bank() |> List.filter (fun m -> m.Status = "ready")
 
     /// Prochain message de la liste en cours, avec l'invitation à continuer s'il en reste.
     let page () =
@@ -150,7 +150,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         let mots =
             (simple args |> String.map (fun c -> if Char.IsLetterOrDigit c then c else ' '))
                 .Split([| ' ' |], StringSplitOptions.RemoveEmptyEntries)
-        match valides () with
+        match prets () with
         | [] -> [ "Aucun morceau n'est prêt pour l'instant." ]
         | tous when mots.Length = 0 ->
             tous
@@ -402,7 +402,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                     let quand = if music.Soon() then "c'est noté, à entendre d'ici une minute environ" else "c'est noté, après ce morceau"
                     if sens = "" then $"@{a.Name} {quand}{compris} : {titre}." else $"@{a.Name} {quand}{compris} : {titre} ({sens}).")
         | true, n ->
-            match valides () |> List.tryFind (fun m -> m.Number = n) with
+            match prets () |> List.tryFind (fun m -> m.Number = n) with
             | None -> $"@{a.Name} pas de morceau {n}, voir !list."
             | Some m ->
                 changer a (fun () ->

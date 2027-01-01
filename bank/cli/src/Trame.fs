@@ -194,7 +194,7 @@ let verifier racine (nom: string) =
             printfn "  %2d  fixed  %-62s %12s" mo.Rang (coupe 62 quoi) (fmt duree)
             if libelle <> "" && mesures.IsSome && not (libelle.StartsWith "bars ") then printfn "             %s" libelle
             if not (File.Exists(joue m.Mid)) then avertir "no played version: the score would be played as written"
-            if m.Statut <> "validated" then printfn "             (%s)" m.Statut
+            if not m.Pret then printfn "             (not ready: %s)" m.Manque
         | Ouvert c ->
             let ks = candidats tous exclus c
             let typique = mediane (ks |> List.map (fun k -> k.Duree))
