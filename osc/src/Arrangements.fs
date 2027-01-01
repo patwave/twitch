@@ -234,21 +234,6 @@ type Registre(chemin: string) =
             ecrire { Next = f.Next + 1; Items = items @ [ a ]; Queue = file |> List.filter (fun id -> id = a.Id || not (part id)) }
             a, avant)
 
-    /// La version que le chat a faite de `base'` pendant qu'il passait (!open), signée de tous ceux qui y ont touché. Elle n'est à aucun compte et n'entre
-    /// pas dans la file. `changes` : voix, son ("" : celui du morceau), auteur.
-    member _.Community(base': int, sounds: Map<string, string>, speed: int, changes: (string * string * string) list, authors: string list) =
-        lock verrou (fun () ->
-            match trouver base' with
-            | None -> failwithf "no arrangement A%d" base'
-            | Some o ->
-                let a =
-                    { o with
-                        Id = f.Next; Sounds = sounds; Speed = speed; Authors = authors |> List.map nettoyer |> uniques; From = base'
-                        Changes = changes |> List.map (fun (v, s, qui) -> { Author = nettoyer qui; Voice = v; Sound = s; Mix = None; At = DateTime.UtcNow })
-                        Created = DateTime.UtcNow; Plays = 1; LastPlayed = DateTime.UtcNow; Removed = false; Owner = "" }
-                ecrire { f with Next = f.Next + 1; Items = f.Items @ [ a ] }
-                a)
-
     /// Met dans la file un arrangement déjà enregistré, à la place de celui que ce compte y avait. Rend aussi s'il y en avait un.
     member _.Send(id: int, owner: string) =
         lock verrou (fun () ->

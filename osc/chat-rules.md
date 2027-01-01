@@ -15,8 +15,9 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 
 ## Choisir la musique
 
-- `!help` donne les commandes. Lire et chercher est ouvert à tous ; `!play`, `!next`, `!change`, `!echo`, `!tempo` et l'atelier des arrangements demandent de suivre la chaîne.
+- `!help` donne les commandes. Lire et chercher est ouvert à tous ; `!play`, `!next`, `!change` et l'atelier des arrangements demandent de suivre la chaîne.
 - La page [L'heure qui vient](https://nyktophilaxia.duckdns.org/hour) montre la suite. On y ajoute un morceau, et on y prévoit des changements (tempo, écho, instrument) à une mesure, même dans un morceau à venir : six en attente par personne.
+- `!change violon flûte` met un son à la place d'un instrument dans tous les morceaux à venir ; `!change normal` remet tout comme avant.
 - Chacun ne touche qu'à ses réglages. Les modérateurs peuvent déplacer ou enlever ceux de tout le monde ; le bot prévient alors leur auteur.
 - Une phrase ordinaire suffit parfois : le bot reconnaît les titres, les compositeurs, les instruments et quelques mots d'ambiance.
 - Le stream arrive chez vous avec jusqu'à 30 secondes de retard. Votre demande est prise tout de suite, même si vous l'entendez plus tard.
@@ -26,8 +27,6 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 - L'[atelier des arrangements](https://nyktophilaxia.duckdns.org) permet de faire sa version d'un morceau : on choisit les instruments et le mixage,
   puis on enregistre pour soi, ou on envoie sur le stream. Il faut se connecter avec Twitch et suivre la chaîne.
 - Une version envoyée passe après le morceau en cours, signée de votre pseudo. Une seule en attente par personne : un nouvel envoi remplace le précédent.
-- Un modérateur peut ouvrir un arrangement au chat pendant qu'il passe : tout le monde en change les instruments avec `!change`. La version du chat est
-  gardée à part, avec le nom de ceux qui y ont touché ; celle de départ ne bouge pas.
 - On peut repartir de la version de quelqu'un d'autre : tous les auteurs sont cités.
 - Les mots clés que vous donnez à votre version doivent respecter les mêmes règles que le chat.
 

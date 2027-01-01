@@ -266,7 +266,7 @@ twitch/
 │   ├── Alerts.fs          # follows, abonnements, raids (EventSub par WebSocket) et dons Ko-fi, pour la présentation
 │   ├── OAuth.fs           # « Renouveler le token »
 │   ├── Music.fs           # musique : la banque jouée par Pd (moteur de bank play)
-│   ├── Commands.fs        # commandes du chat : !rules, !wishes, !list, !more, !play, !next, !change, !echo, !tempo, !annule (voir server/README.md)
+│   ├── Commands.fs        # commandes du chat : !rules, !wishes, !list, !more, !play, !next, !change, !annule (voir server/README.md)
 │   ├── Rotation.fs        # musique de fond : ce qui a été joué et ce qui reste, gardés d'une relance à l'autre (state/rotation.json)
 │   └── Program.fs         # serveur HTTP, routes
 ├── wwwroot/               # UI (index.html), dock de musique (music.html), présentation (stage.html)

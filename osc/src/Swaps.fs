@@ -150,25 +150,3 @@ let choicesFor (racine: string) (fichier: string) : (Instrument * Choice list) l
     |> List.filter (fun i -> siens.Contains i.Id)
     |> List.map (fun i -> i, i.Choices |> List.filter (fun c -> not (forPiece racine (Map.ofList [ i.Id, c.Sound ]) fichier).IsEmpty))
     |> List.filter (fun (_, l) -> not l.IsEmpty)
-
-/// Les sons d'un arrangement que le chat a le droit de changer (!open) : `base'` ceux de son auteur, `chosen` ce que le chat a choisi, instrument →
-/// son, None pour le son d'origine du morceau. Une voix que le son choisi ne sait pas jouer garde le sien.
-let forOpen (racine: string) (chosen: Map<string, string option>) (base': Map<string, string>) (fichier: string) : Map<string, string> =
-    let joues = forPiece racine (chosen |> Map.toList |> List.choose (fun (i, s) -> s |> Option.map (fun s -> i, s)) |> Map.ofList) fichier
-    (base', voixPour racine fichier)
-    ||> List.fold (fun sons v ->
-        let nom = nomVoix v
-        let choix =
-            ofVoice v |> Option.bind (fun i ->
-                chosen.TryFind i.Id |> Option.orElse (if i.Id = "solo-violin" then chosen.TryFind "violin" else None))
-        match choix with
-        | None -> sons
-        | Some None -> sons.Remove nom
-        | Some(Some s) when s = v.Son -> sons.Remove nom
-        | Some(Some s) when joues.TryFind nom = Some s -> sons.Add(nom, s)
-        | Some(Some _) -> sons)
-
-/// Les instruments d'un morceau, par leur nom pour les spectateurs.
-let ofPiece (racine: string) (fichier: string) =
-    let siens = voixPour racine fichier |> List.choose ofVoice |> List.map (fun i -> i.Id) |> set
-    instruments |> List.filter (fun i -> siens.Contains i.Id) |> List.map (fun i -> i.Name)

@@ -176,7 +176,7 @@ function onState(s) {
   setTheme(s.theme); renderNow(); progress();
 }
 
-// Le prochain changement prévu à une mesure (« !tempo 70 mesure 40 ») prend la place des mots du chat jusqu'à ce qu'il se fasse.
+// Le prochain changement prévu à une mesure prend la place des mots du chat jusqu'à ce qu'il se fasse.
 // Ce qui vient, dans l'ordre où le serveur le prendra (Music.fs, prendre) : l'arrangement envoyé par un spectateur, les demandes, les
 // arrangements en attente, la suite d'une demande par mots, puis ce que le chat a préparé.
 function loadNext() {

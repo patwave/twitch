@@ -223,19 +223,19 @@ let melanger (hasard: Random) (oeuvre: 'a -> string) (dernier: 'a -> int64) (mou
     let battre l = l |> List.map snd |> Array.ofList |> (fun a -> hasard.Shuffle a; List.ofArray a)
     battre autres @ battre recentes |> List.concat
 
-/// Ce qu'a donné « !echo » : fait, pas d'écho à enlever, le morceau a déjà le sien, ou pas en ce moment.
+/// Ce qu'a donné un écho demandé sur la page : fait, pas d'écho à enlever, le morceau a déjà le sien, ou pas en ce moment.
 [<RequireQualifiedAccess>]
-type ChatEcho = Done | Next | NoEcho | OwnEcho | NotNow
+type ChatEcho = Done | NoEcho | OwnEcho | NotNow
 
-/// Ce qu'on demande au tempo (!tempo) : un pourcentage de celui du morceau, un peu plus ou un peu moins, ou celui de la version.
+/// Ce qu'on demande au tempo : un pourcentage de celui du morceau, un peu plus ou un peu moins, ou celui de la version.
 [<RequireQualifiedAccess>]
 type TempoWish = Percent of int | Step of int | Normal
 
 /// Ce que cela a donné : le tempo mis, ou gardé pour le morceau qui commence, ou pas en ce moment.
 [<RequireQualifiedAccess>]
-type ChatTempo = Done of int | Next | NotNow
+type ChatTempo = Done of int | NotNow
 
-/// Un changement demandé pour une mesure à venir du morceau en cours (« !tempo 80 mesure 40 »).
+/// Un changement demandé pour une mesure, sur la page de l'heure qui vient.
 [<RequireQualifiedAccess>]
 type Planned =
     | Tempo of TempoWish
@@ -303,19 +303,6 @@ type ChatPlan = Set of int | Passed of int | Beyond of int | Own | Taken of stri
 /// Ce qu'une même personne peut avoir de changements en attente.
 let linesEach = 6
 
-/// Ce qu'a donné « !open » : le titre, les auteurs et les instruments ; sinon pourquoi pas.
-[<RequireQualifiedAccess>]
-type ChatOpen =
-    | Done of title: string * authors: string list * instruments: string list
-    | Already
-    | NotArrangement
-    | NotNow
-
-/// Un arrangement que le chat change pendant qu'il passe. Base : les sons de son auteur ; Choices : instrument → son (None : celui du morceau) et
-/// qui l'a choisi ; Speed : le tempo que le chat a mis ; By : ceux dont un choix compte.
-type private OpenGame =
-    { Id: int; Title: string; Base: Map<string, string>; File: string; Choices: Map<string, string option * string>; Speed: int option; By: (string * string) list }
-
 type Service(config: Config, racine: string, applause: Applause.Service, radio: Radio.Service, pieces: Pieces.Service) =
     let hub = Session.Hub(config, racine)
     do
@@ -343,13 +330,12 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     /// Tempo demandé (partition, %) : gardé tant que ce mouvement se rejoue (boucle), oublié au départ d'un autre.
     let mutable tempo = "", 100
     let mutable mesuresLues: string * (int * float) list = "", []   // fichier joué, et ses mesures
-    let mutable tempoDuChat = false   // ce tempo vient du chat (!tempo) : il ne vaut que pour cette lecture
+    let mutable tempoDuChat = false   // ce tempo vient d'un spectateur : il ne vaut que pour cette lecture
     let mutable morceauxPartis = 0L   // croît à chaque morceau qui commence, pas quand il change de version
     let mutable ancre = 0.0, DateTime.MinValue, 100, true   // position (s, fichier entier), à quelle heure, tempo, en pause
     let position () =
         let p, quand, vitesse, pause = ancre
         if pause then p else p + (DateTime.UtcNow - quand).TotalSeconds * float vitesse / 100.0
-    let mutable tempoDemande = 0      // croît à chaque « !tempo », comme echoDemande
     let verrouTempos = obj ()
     let changer f =
         lock verrou (fun () ->
@@ -373,9 +359,8 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     let mutable departDuDock = -1L       // le dock a bougé un réglage depuis ce départ : l'auteur n'y touche plus
     let mutable voixDirect: (int * Map<string, Instrumentation.Voix>) option = None   // voix de l'arrangement réglé, lues une fois
     // le lecteur prend un ordre toutes les 100 ms environ, moins vite qu'un curseur ne bouge : du direct, seule la dernière position attend
-    // écho demandé dans le chat (!echo) : son type et les voix du morceau en cours, jusqu'à sa fin ; rien n'en est gardé
+    // écho demandé par un spectateur : son type et les voix du morceau en cours, jusqu'à sa fin ; rien n'en est gardé
     let mutable echoChat: (int * string list) option = None
-    let mutable echoDemande = 0   // croît à chaque « !echo » : une demande gardée pour le morceau suivant ne vaut que si c'est la dernière
     let aSonEcho (mix: Map<string, Instrumentation.Dosage>) = mix |> Map.exists (fun _ d -> d.Echo > 0)
     /// Ce mixage avec l'écho du chat, aux réglages par défaut du dock. Un écho réglé dans la version l'emporte.
     let avecEchoChat (mix: Map<string, Instrumentation.Dosage>) =
@@ -456,37 +441,10 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         match mouvementJoue with
         | None -> 0
         | Some m -> situer m |> List.filter (fun (_, _, s) -> s <= position + 0.05) |> List.tryLast |> Option.map (fun (r, _, _) -> r) |> Option.defaultValue 0
-    let mutable jeu: OpenGame option = None   // « !open » : le chat change cet arrangement pendant qu'il passe
     let mutable sonsDuChat = false           // les sons qu'on entend viennent du chat, pas de la version
     let mutable annoncer: string -> unit = ignore   // ce que le bot dit de lui-même
-    let choixDuJeu (j: OpenGame) = j.Choices |> Map.map (fun _ (s, _) -> s)
-    /// L'arrangement ouvert au chat est fini, ou remplacé : ce que le chat en a fait est gardé, à part.
-    let finirJeu () =
-        match jeu, entendu with
-        | Some j, Some a when a.Id = j.Id ->
-            jeu <- None
-            let vitesse = j.Speed |> Option.defaultValue a.Speed
-            if not j.By.IsEmpty && (a.Sounds <> j.Base || vitesse <> a.Speed) then
-                try
-                    let voix = Instrumentation.voixPour racine j.File |> List.map (fun v -> Instrumentation.nomVoix v, Swaps.ofVoice v)
-                    let auteurs = j.By |> List.map snd |> List.distinct
-                    let changements =
-                        [ for nom, i in voix do
-                            if a.Sounds.TryFind nom <> j.Base.TryFind nom then
-                                let qui =
-                                    i |> Option.bind (fun i -> j.Choices.TryFind i.Id |> Option.orElse (if i.Id = "solo-violin" then j.Choices.TryFind "violin" else None))
-                                    |> Option.map snd |> Option.defaultValue auteurs.Head
-                                nom, (a.Sounds.TryFind nom |> Option.defaultValue ""), qui ]
-                    let n = arrangements.Community(j.Id, a.Sounds, vitesse, changements, auteurs)
-                    printfn "music: chat version A%d kept, from A%d" n.Id j.Id
-                    let noms = match n.Authors with l when l.Length > 6 -> String.Join(", ", List.truncate 6 l) + $" et {l.Length - 6} de plus" | l -> String.Join(", ", l)
-                    annoncer $"La version du chat est gardée : {j.Title}, par {noms}. On la retrouve dans l'atelier ; l'originale n'a pas bougé."
-                with e -> eprintfn "music: chat version not kept: %s" e.Message
-        | Some _, _ -> jeu <- None
-        | None, _ -> ()
     /// Le morceau qu'on entendait est fini ; `suivant` : l'arrangement qui prend sa place.
     let terminer (suivant: Arrangements.Arrangement option) =
-        finirJeu ()
         // des instruments changés par le chat ne sont pas des réglages de la version : elle a bien été jouée
         let siens (a: Arrangements.Arrangement) = if sonsDuChat then (match arrangements.Find a.Id with Some x -> x.Sounds | None -> a.Sounds) else a.Sounds
         entendu |> Option.iter (fun a -> arrangements.Finished(a.Id, siens a, a.Mix, (match suivant with Some s -> s.Id | None -> 0)))
@@ -831,7 +789,6 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                 jeter "changed while playing"
                 let duChat = relaisVers.IsNone && echangesDemandes = Some sons
                 relaisVers |> Option.iter (fun a ->
-                    finirJeu ()
                     sonsDuChat <- false
                     entendu <- a
                     noterJoue a
@@ -1392,7 +1349,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     /// change, il va finir, ou c'est une version qui choisit ses propres sons, qu'on ne touche pas.
     member private _.EchangerMaintenant() =
         let libre =
-            jeu.IsNone && etat.Playing && etat.Movement <> "" && not etat.Paused && not etat.Mixing && sansSons entendu && relaisVers.IsNone && not saut
+            etat.Playing && etat.Movement <> "" && not etat.Paused && not etat.Mixing && sansSons entendu && relaisVers.IsNone && not saut
             && passageEnBoucle.IsNone && not (enBoucle && not etat.Background) && etat.SoloVoice = ""
             && origine + longueur - etat.Position > 20.0
         match mouvementJoue with
@@ -1433,63 +1390,8 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         printfn "music: every instrument plays its own sound again"
         direct && this.EchangerMaintenant()
 
-    /// Le morceau en cours peut changer de sons : il ne s'arrête pas, ne finit pas, et on ne travaille pas dessus au dock.
-    member private _.Malleable =
-        etat.Playing && etat.Movement <> "" && not etat.Paused && not etat.Mixing && relaisVers.IsNone && not saut
-        && passageEnBoucle.IsNone && not (enBoucle && not etat.Background) && etat.SoloVoice = ""
-        && origine + longueur - etat.Position > 20.0
-
     /// Ce que le bot dit de lui-même dans le chat.
     member _.Announce with set f = annoncer <- f
-
-    /// « !open » : le chat change les instruments de l'arrangement en cours, jusqu'à la fin du morceau.
-    member this.Open() : ChatOpen =
-        match entendu, mouvementJoue with
-        | _ when jeu.IsSome -> ChatOpen.Already
-        | _ when not this.Malleable -> ChatOpen.NotNow
-        | Some a, Some m when not (Arrangements.estEssai a.Id) ->
-            let fichier = joue m
-            let sons = (arrangements.Find a.Id |> Option.defaultValue a).Sounds
-            jeu <- Some { Id = a.Id; Title = m.Titre; Base = sons; File = fichier; Choices = Map.empty; Speed = None; By = [] }
-            printfn "music: A%d open to the chat" a.Id
-            ChatOpen.Done(m.Titre, arrangements.Credits a, Swaps.ofPiece racine fichier)
-        | _ -> ChatOpen.NotArrangement
-    member _.IsOpen = jeu.IsSome
-
-    member private _.EntendreJeu(j: OpenGame) =
-        let sons = Swaps.forOpen racine (choixDuJeu j) j.Base j.File
-        if sons = defaultArg echangesDemandes (sonsEntendus ()) then false
-        else
-            echangesDemandes <- Some sons
-            commandes.Enqueue(Player.Changer(sons, entendu |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty))
-            true
-
-    /// Un instrument de l'arrangement ouvert au chat (None : la version de départ, tous les instruments). Faux : rien ne change, ce son ne sait pas
-    /// jouer cette partie, elle l'a déjà, ou le morceau va finir. Les morceaux suivants gardent leurs instruments.
-    member this.OpenSwap(demande: (string * string option) option, par: string) : bool =
-        match jeu with
-        | Some j when this.Malleable ->
-            let cles = match demande with Some(i, _) -> [ i ] | None -> j.Choices |> Map.toList |> List.map fst
-            let suivant =
-                match demande with
-                | Some(i, son) -> { j with Choices = j.Choices.Add(i, (son, par)); By = (j.By |> List.filter ((<>) (i, par))) @ [ i, par ] }
-                | None -> { j with Choices = Map.empty; By = j.By |> List.filter (fun (i, _) -> i = "tempo") }
-            if not (this.EntendreJeu suivant) then false
-            else
-                jeu <- Some suivant
-                let quoi = match demande with Some(i, _) -> "le changement de " + (Swaps.instruments |> List.tryFind (fun x -> x.Id = i) |> Option.map (fun x -> x.Name) |> Option.defaultValue i) | None -> "le retour à la version de départ"
-                annulations.Add(par, quoi, "open:" + String.Join(",", cles), fun () ->
-                    match jeu with
-                    // quelqu'un l'a changé depuis : son choix reste
-                    | Some n when n.Id = j.Id && this.Malleable && cles |> List.forall (fun i -> n.Choices.TryFind i = suivant.Choices.TryFind i) ->
-                        let choix = (n.Choices, cles) ||> List.fold (fun c i -> match j.Choices.TryFind i with Some x -> c.Add(i, x) | None -> c.Remove i)
-                        let revenu = { n with Choices = choix; By = (match demande with Some(i, _) when j.By |> List.contains (i, par) |> not -> n.By |> List.filter ((<>) (i, par)) | Some _ -> n.By | None -> j.By @ n.By |> List.distinct) }
-                        jeu <- Some revenu
-                        this.EntendreJeu revenu |> ignore
-                        Undo.Cancelled
-                    | _ -> fun _ -> Undo.Nothing)
-                true
-        | _ -> false
 
     /// « !play pas de vivaldi » : plus de cela pendant un temps. Rend les mots refusés ; None : ce n'est pas un refus.
     member this.Refuse(demande: string, par: string) =
@@ -2004,33 +1906,6 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     member private this.RemettreMixage() =
         this.FaireEntendre(entendu |> Option.map (fun a -> a.Mix) |> Option.defaultValue Map.empty)
 
-    /// La musique de fond continue : un autre morceau va commencer.
-    member private _.Suivra = etat.Playing && not etat.Paused && passageEnBoucle.IsNone && not (enBoucle && not etat.Background)
-
-    /// Une demande du chat faite entre deux morceaux, ou juste avant la fin : posée sur celui qui commence, tant qu'elle est la dernière (`vaut`).
-    /// `poser` : vrai si c'est fait ; son argument : un morceau a commencé depuis la demande.
-    member private _.GarderPourLeSuivant(quoi: string, cleAnnuler: string, par: string, depart: int64, vaut: unit -> bool, oublier: unit -> unit, poser: bool -> bool) =
-        annulations.Add(par, quoi, cleAnnuler, fun () ->
-            if not (vaut ()) then fun _ -> Undo.Nothing
-            else
-                oublier ()
-                Undo.Cancelled)
-        Tasks.Task.Run(Func<Tasks.Task>(fun () ->
-            task {
-                let fin = DateTime.UtcNow.AddSeconds 60.0
-                let mutable attend = true
-                while attend && vaut () && DateTime.UtcNow < fin do
-                    do! Tasks.Task.Delay 200
-                    let parti = departs <> depart
-                    // le lecteur finit d'installer le morceau
-                    if parti then do! Tasks.Task.Delay 300
-                    try
-                        if vaut () then attend <- not (poser parti)
-                    with e ->
-                        attend <- false
-                        eprintfn "music: %s: %s" cleAnnuler e.Message
-            } :> Tasks.Task)) |> ignore
-
     /// On peut régler le morceau en cours pour le chat. `parti` : il vient de commencer, la fin du précédent peut encore résonner.
     member private _.Reglable(parti: bool) =
         etat.Playing && etat.Movement <> "" && not etat.Paused && (parti || not etat.Mixing) && relaisVers.IsNone && not saut
@@ -2060,19 +1935,6 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             let p = position ()
             this.Mesures() |> List.takeWhile (fun (_, s) -> s <= p + 0.05) |> List.tryLast |> Option.map fst |> Option.defaultValue 0
 
-    /// Croît à chaque morceau qui commence, et quand on passe à une autre version de celui-ci.
-    member _.Piece : int64 = int64 departs
-
-    /// La mesure où un instrument changé maintenant se fera entendre : le lecteur vise la première qui commence dans plus d'une demi-seconde.
-    member this.NextBar =
-        if etat.Mixing then 0
-        else
-            let p = position ()
-            this.Mesures() |> List.tryFind (fun (_, s) -> s >= p + 0.5) |> Option.map fst |> Option.defaultValue 0
-
-    /// « … mesure 40 » : le changement attend cette mesure du morceau en cours ; oublié si un autre morceau part avant.
-    member this.Plan(mesure: int, quoi: Planned, par: string) : ChatPlan = this.AddLine("", mesure, quoi, par)
-
     /// Début de chaque mesure (s, fichier entier) d'un morceau.
     member private _.DebutsDe(m: Doctor.Mouvement) : (int * float) list =
         let fichier = joue m
@@ -2093,7 +1955,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
 
     /// Ce changement peut-il se faire à cette mesure ? `ou` : "" pour le morceau en cours, sinon un morceau à venir. `sauf` : la ligne qu'on déplace.
     member private this.Possible(ou: string, mesure: int, quoi: Planned, sauf: int) : ChatPlan =
-        // un changement d'instrument demande plus de musique devant lui (EchangerMaintenant, Malleable)
+        // un changement d'instrument demande plus de musique devant lui (EchangerMaintenant)
         let marge = match quoi with Planned.Swap _ -> 21.0 | _ -> 11.0
         let siens movement (version: Arrangements.Arrangement option) =
             match quoi with
@@ -2114,7 +1976,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             | Some _ -> match occupee () with Some l -> ChatPlan.Taken l.By | None -> ChatPlan.Set ici
         if ou = "" then
             if not (this.Reglable false) || mouvementJoue.IsNone then ChatPlan.NotNow
-            elif (match quoi with Planned.Swap _ -> jeu.IsNone | _ -> true) && siens (cle mouvementJoue.Value.Mid) entendu then ChatPlan.Own
+            elif siens (cle mouvementJoue.Value.Mid) entendu then ChatPlan.Own
             else place this.Bar (position () + 0.2) (Schedule.openBars (origine, origine + longueur) marge (this.Mesures()))
         else
             match this.AVenir ou, Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = ou) with
@@ -2304,10 +2166,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                                 let fait =
                                     match quoi with
                                     | Planned.Tempo voeu -> this.PoserTempo(voeu, l.By, true) <> ChatTempo.NotNow
-                                    | Planned.Echo genre ->
-                                        echoDemande <- echoDemande + 1
-                                        this.PoserEcho(genre, l.By, true) = ChatEcho.Done
-                                    | Planned.Swap demande when jeu.IsSome -> this.OpenSwap(demande, l.By)
+                                    | Planned.Echo genre -> this.PoserEcho(genre, l.By, true) = ChatEcho.Done
                                     | Planned.Swap(Some(i, son)) -> this.Swap(i, son, true, l.By)
                                     | Planned.Swap None -> this.SwapNone(true, l.By)
                                 printfn "music: script %s at bar %d%s" l.What l.Bar (if fait then "" else ": not possible")
@@ -2321,22 +2180,12 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     /// Le tempo qu'on entend, ou qu'on vient de demander (%).
     member _.Tempo = tempoDe (partitionDe etat.Movement) entendu
 
-    /// « !tempo 80 » : le tempo du morceau en cours, jusqu'à sa fin ; demandé entre deux morceaux, celui du suivant.
-    member this.ChatTempo(voeu: TempoWish, par: string) : ChatTempo =
-        tempoDemande <- tempoDemande + 1
-        let resultat = this.PoserTempo(voeu, par, false)
-        let demande, depart = tempoDemande, departs
-        if resultat <> ChatTempo.NotNow || not this.Suivra then resultat
-        else
-            this.GarderPourLeSuivant("le tempo", "tempo", par, depart, (fun () -> tempoDemande = demande), (fun () -> tempoDemande <- tempoDemande + 1),
-                                     fun parti -> this.PoserTempo(voeu, par, parti) <> ChatTempo.NotNow)
-            ChatTempo.Next
-
+    /// Le tempo du morceau en cours, jusqu'à sa fin.
     member private this.PoserTempo(voeu: TempoWish, par: string, parti: bool) : ChatTempo =
         if not (this.Reglable parti) then ChatTempo.NotNow
         else
             let partition = partitionDe etat.Movement
-            let avant, avantDuChat, jeuAvant = tempo, tempoDuChat, jeu
+            let avant, avantDuChat = tempo, tempoDuChat
             let mettre (t: string * int) duChat =
                 tempo <- t
                 tempoDuChat <- duChat
@@ -2347,35 +2196,17 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             | TempoWish.Step d -> mettre (partition, bornee (this.Tempo + d)) true
             | TempoWish.Normal -> mettre ("", 100) false
             let mis = tempo
-            jeu <- jeu |> Option.map (fun j ->
-                let autres = j.By |> List.filter (fun (i, _) -> i <> "tempo")
-                if voeu = TempoWish.Normal then { j with Speed = None; By = autres } else { j with Speed = Some(snd mis); By = autres @ [ "tempo", par ] })
             let depart = departs
             annulations.Add(par, "le tempo", "tempo", fun () ->
                 // un autre morceau est parti, ou quelqu'un l'a changé depuis
                 if departs <> depart || tempo <> mis then fun _ -> Undo.Nothing
                 else
-                    tempoDemande <- tempoDemande + 1
                     mettre avant avantDuChat
-                    jeu <- jeu |> Option.map (fun j ->
-                        let siens = jeuAvant |> Option.map (fun a -> a.By |> List.filter (fun (i, _) -> i = "tempo")) |> Option.defaultValue []
-                        { j with Speed = jeuAvant |> Option.bind (fun a -> a.Speed); By = (j.By |> List.filter (fun (i, _) -> i <> "tempo")) @ siens })
                     Undo.Cancelled)
             printfn "music: chat tempo %d %%" this.Tempo
             ChatTempo.Done this.Tempo
 
-    /// « !echo tape » : un écho sur toutes les voix du morceau en cours, jusqu'à sa fin ; None : sans.
-    /// Demandé entre deux morceaux, ou juste avant la fin : gardé pour celui qui commence.
-    member this.ChatEcho(kind: int option, par: string) : ChatEcho =
-        echoDemande <- echoDemande + 1
-        let resultat = this.PoserEcho(kind, par, false)
-        let demande, depart = echoDemande, departs
-        if resultat <> ChatEcho.NotNow || kind.IsNone || not this.Suivra then resultat
-        else
-            this.GarderPourLeSuivant("l'écho", "echo", par, depart, (fun () -> echoDemande = demande), (fun () -> echoDemande <- echoDemande + 1),
-                                     fun parti -> this.PoserEcho(kind, par, parti) <> ChatEcho.NotNow)
-            ChatEcho.Next
-
+    /// Un écho sur toutes les voix du morceau en cours, jusqu'à sa fin ; None : sans.
     /// `parti` : un morceau vient de commencer depuis la demande, la fin du précédent peut encore résonner.
     member private this.PoserEcho(kind: int option, par: string, parti: bool) : ChatEcho =
         let avant = echoChat

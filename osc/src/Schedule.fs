@@ -7,7 +7,7 @@ module TwitchOsc.Schedule
 
 /// Un passage du morceau. At : secondes depuis ce qu'on entendra de lui, à son tempo écrit.
 type Passage = { Bar: int; Label: string; At: float }
-/// Un changement demandé pour une mesure du morceau en cours (« !tempo 70 mesure 40 »).
+/// Un changement demandé pour une mesure du morceau en cours.
 type Change = { Id: int; Bar: int; Label: string; By: string; At: float }
 /// Une ligne du script, gardée jusqu'à ce qu'elle soit jouée. What : le changement (Music.plannedText) ; Now : pour le morceau qu'on entend, sinon
 /// pour la prochaine fois que ce morceau commencera ; une relance du serveur la remet en attente du morceau, qui reprend au début.
