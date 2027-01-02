@@ -1099,7 +1099,8 @@ let limiteSynthes: int option =
     | _ -> Some(4 * max 1 (System.Environment.ProcessorCount - 1))
 
 /// Les mêmes sons, où les synthés au-delà de `limite` laissent la place à leur remplaçant (`fallback`). Les plus en vue gardent le leur :
-/// la mélodie, puis le contrechant, la basse, l'harmonie, la batterie. Rien n'est écrit : l'arrangement garde ses synthés pour un poste qui les tient.
+/// la mélodie, puis le contrechant, la basse, l'harmonie. La batterie ne compte pas : un morceau n'en a qu'une et elle demande peu (la 808, autant qu'un
+/// Moog). Rien n'est écrit : l'arrangement garde ses synthés pour un poste qui les tient.
 let limiterSynthes (limite: int option) (racineBanque: string) (midi: string) (sons: Map<string, string>) =
     match limite with
     | None -> sons
@@ -1107,7 +1108,7 @@ let limiterSynthes (limite: int option) (racineBanque: string) (midi: string) (s
         let piste (v: Voix) = let nom = nomVoix v in if estPartie nom then pisteDePartie nom else nom
         // un synthé par piste et par preset, comme les boîtes du lecteur
         let synthe (v: Voix) = v.Rendu.Vst, v.Rendu.Preset, piste v
-        let voix = voixAvec sons racineBanque midi |> List.filter (fun v -> v.Rendu.Vst <> "" && estSynthe v.Rendu)
+        let voix = voixAvec sons racineBanque midi |> List.filter (fun v -> v.Rendu.Vst <> "" && estSynthe v.Rendu && not (estKit v.Rendu))
         if (voix |> List.distinctBy synthe).Length <= limite then sons
         else
             let roles =
@@ -1116,7 +1117,7 @@ let limiterSynthes (limite: int option) (racineBanque: string) (midi: string) (s
                 | _ -> Map.empty
             let rang (v: Voix) =
                 if (nomVoix v).Contains "/solo" then 0
-                else match roles.TryFind v.Piste with Some "melody" -> 0 | Some "countermelody" -> 1 | Some "bass" -> 2 | Some "drums" -> 4 | _ -> 3
+                else match roles.TryFind v.Piste with Some "melody" -> 0 | Some "countermelody" -> 1 | Some "bass" -> 2 | _ -> 3
             let gardes = voix |> List.sortBy rang |> List.map synthe |> List.distinct |> List.truncate limite |> Set.ofList
             let replis = lireReplis racineBanque
             (sons, voix) ||> List.fold (fun sons v ->

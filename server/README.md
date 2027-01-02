@@ -16,7 +16,7 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
   virtuel (Xvfb, lancé par `music.sh`). Mesuré sur Oracle le 2026-12-28 : quatre Moog, 42 % d'un cœur et 240 Mo ; huit, environ un cœur.
   Ils se compilent sur le Mac (Docker), `server/build-synth.sh moog`, `wurlitzer` ou `wright`, puis se recopient dans `~/twitch/server/vst3`.
 - **Synthés par morceau** : quatre par cœur du conteneur (`cpuset`) en plus de celui de Pd, donc quatre avec deux cœurs, huit avec trois. Au-delà, les voix
-  les moins en vue jouent leur repli. Le compte se fait au lancement ; `SYNTH_LIMIT` l'impose :
+  les moins en vue jouent leur repli ; la batterie ne compte pas. Le compte se fait au lancement ; `SYNTH_LIMIT` l'impose :
   huit sur Oracle depuis le 2027-01-02 (`compose.yaml`), pour rester plus près du son du Mac.
   Mesuré sur Oracle le 2026-12-29, relais arrêté, au tutti de la mesure 224 du concerto de Beethoven : douze synthés de quatre sortes, 63 % de charge et aucun trou une fois lancés.
   Les ouvrir a fait perdre 0,5 s, tenue par la réserve de son ; une fois, avec huit, 2 s : la réserve n'a pas suffi et le son s'est troué. Aucune limite sur un poste sans `BANK_VST` (le Mac).
