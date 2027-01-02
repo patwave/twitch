@@ -1,0 +1,30 @@
+No-LLM Chat License 1.0
+
+Copyright (c) 2026-2027 patwave
+
+Anyone may use, copy, modify, share and sell this software, free of charge,
+including on a channel that earns money, under these conditions:
+
+1. No language model in the chat. You may not use this software, or a modified
+   version of it, with a large language model or similar generative AI that
+   reads, interprets, answers or stores chat messages, or that acts as the bot.
+
+2. Keep this license. Every copy and every modified version must include this
+   text and stay under the same conditions.
+
+Using AI tools to write or review the code is allowed. Parts of this code were
+written with an AI assistant.
+
+If you break these conditions, your rights under this license end.
+
+The software is provided "as is", without warranty of any kind. The authors are
+not liable for any damage arising from its use.
+
+------------------------------------------------------------------------------
+
+Scope: "this software" is the content of the folders osc/, bank/, pd/, relay/
+and server/ of this repository, except server/*.patch, which change other
+people's software and follow the license of that software.
+
+Not covered: obs/ and extension/ (see the LICENSE file in their folders),
+synths/ (built on Wright Instruments, MIT License), and emotes/.
