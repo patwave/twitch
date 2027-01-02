@@ -85,12 +85,17 @@ const ofStyle = (menu, piece) => !menu.value || (piece.styles || []).includes(me
 //   show(box, v)   v : { key, sounds, families, wanted, original, mono, lowest, highest, pick: sound => … }
 //   texts : { kind, group, sub (catégorie dans un synthé, '' : aucune), name (s => texte), find, choose, previous, next, original, outOfRange, none, oneNote }
 // Un synthé qui ne joue qu'une note à la fois (sound.mono) n'est pas proposé à une voix qui en joue plusieurs (v.mono === false).
+// Un kit de batterie n'est proposé qu'à la batterie, qui n'a pas d'autre choix.
 function soundPicker(texts) {
   let open = '', search = '';
   const boxes = new Map();
   const kindOf = s => s.kind || 'Samples', groupOf = s => s.group || s.family;   // un cerveau d'avant ce rangement ne donne que la famille
   const button = (name, text, title, onclick) => Object.assign(document.createElement('button'), { type: 'button', className: name, textContent: text, title, onclick });
-  const offered = v => v.sounds.filter(s => v.mono !== false || !s.mono || s.sound === v.wanted);
+  const isKit = s => !!s && s.family === 'drums';
+  const offered = v => {
+    const drums = isKit(v.sounds.find(s => s.sound === v.original));
+    return v.sounds.filter(s => s.sound === v.wanted || isKit(s) === drums && (v.mono !== false || !s.mono));
+  };
   function choose(v, sound) { if (sound && sound !== v.wanted) v.pick(sound); }
   function step(v, by) {   // le son d'à côté : même famille, ou même synthé et catégorie
     const now = v.sounds.find(s => s.sound === v.wanted), list = offered(v).filter(s => !now || kindOf(s) === kindOf(now) && groupOf(s) === groupOf(now)).map(s => s.sound);
@@ -119,7 +124,7 @@ function soundPicker(texts) {
     } })), words.length > 0);
     const note = t => list.append(Object.assign(document.createElement('li'), { className: 'note', textContent: t }));
     if (!found.length) note(texts.none);
-    if (v.mono === false && v.sounds.some(s => s.mono)) note(texts.oneNote);
+    if (v.mono === false && v.sounds.some(s => s.mono) && !isKit(v.sounds.find(s => s.sound === v.original))) note(texts.oneNote);
   }
   function show(box, v) {
     boxes.set(v.key, [box, v]);

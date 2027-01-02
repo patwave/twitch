@@ -10,6 +10,8 @@
   <script src="tree.js" defer></script>
   <script src="knob.js" defer></script>
   <script src="api.js" defer></script>
+  <script src="automation.js" defer></script>
+  <script src="expert.js" defer></script>
   <script src="page.js" defer></script>
 </head>
 <body>
@@ -64,6 +66,24 @@
         <div><h2 id="pieceTitle"></h2><span id="pieceComposer"></span></div>
         <button id="change" type="button">Changer de morceau</button>
         <label class="from" id="fromLine">Partir de <select id="from"></select></label>
+      </section>
+
+      <div id="modes" role="group" aria-label="Réglages montrés" hidden>
+        <button id="simpleMode" type="button" aria-pressed="true">Simple</button>
+        <button id="automationMode" type="button" aria-pressed="false">Automation</button>
+      </div>
+      <p id="curvesKept" class="soft" hidden></p>
+
+      <section id="timeline" aria-label="Le morceau mesure par mesure" hidden>
+        <div class="timelinehead">
+          <p class="soft">La liste sous chaque nom choisit la courbe : mixage, ou réglages du synthé. Cliquez sur une ligne pour poser un point, tirez-le, double-cliquez dessus pour l'enlever. Cliquez sur un instrument pour en changer en cours de morceau.</p>
+          <button id="zoomOut" type="button" aria-label="Voir plus de mesures">−</button>
+          <button id="zoomIn" type="button" aria-label="Agrandir les mesures">+</button>
+          <button id="curveUndo" type="button">Annuler</button>
+        </div>
+        <div id="lanes"></div>
+        <div id="soundChanges"></div>
+        <p class="timelinefoot"><span id="curveSays" role="status"></span><span id="heardBar" class="soft"></span></p>
       </section>
 
       <section aria-label="Instruments">

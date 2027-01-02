@@ -196,6 +196,8 @@ type Comptes(twitch: TwitchConfig, maintenant: unit -> DateTime, fichier: string
 type Musique =
     { Works: unit -> obj
       Voices: string -> int -> obj
+      /// Mode expert : tous les réglages du synthé de ce son
+      Expert: string -> obj
       Now: unit -> obj
       /// Un redémarrage prévu attend la fin du morceau (server/restart.sh)
       Restarting: unit -> bool
@@ -213,14 +215,14 @@ type Musique =
       MoveLine: int -> int -> User -> unit
       RemoveLine: int -> User -> unit
       MovePiece: int -> bool -> User -> unit
-      /// La demande, ou l'arrangement en attente
-      RemovePiece: int -> int -> User -> unit
+      /// La demande, l'arrangement en attente, ou sinon le morceau qui vient tout seul
+      RemovePiece: int -> int -> string -> User -> unit
       Mine: User -> obj
       Downloads: unit -> obj
       /// Le fichier d'un arrangement (son chemin) et le nom à lui donner
       Download: int -> string * string
       /// Le morceau, la version de départ, si celle-ci la remplace, et si elle entre dans la file (sinon : seulement enregistrée)
-      Submit: string -> int -> bool -> bool -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> int -> User -> string -> obj
+      Submit: string -> int -> bool -> bool -> Map<string, string> -> Map<string, Instrumentation.Dosage> -> int -> Curves.Automation -> User -> string -> obj
       /// Met dans la file un arrangement déjà enregistré
       Send: int -> User -> obj
       /// Son arrangement qui passe, ou dont les réglages en direct attendent sa réponse ; null : aucun
@@ -248,7 +250,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         builder.Logging.AddFilter("Microsoft", LogLevel.Warning) |> ignore
         builder.WebHost.ConfigureKestrel(fun (o: KestrelServerOptions) ->
             o.AddServerHeader <- false
-            o.Limits.MaxRequestBodySize <- Nullable 16384L
+            o.Limits.MaxRequestBodySize <- Nullable 65536L
             o.Limits.MaxRequestHeadersTotalSize <- 16384
             o.Limits.MaxConcurrentConnections <- Nullable 200L
             o.Limits.RequestHeadersTimeout <- TimeSpan.FromSeconds 10.0
@@ -298,7 +300,8 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         let dePage (nom: string) = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "page", nom))
         let arbre (nom: string) = Text.Encoding.UTF8.GetBytes(View.fichierArbre nom)
         let fichiersPage =
-            [ "/", dePage "index.html", "text/html"; "/api.js", dePage "api.js", "text/javascript"; "/page.js", dePage "page.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
+            [ "/", dePage "index.html", "text/html"; "/api.js", dePage "api.js", "text/javascript"; "/page.js", dePage "page.js", "text/javascript"; "/automation.js", dePage "automation.js", "text/javascript"; "/page.css", dePage "page.css", "text/css"
+              "/expert.js", dePage "expert.js", "text/javascript"
               "/hour", dePage "hour.html", "text/html"; "/hour.js", dePage "hour.js", "text/javascript"
               "/tree.js", arbre "tree.js", "text/javascript"; "/tree.css", arbre "tree.css", "text/css"
               "/knob.js", arbre "knob.js", "text/javascript"; "/knob.css", arbre "knob.css", "text/css"; "/knob.svg", arbre "knob.svg", "image/svg+xml" ]
@@ -358,7 +361,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
             | None -> raise (Arrangements.Spectateur "Connectez-vous d'abord avec Twitch.")
         let corps (ctx: HttpContext) =
             task {
-                let! doc = JsonDocument.ParseAsync(ctx.Request.Body, JsonDocumentOptions(MaxDepth = 6), ctx.RequestAborted)
+                let! doc = JsonDocument.ParseAsync(ctx.Request.Body, JsonDocumentOptions(MaxDepth = 7), ctx.RequestAborted)   // le plus profond : un point d'une courbe de synthé
                 if doc.RootElement.ValueKind <> JsonValueKind.Object then raise (JsonException())
                 return doc.RootElement
             }
@@ -397,7 +400,13 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                        Glide = entier t "glide"; LfoTarget = texte t "lfoTarget"; LfoRate = ou "lfoRate" n.LfoRate
                        LfoDepth = entier t "lfoDepth"; LfoRamp = ou "lfoRamp" n.LfoRamp; Movement = ou "movement" n.Movement
                        Tremolo = ou "tremolo" n.Tremolo; Speaker = ou "speaker" n.Speaker; Amp = ou "amp" n.Amp; Correction = ou "correction" n.Correction
-                       Knobs = champs t "knobs" |> List.map (fun (cle, _) -> cle, entier (t.GetProperty "knobs") cle) |> Map.ofList |> SynthKnobs.propres }
+                       Knobs = champs t "knobs" |> List.map (fun (cle, _) -> cle, entier (t.GetProperty "knobs") cle) |> Map.ofList |> SynthKnobs.propres
+                       Expert =
+                         (match t.TryGetProperty "expert" with
+                          | true, e when e.ValueKind = JsonValueKind.Object && e.EnumerateObject() |> Seq.length <= 400 ->
+                              [ for p in e.EnumerateObject() -> p.Name, entier e p.Name ] |> Map.ofList |> Expert.clean
+                          | true, _ -> raise (JsonException())
+                          | _ -> Map.empty) }
             | true, t when t.ValueKind <> JsonValueKind.Null -> raise (JsonException())
             | _ -> None
 
@@ -407,6 +416,25 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
             champs e "mix" |> List.map (fun (k, v) ->
                 if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
                 k, ({ Level = entier v "level"; Reverb = entier v "reverb"; Pan = entier v "pan"; Echo = entier v "echo"; EchoType = facultatif v "echoType"; EchoTime = dureeEcho v; EchoFeedback = facultatif v "echoFeedback"; EchoMix = facultatif v "echoMix"; SlurOnset = None; SlurGap = None; RepeatGap = None; Tone = son v }: Instrumentation.Dosage)) |> Map.ofList
+        /// Les courbes (« curves ») ; Submit vérifie les mesures, les sons et les bornes.
+        let courbes (e: JsonElement) : Curves.Automation =
+            let liste (e: JsonElement) (nom: string) lire =
+                match e.TryGetProperty nom with
+                | true, v when v.ValueKind = JsonValueKind.Array && v.GetArrayLength() <= 100 -> v.EnumerateArray() |> Seq.map (fun p -> if p.ValueKind <> JsonValueKind.Object then raise (JsonException()) else lire p) |> List.ofSeq
+                | true, _ -> raise (JsonException())
+                | _ -> []
+            let points e nom = liste e nom (fun p -> { Curves.Point.Bar = entier p "bar"; Curves.Point.Value = entier p "value" })
+            match e.TryGetProperty "curves" with
+            | true, c when c.ValueKind = JsonValueKind.Object ->
+                { Tempo = points c "tempo"
+                  Voices =
+                    champs c "voices" |> List.map (fun (voix, v) ->
+                        if v.ValueKind <> JsonValueKind.Object then raise (JsonException())
+                        voix, { Curves.VoiceCurves.Level = points v "level"; Curves.VoiceCurves.Reverb = points v "reverb"; Curves.VoiceCurves.Pan = points v "pan"; Curves.VoiceCurves.Echo = points v "echo"
+                                Curves.VoiceCurves.Sounds = liste v "sounds" (fun p -> { Curves.SoundAt.Bar = entier p "bar"; Curves.SoundAt.Sound = texte p "sound" })
+                                Curves.VoiceCurves.Tone = champs v "tone" |> List.map (fun (cle, _) -> cle, points (v.GetProperty "tone") cle) |> Map.ofList }) |> Map.ofList }
+            | true, _ -> raise (JsonException())
+            | _ -> Curves.none
         let tempo (e: JsonElement) = match e.TryGetProperty "speed" with | true, _ -> entier e "speed" | _ -> 100
 
         let get (chemin: string) (lire: HttpContext -> obj) = app.MapGet(chemin, RequestDelegate(fun ctx -> ctx.Response.WriteAsJsonAsync(lire ctx))) |> ignore
@@ -426,7 +454,8 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                     let u = connecte ctx
                     let! e = corps ctx
                     if not (suiveur u || musique.Chief u) then do! refuser ctx 403 "Il faut suivre la chaîne pour écrire dans le script. Si vous venez de la suivre, attendez cinq minutes."
-                    elif not (lignes.Passe u.Id) then do! refuser ctx 429 "Trop de changements, attendez un peu."
+                    // la chaîne et les modérateurs préparent toute l'heure d'avance
+                    elif not (musique.Chief u) && not (lignes.Passe u.Id) then do! refuser ctx 429 "Trop de changements, attendez un peu."
                     else
                         agir e u
                         do! repondre ctx 200 {| ok = true |}
@@ -437,7 +466,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         script "line/move" (fun e u -> musique.MoveLine (entier e "id") (entier e "bar") u)
         script "line/remove" (fun e u -> musique.RemoveLine (entier e "id") u)
         script "piece/move" (fun e u -> musique.MovePiece (entier e "id") (vrai e "earlier") u)
-        script "piece/remove" (fun e u -> musique.RemovePiece (entier e "id") (entier e "version") u)
+        script "piece/remove" (fun e u -> musique.RemovePiece (entier e "id") (entier e "version") (texte e "movement") u)
         get "/api/downloads" (fun _ -> musique.Downloads())
         // le seul fichier servi : son chemin vient du numéro d'un arrangement, jamais du visiteur
         app.MapGet("/api/download", RequestDelegate(fun ctx ->
@@ -464,6 +493,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         get "/api/voices" (fun ctx ->
             let depart = match Int32.TryParse(string ctx.Request.Query["from"]) with | true, n when n > 0 -> n | _ -> 0
             musique.Voices (string ctx.Request.Query["movement"]) depart)
+        get "/api/expert" (fun ctx -> musique.Expert(string ctx.Request.Query["sound"]))
         let moi (u: User) = box {| login = u.Login; follower = suiveur u; mine = musique.Mine u; live = musique.Live u |}
         get "/api/me" (fun ctx ->
             let j = jeton ctx
@@ -508,7 +538,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                 else
                     let sons = champs e "sounds" |> List.map (fun (k, v) -> k, (if v.ValueKind = JsonValueKind.String then v.GetString() else raise (JsonException()))) |> Map.ofList
                     let remplace = match e.TryGetProperty "replace" with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
-                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") remplace envoie sons (mixage e) (tempo e) u (motsCles e))
+                    do! repondre ctx 200 (musique.Submit (texte e "movement") (entier e "from") remplace envoie sons (mixage e) (tempo e) (courbes e) u (motsCles e))
             })
         post "/api/send" (fun ctx ->
             task {

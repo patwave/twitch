@@ -7,6 +7,11 @@ module TwitchOsc.Schedule
 
 /// Un passage du morceau. At : secondes depuis ce qu'on entendra de lui, à son tempo écrit.
 type Passage = { Bar: int; Label: string; At: float }
+/// Une courbe que la version suit d'elle-même. Height : de -1 à 1, 0 pour le réglage normal.
+type Point = { At: float; Height: float }
+type Curve = { Name: string; Points: Point list }
+/// Un son que la version prend d'elle-même à une mesure. Name : son nom français s'il vient d'un synthé, "" sinon (la page connaît les autres).
+type OwnSound = { Bar: int; At: float; Voice: string; Sound: string; Name: string }
 /// Un changement demandé pour une mesure du morceau en cours.
 type Change = { Id: int; Bar: int; Label: string; By: string; At: float }
 /// Une ligne du script, gardée jusqu'à ce qu'elle soit jouée. What : le changement (Music.plannedText) ; Now : pour le morceau qu'on entend, sinon
@@ -15,11 +20,12 @@ type Line = { Id: int; Movement: string; Bar: int; What: string; Label: string; 
 /// Un morceau à venir. Why : ce qui l'a fait venir, asked, chain (un autre choix de la demande qui joue), arrangement, chat ou background ; Words : les mots qui l'ont trouvé ; By : qui l'a
 /// demandé ; Credits : les auteurs de la version ; Seconds : sa durée à son tempo ; Speed : ce tempo, en %. Id : la demande, 0 sinon ; Version :
 /// l'arrangement, 0 sinon ; Bars : les mesures qu'on en jouera (`span`) ; First, Last : celles où l'on peut prévoir un changement, 0 : aucune ;
-/// Lines : ceux qui l'attendent.
+/// Lines : ceux qui l'attendent ; Curves, Sounds : ce que la version change d'elle-même ; Ready : l'atelier le propose.
 type Piece =
     { Movement: string; Title: string; Composer: string; Why: string; Words: string; By: string; Credits: string list
       Seconds: float; Speed: int; Passages: Passage list
-      Id: int; Version: int; Bars: string; First: int; Last: int; Lines: Change list }
+      Id: int; Version: int; Bars: string; First: int; Last: int; Lines: Change list
+      Curves: Curve list; Sounds: OwnSound list; Ready: bool }
 /// Un morceau, et dans combien de secondes il commence.
 type Entry = { Start: float; Piece: Piece }
 

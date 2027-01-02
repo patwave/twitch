@@ -371,7 +371,6 @@ let importer racine (args: string list) =
     let contenu, choix, m, dossier = Import.run racine demande
     printfn "\n%s, %s: %d voice(s), %d bars, %s" (gras m.Titre) m.Compositeur contenu.Parts.Length contenu.Bars.Length (Etapes.formatDuree m.Duree)
     montrerChoix choix
-    if contenu.Drums > 0 then printfn "  %s" (jaune (sprintf "drums: %d hit(s) left out, still in the source file" contenu.Drums))
     if contenu.Lost > 0 then printfn "  %s" (jaune (sprintf "%d note(s) never released in the file: left out" contenu.Lost))
     if demande.DryRun then printfn "  dry run: nothing written"
     else printfn "  %s %s" (if m.Pret then vert "ready:" else jaune ("not ready, " + m.Manque + ":")) (Path.GetRelativePath(racine, dossier))

@@ -147,10 +147,19 @@ let private garderLeJeu (mid: string) =
         Midi.ecrire (joue mid) { f with Pistes = f.Pistes |> List.map (fun p -> { p with Evenements = p.Evenements |> List.map allure }) }
     else Interpret.run [| mid; "--skip"; "dynamics,phrase,ornaments,pedal" |]
 
+/// Une batterie importée ne se phrase pas : ses coups restent ceux du fichier, au tempo du morceau.
+let private garderLaBatterie (mid: string) =
+    if not (MidiImport.hasScore mid) then
+        let estBatterie (p: Midi.Piste) = fst (Midi.notes p) |> List.exists (fun n -> n.Canal = 9)
+        let coups = (Midi.lire mid).Pistes |> List.filter estBatterie |> List.map (fun p -> p.Nom, p) |> Map.ofList
+        if not coups.IsEmpty then
+            let f = Midi.lire (joue mid)
+            Midi.ecrire (joue mid) { f with Pistes = f.Pistes |> List.map (fun p -> coups.TryFind p.Nom |> Option.defaultValue p) }
+
 /// Interprète un mouvement et note ses empreintes.
 let interpreter racine (o: Oeuvre) (mid: string) =
     // dans le processus de la CLI (Interpret.fs compilé) : plus de dotnet fsi par étape
-    try (if TempoMarks.telQueJoue mid then garderLeJeu mid else interpreterAvecReglages racine mid)
+    try (if TempoMarks.telQueJoue mid then garderLeJeu mid else interpreterAvecReglages racine mid; garderLaBatterie mid)
     with e -> failwithf "%s: interpretation failed: %s" (Path.GetFileName mid) e.Message
     // tempo_scale lu au moment où la version jouée est faite, noté avec ses empreintes (voir bank play)
     let echelle = try Instrumentation.lireEchelleTempo mid with _ -> 1.0

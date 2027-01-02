@@ -17,7 +17,9 @@
     <Compile Include="../Midi.fs" />
     <Compile Include="../Excerpt.fs" />
     <Compile Include="../SynthKnobs.fs" />
+    <Compile Include="../Expert.fs" />
     <Compile Include="../Instrumentation.fs" />
+    <Compile Include="../Curves.fs" />
     <Compile Include="../SynthTone.fs" />
     <Compile Include="../Interpretation.fs" />
     <Compile Include="../TempoMarks.fs" />
@@ -53,6 +55,7 @@
     <EmbeddedResource Include="../cli/src/knob.css" LogicalName="knob.css" />
     <EmbeddedResource Include="../cli/src/knob.svg" LogicalName="knob.svg" />
     <EmbeddedResource Include="../synths.toml" LogicalName="synths.toml" />
+    <EmbeddedResource Include="../expert.tsv" LogicalName="expert.tsv" />
   </ItemGroup>
 
   <ItemGroup>

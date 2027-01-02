@@ -19,6 +19,27 @@ function boutonsLigne(c, cible) {
   return el('div', { className: 'acts' }, bouton('Déplacer', () => prevoir(cible, c), nom), bouton('Enlever', agir('line/remove', { id: c.id }, 'Réglage enlevé.'), nom));
 }
 
+/// Ce que la version change d'elle-même (automation de l'atelier) : ses courbes, à l'échelle du morceau, et ses instruments. À lire seulement.
+function deLaVersion(p, total) {
+  const svg = (nom, a) => { const e = document.createElementNS('http://www.w3.org/2000/svg', nom); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
+  const X = s => s / (total || 1) * 1000, Y = h => 20 - Math.max(-1, Math.min(1, h)) * 17;
+  const courbes = p.curves.map(c => {
+    const s = svg('svg', { viewBox: '0 0 1000 40', preserveAspectRatio: 'none', 'aria-hidden': 'true' }), l = c.points;
+    s.append(svg('line', { x1: 0, x2: 1000, y1: 20, y2: 20 }),
+      svg('polyline', { points: [`0,${Y(l[0].at > 0 ? l[0].height : hauteur(l, 0))}`, ...l.filter(q => q.at >= 0).map(q => `${X(q.at)},${Y(q.height)}`), `1000,${Y(l[l.length - 1].height)}`].join(' ') }));
+    return el('li', {}, ligne('span', c.name), s);
+  });
+  const sons = p.sounds.map(x => el('li', {}, ligne('span', `mesure ${x.bar}`, 'bar'), ligne('div', `${x.voice} : ${x.name || nomMontre(x.sound)}`)));
+  return [courbes.length ? el('ul', { className: 'curves' }, ...courbes) : '', sons.length ? el('ol', { className: 'lines own' }, ...sons) : ''];
+}
+/// La hauteur d'une courbe à cet instant.
+function hauteur(l, s) {
+  const a = l.filter(q => q.at <= s).pop(), b = l.find(q => q.at > s);
+  return !a ? b.height : !b ? a.height : a.height + (b.height - a.height) * (s - a.at) / (b.at - a.at);
+}
+const changeSeule = p => p.curves.length + p.sounds.length > 0;
+const versAtelier = p => el('a', { className: 'button', href: './?' + new URLSearchParams({ movement: p.movement, version: p.version }), ariaLabel: 'Ouvrir dans l’atelier : ' + p.title }, 'Ouvrir dans l’atelier');
+
 /// Où en est la musique (s depuis le début de ce qu'on entend) ; `avant` : il y a combien de secondes.
 function position(avant = 0) {
   const passe = lu.paused ? 0 : (performance.now() - luA) / 1000;
@@ -39,6 +60,10 @@ function montrerMorceau() {
   const ici = { movement: '', piece: p };
   $('planNow').hidden = !ecrit() || !p.first;
   $('planNow').onclick = () => prevoir(ici);
+  $('openNow').hidden = !p.ready;
+  $('openNow').replaceChildren(versAtelier(p));
+  $('ownNow').hidden = !changeSeule(p);
+  $('ownNow').replaceChildren(ligne('h3', 'Cette version change en route'), ...deLaVersion(p, lu.duration));
   $('rows').replaceChildren(...lignes.map(x => {
     const li = ligne('li', '', x.prevu ? 'change' : '');
     li.append(ligne('span', `mesure ${x.bar}`, 'bar'));
@@ -73,15 +98,17 @@ function montrerSuite() {
         d.append(liste);
         corps.append(d);
       }
-      const actes = [];
+      if (changeSeule(p)) corps.append(el('details', {}, ligne('summary', 'La version change en route'), ...deLaVersion(p, p.seconds * p.speed / 100)));
+      const actes = p.ready ? [versAtelier(p)] : [];
       if (ecrit() && p.first) actes.push(bouton('Prévoir un changement', () => prevoir({ movement: p.movement, piece: p }), p.title));
       const sien = aMoi(p.by) && (p.id || p.why === 'arrangement');
       if (ecrit() && sien) {
         const i = demandes.indexOf(p);
         if (moi.chief && i > 0) actes.push(bouton('Plus tôt', agir('piece/move', { id: p.id, earlier: true }), p.title));
         if (i >= 0 && i < demandes.length - 1) actes.push(bouton('Plus tard', agir('piece/move', { id: p.id, earlier: false }), p.title));
-        actes.push(bouton('Enlever', agir('piece/remove', { id: p.id, version: p.id ? 0 : p.version }, 'Morceau enlevé de la suite.'), p.title));
       }
+      // l'arrangement envoyé se désigne par sa version ; un morceau venu tout seul, par son nom
+      if (ecrit() && moi.chief) actes.push(bouton('Enlever', agir('piece/remove', { id: p.id, version: p.why === 'arrangement' ? p.version : 0, movement: p.movement }, 'Morceau enlevé de la suite.'), p.title));
       if (actes.length) corps.append(el('div', { className: 'acts' }, ...actes));
       li.append(el('time'), corps);
       return li;

@@ -83,7 +83,8 @@ Le fichier d'origine reste dans `source/` ; `bank run` refait le reste à partir
 
 - Le jeu du fichier (nuances, longueurs, pédale, pitch bend) est gardé : `as_played = true`. `--interpret` applique nos règles à la place, pour
   un fichier tout plat. Jusqu'à douze tempos, écrits sur un temps, vont en `[[tempo]]` et se changent au dock ; au-delà, ceux du fichier restent.
-- La batterie (canal 10) n'est pas jouée. Les mesures vides du début sont retirées. Quinze voix au plus.
+- La batterie (canal 10) devient une seule voix, `drums:`, qui joue les frappes du fichier telles quelles, même avec `--interpret` ; son kit vient du
+  style. Les mesures vides du début sont retirées. Quinze voix au plus.
 - Pas de partition à l'écran. Description, tags, humeur et passages restent à écrire (section 6).
 
 ## 4. Écart avec la référence Mutopia
@@ -150,7 +151,8 @@ En tête :
 `harmony`, `bass`), `pedal = "auto"` et `voicing = "top"` pour un piano, `soloist = true` pour un soliste.
 Ne pas choisir les sons : `bank orchestrate <quoi>` remplit `sound` pour chaque voix qui n'en a pas, d'après l'instrument
 écrit, sinon le style et le rôle (règles : `orchestration.toml`, dans la banque), et dit pourquoi. Il lit le MIDI : le lancer
-quand les pistes sont nommées. Une voix de batterie reste sans son et le morceau n'est pas prêt : **rendre la main**.
+quand les pistes sont nommées. Une voix de batterie (`role = "drums"`) reçoit un kit ;
+sans ce rôle, elle reste sans son et le morceau n'est pas prêt : **rendre la main**.
 
 `[[passages]]` : `start`, `end`, `tags`, `intent`, et pour un texte chanté `sonnet` (le vers). Règles :
 - les mesures sont celles de la partition gravée (`events.tsv`, `form.fsx`), jamais calculées depuis des noires ;

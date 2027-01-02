@@ -25,6 +25,7 @@ type Arrangement =
       Sounds: Map<string, string>   // voix → son, à la place du descriptif ; origine comprise
       Mix: Map<string, Dosage>      // voix → mixage, sans les neutres
       Speed: int                    // tempo, en % de celui du morceau
+      Curves: Curves.Automation option   // réglages et sons qui changent au fil des mesures ; None : aucun, comme dans un fichier d'avant les courbes
       Authors: string list          // dans l'ordre d'arrivée, chacun une fois
       From: int                     // arrangement d'origine ; 0 : le morceau de la banque
       Changes: Change list
@@ -84,7 +85,7 @@ type Registre(chemin: string) =
                 let lu = JsonSerializer.Deserialize<Fichier>(File.ReadAllText chemin)
                 // écrit avant les mots clés ou le mixage : champs absents
                 let sinon (d: 'a) (x: 'a) = if isNull (box x) then d else x
-                { lu with Items = lu.Items |> List.map (fun a -> { a with Keywords = sinon [] a.Keywords; Mix = sinon Map.empty a.Mix |> Map.map (fun _ d -> { d with Tone = d.Tone |> Option.map (fun t -> { t with Knobs = SynthKnobs.propres t.Knobs }) }); Owner = sinon "" a.Owner; Speed = (if a.Speed = 0 then 100 else a.Speed) }) }
+                { lu with Items = lu.Items |> List.map (fun a -> { a with Keywords = sinon [] a.Keywords; Curves = a.Curves |> Option.map Curves.complete; Mix = sinon Map.empty a.Mix |> Map.map (fun _ d -> { d with Tone = d.Tone |> Option.map (fun t -> { t with Knobs = SynthKnobs.propres t.Knobs }) }); Owner = sinon "" a.Owner; Speed = (if a.Speed = 0 then 100 else a.Speed) }) }
             with e ->
                 // illisible : mis de côté, jamais écrasé
                 let cote = chemin + ".broken-" + DateTime.Now.ToString "yyyyMMdd-HHmmss-fff"
@@ -185,7 +186,7 @@ type Registre(chemin: string) =
                     essais <- essais + 1
                     essaiAttend <- false
                     essai <-
-                        Some { Id = essais; Movement = movement; Sounds = fst apres; Mix = snd apres; Speed = (match origine with Some o -> o.Speed | None -> 100); Authors = []; From = base'; Changes = [ changement ]
+                        Some { Id = essais; Movement = movement; Sounds = fst apres; Mix = snd apres; Speed = (match origine with Some o -> o.Speed | None -> 100); Curves = (origine |> Option.bind (fun o -> o.Curves)); Authors = []; From = base'; Changes = [ changement ]
                                Keywords = (match origine with Some o -> o.Keywords | None -> []); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = ""; Before = false }
                     essai)
 
@@ -209,7 +210,7 @@ type Registre(chemin: string) =
     member _.KeepBefore(movement: string, auteurs: string list) =
         lock verrou (fun () ->
             let a =
-                { Id = f.Next; Movement = movement; Sounds = Map.empty; Mix = Map.empty; Speed = 100; Authors = auteurs; From = 0; Changes = []; Keywords = []
+                { Id = f.Next; Movement = movement; Sounds = Map.empty; Mix = Map.empty; Speed = 100; Curves = None; Authors = auteurs; From = 0; Changes = []; Keywords = []
                   Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = ""; Before = true }
             ecrire { f with Next = f.Next + 1; Items = f.Items @ [ a ] }
             a.Id)
@@ -225,7 +226,7 @@ type Registre(chemin: string) =
     /// après ceux qu'on a envoyés avant lui. Un seul à la fois par compte : le nouveau prend la place de celui qui attendait encore, qui reste
     /// à son auteur, hors de la file. Rend aussi s'il y en avait un. `swap` : il prend la place de sa version de départ, qui s'en va comme par Remove (à l'appelant de vérifier qu'elle est à lui).
     /// `queued` faux : seulement enregistré, à son auteur ; il n'entre pas dans la file, mais y garde la place de la version qu'il remplace.
-    member _.Submit(movement: string, base': int, swap: bool, queued: bool, sounds: Map<string, string>, mix: Map<string, Dosage>, speed: int, author: string, owner: string, keywords: string list) =
+    member _.Submit(movement: string, base': int, swap: bool, queued: bool, sounds: Map<string, string>, mix: Map<string, Dosage>, speed: int, curves: Curves.Automation option, author: string, owner: string, keywords: string list) =
         lock verrou (fun () ->
             let origine =
                 if base' = 0 then None
@@ -235,14 +236,14 @@ type Registre(chemin: string) =
                     | _ -> raise (Spectateur "La version de départ n'existe plus, choisissez-en une autre.")
             let depart = origine |> Option.map (fun o -> o.Sounds, o.Mix) |> Option.defaultValue (Map.empty, Map.empty)
             let tempoDepart = origine |> Option.map (fun o -> o.Speed) |> Option.defaultValue 100
-            if ((sounds, mix) = depart && speed = tempoDepart) || (sounds.IsEmpty && mix.IsEmpty && speed = 100) then raise (Spectateur "Rien n'a changé : choisissez au moins un autre son ou un autre réglage.")
+            if ((sounds, mix) = depart && speed = tempoDepart && curves = (origine |> Option.bind (fun o -> o.Curves))) || (sounds.IsEmpty && mix.IsEmpty && speed = 100 && curves.IsNone) then raise (Spectateur "Rien n'a changé : choisissez au moins un autre son ou un autre réglage.")
             let ote (avant: Map<string, 'a>) (apres: Map<string, 'a>) = Set.union (avant |> Map.toList |> List.map fst |> set) (apres |> Map.toList |> List.map fst |> set) |> Set.filter (fun v -> avant.TryFind v <> apres.TryFind v) |> Set.toList
             let changement v s m = { Author = author; Voice = v; Sound = s; Mix = m; At = DateTime.UtcNow }
             let changements =
                 (ote (fst depart) sounds |> List.map (fun v -> changement v (sounds.TryFind v |> Option.defaultValue "") None))
                 @ (ote (snd depart) mix |> List.map (fun v -> changement v "" (Some(mix.TryFind v |> Option.defaultValue dosageNeutre))))
             let a =
-                { Id = f.Next; Movement = movement; Sounds = sounds; Mix = mix; Speed = speed; Authors = [ author ]; From = base'; Changes = changements
+                { Id = f.Next; Movement = movement; Sounds = sounds; Mix = mix; Speed = speed; Curves = curves; Authors = [ author ]; From = base'; Changes = changements
                   Keywords = (match origine with Some o when keywords.IsEmpty -> o.Keywords | _ -> keywords); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = owner; Before = false }
             let file, avant =
                 if queued then enFile a.Id owner (if swap && (match trouver base' with Some o -> o.Owner <> owner | None -> true) then f.Queue |> List.filter ((<>) base') else f.Queue)

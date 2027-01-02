@@ -4,7 +4,8 @@
 /// - !rules : tout le monde, les règles du chat en un message (le texte entier : osc/chat-rules.md)
 /// - !wishes : tout le monde, la liste de vœux et la page de dons (Wishes.fs) ; muette tant qu'il n'y a pas de page
 /// - !list, !more : tout le monde ; la banque peut être très grande, donc on y navigue, un message à la fois :
-///   !list donne les compositeurs, !list <mots> cherche des morceaux, !more donne la suite de la dernière liste.
+///   !list donne les compositeurs, !list <mots> cherche des morceaux, !list <pseudo> (ou @pseudo) les versions de quelqu'un, !list versions
+///   toutes, !more donne la suite de la dernière liste. Une version se demande par son numéro : !play v12.
 ///   Morceaux validés seulement, avec les numéros de bank list (ceux du dock)
 /// - !play <mots> : un passage qui raconte cela, ou un morceau par son nom, à la fin du passage qu'on entend ; les mots se cumulent
 /// - !theme clair, !theme sombre : modérateurs et la chaîne ; les couleurs de la présentation
@@ -42,6 +43,8 @@ type Music =
       Swap: string -> (string * string option) option -> unit
       /// Un morceau choisi sur la page de l'heure qui vient (auteur) ; None : il attend déjà
       AskPiece: string -> int -> string -> string option
+      /// Les versions des spectateurs, la plus récente d'abord, signées par ce pseudo ("" : toutes)
+      VersionsBy: string -> Music.Version list
       /// Annule la dernière chose comprise de cette personne.
       Cancel: string -> Undo.Outcome
       /// Un morceau demandé par son numéro vient de partir (auteur, titre).
@@ -55,7 +58,7 @@ type Music =
 /// le message, sans point derrière, pour rester cliquable.
 let aide (page: string) =
     "Pour choisir la musique : !play et des mots (!play orage, !play vivaldi, !play pas de piano) · !next, morceau suivant · "
-    + "!change violon, mettre un autre instrument dans les prochains morceaux · !annule, se reprendre · !list vivaldi, chercher · !rules, les règles. "
+    + "!change violon, mettre un autre instrument dans les prochains morceaux · !annule, se reprendre · !list vivaldi ou !list et un pseudo, chercher · !rules, les règles. "
     + "Il faut suivre la chaîne."
     + (if page = "" then "" else $" Pour aller plus loin, régler un morceau : {page}/hour · faire sa propre version : {page}")
 
@@ -100,6 +103,7 @@ let pourquoiPas (mesure: int) (resultat: Music.ChatPlan) =
     | Music.ChatPlan.Taken qui -> $"{qui} a déjà prévu ce genre de changement à la mesure {mesure}, choisissez-en une autre."
     | Music.ChatPlan.Mine -> $"vous avez déjà {Music.linesEach} changements en attente, c'est le maximum."
     | Music.ChatPlan.Full -> "trop de changements sont déjà prévus, réessayez dans un moment."
+    | Music.ChatPlan.Settled -> "cet instrument a déjà été rechangé, et le morceau va partir ; les autres sont encore libres."
     | Music.ChatPlan.NotNow -> "pas en ce moment, réessayez au prochain morceau."
     | Music.ChatPlan.Gone -> "trop tard : c'est déjà joué, ou retiré."
 
@@ -124,13 +128,29 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         suite <- messages
         page ()
 
+    /// Les versions des spectateurs ; `nommer` : avec leurs auteurs.
+    let versions (pseudo: string) (nommer: bool) =
+        match music.VersionsBy pseudo with
+        | [] -> None
+        | l ->
+            l |> List.map (fun a -> if nommer && not a.Authors.IsEmpty then $"v{a.Id} {a.Title} ({List.last a.Authors})" else $"v{a.Id} {a.Title}")
+            |> decouper longueurMax
+            |> function
+                | premier :: reste -> Some(montrer (((if nommer then "Pour en demander une, !play v et son numéro : " else $"Versions de {pseudo}, à demander par !play v et le numéro : ") + premier) :: reste))
+                | [] -> None
+
     let liste (args: string) =
         // lettres et chiffres seulement : certains clients ajoutent un caractère invisible en fin de message
         let mots =
             (simple args |> String.map (fun c -> if Char.IsLetterOrDigit c then c else ' '))
                 .Split([| ' ' |], StringSplitOptions.RemoveEmptyEntries)
+        // un pseudo : lettres, chiffres et _ ; un @ devant dit que c'en est un
+        let pseudo = args |> String.filter (fun c -> Char.IsAsciiLetterOrDigit c || c = '_')
         match prets () with
         | [] -> [ "Aucun morceau n'est prêt pour l'instant." ]
+        | _ when args.TrimStart().StartsWith '@' ->
+            versions pseudo false |> Option.defaultValue [ $"Pas encore de version de {pseudo}." ]
+        | _ when mots = [| "versions" |] -> versions "" true |> Option.defaultValue [ "Pas encore de version de spectateur." ]
         | tous when mots.Length = 0 ->
             tous
             |> List.countBy compositeur
@@ -145,6 +165,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 let ou = simple (m.Work + " " + m.Title + " " + m.StyleWords)
                 mots |> Array.forall ou.Contains
             match tous |> List.filter correspond with
+            | [] when mots.Length = 1 && pseudo.Length >= 3 -> versions pseudo false |> Option.defaultValue [ "Rien trouvé, voir !list." ]
             | [] -> [ "Rien trouvé, voir !list." ]
             | l -> l |> List.map (fun m -> $"{m.Number} {m.Title}") |> decouper longueurMax |> montrer
 
@@ -247,7 +268,18 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
     let jouer (a: Author) (args: string) =
         // le premier mot seulement : certains clients ajoutent un caractère invisible en fin de message
         let mot = (args.Trim().Split ' ')[0]
-        match Int32.TryParse(mot.Trim('"', '\'', '#', '«', '»')) with
+        let numero = mot.Trim('"', '\'', '#', '«', '»')
+        match Int32.TryParse numero with
+        | false, _ when numero.Length > 1 && Char.ToLower numero[0] = 'v' && numero.Substring 1 |> Seq.forall Char.IsAsciiDigit ->
+            match music.VersionsBy "" |> List.tryFind (fun v -> string v.Id = numero.Substring 1) with
+            | None -> $"@{a.Name} pas de version {numero}, voir !list versions."
+            | Some v ->
+                changer a (fun () ->
+                    match music.AskPiece v.Movement v.Id a.Name with
+                    | Some titre ->
+                        dernierChangement <- maintenant ()
+                        $"@{a.Name} à suivre : {titre}, version {numero}."
+                    | None -> $"@{a.Name} cette version attend déjà son tour.")
         | false, _ when not (args |> Seq.exists Char.IsLetter) -> $"@{a.Name} tapez !play et un numéro ou des mots, voir !list."
         | false, _ ->
             let refuse = if a.Follower || a.Moderator || a.Broadcaster then music.Refuse args a.Name else None
@@ -332,8 +364,9 @@ let creer (service: Music.Service) (page: string) (stateDir: string) =
           Miss = service.Miss
           Next = service.Next
           Theme = service.SetTheme
-          Swap = (fun par demande -> (match demande with Some(i, son) -> service.Swap(i, son, false, par) | None -> service.SwapNone(false, par)) |> ignore)
+          Swap = (fun par demande -> (match demande with Some(i, son) -> service.Swap(i, son, par) | None -> service.SwapNone par))
           AskPiece = (fun movement version par -> service.AskPiece(movement, version, par))
+          VersionsBy = service.VersionsBy
           Cancel = service.Cancel
           Started = (fun par titre -> service.Started(par, titre))
           Page = page

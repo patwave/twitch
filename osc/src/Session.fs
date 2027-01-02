@@ -84,10 +84,14 @@ let private nombre (e: JsonElement) (nom: string) =
 /// Heure murale en ms (UTC, précision de la microseconde) : celle que les deux sites comparent.
 let private maintenant () = float DateTime.UtcNow.Ticks / 10000.0
 
+/// Un changement d'instruments prévu dans le morceau en cours : les sons (voix → son), et le début (numéro, position en s) de la mesure où ils changent.
+type Echange = { sounds: Map<string, string>; bar: int; at: float }
+
 /// L'état de lecture partagé : ce que joue le maître et où il en est, à l'heure du maître (anchorAt, en ms).
 /// Noms en JSON tels quels. La position avance de (heure − anchorAt) × speed / 100, sauf en pause.
 type EtatLecture =
-    { version: int64            // croît à chaque changement (mouvement, pause, vitesse, volume, suite)
+    { swap: Echange option      // changement d'instruments qui approche ; absent d'un cerveau plus ancien
+      version: int64            // croît à chaque changement (mouvement, pause, vitesse, volume, suite)
       term: int64               // mandat du maître (étape 5) ; 1 tant que les rôles sont fixes
       master: string
       play: int64               // numéro de cette lecture : le même morceau rejoué en a un autre ; 0 : rien ne joue
@@ -102,6 +106,8 @@ type EtatLecture =
       comingSounds: Map<string, string>   // ceux du morceau en préparation
       mix: Map<string, Instrumentation.Dosage>            // mixage des voix, en écarts ; il change en cours de lecture
       comingMix: Map<string, Instrumentation.Dosage>
+      curves: Curves.Automation option         // courbes au fil des mesures ; absentes d'un cerveau plus ancien
+      comingCurves: Curves.Automation option
       bars: string              // mesures à jouer (« 76-81 »), "" : tout le morceau
       comingBars: string
       comingPos: float          // position (s) d'où part le morceau en préparation
@@ -161,8 +167,8 @@ type Hub(config: Config, racine: string) =
     do rappel.Start()
 
     let vide =
-        { version = 0L; term = 1L; master = "brain"; play = 0L; movement = ""; rank = 0; total = 0; background = false; next = []
-          coming = ""; comingPlay = 0L; sounds = Map.empty; comingSounds = Map.empty; mix = Map.empty; comingMix = Map.empty; bars = ""; comingBars = ""; comingPos = 0.0; startsAt = 0.0; anchorAt = 0.0; anchorPos = 0.0; speed = 100; paused = false; volume = 85 }
+        { swap = None; version = 0L; term = 1L; master = "brain"; play = 0L; movement = ""; rank = 0; total = 0; background = false; next = []
+          coming = ""; comingPlay = 0L; sounds = Map.empty; comingSounds = Map.empty; mix = Map.empty; comingMix = Map.empty; curves = None; comingCurves = None; bars = ""; comingBars = ""; comingPos = 0.0; startsAt = 0.0; anchorAt = 0.0; anchorPos = 0.0; speed = 100; paused = false; volume = 85 }
     /// Change l'état et le diffuse tout de suite.
     let changer (f: EtatLecture -> EtatLecture) =
         let a = etat |> Option.defaultValue vide
@@ -219,10 +225,10 @@ type Hub(config: Config, racine: string) =
 
     /// Le lecteur du cerveau prépare ce morceau, avec ces sons : les suiveurs le chargent en même temps que lui.
     /// `bornes` : les mesures à jouer ("" : tout), `depart` : la position (s) où elles commencent.
-    member _.Annoncer(partition: string, sons: Map<string, string>, dosages: Map<string, Instrumentation.Dosage>, bornes: string, depart: float) =
+    member _.Annoncer(partition: string, sons: Map<string, string>, dosages: Map<string, Instrumentation.Dosage>, courbes: Curves.Automation option, bornes: string, depart: float) =
         // un numéro qui ne revient pas, même après un redémarrage du cerveau
         dernierPlay <- max (dernierPlay + 1L) (int64 (maintenant ()))
-        changer (fun e -> { e with coming = relatif partition; comingPlay = dernierPlay; comingSounds = sons; comingMix = dosages; comingBars = bornes; comingPos = depart; startsAt = 0.0 })
+        changer (fun e -> { e with coming = relatif partition; comingPlay = dernierPlay; comingSounds = sons; comingMix = dosages; comingCurves = courbes; comingBars = bornes; comingPos = depart; startsAt = 0.0 })
 
     /// Ses sons sont chargés : attend les suiveurs (MUSIC_SYNC_WAIT au plus, ou jusqu'à `annule` ; le morceau
     /// précédent joue encore), puis fixe l'heure du départ, assez loin pour que l'annonce leur arrive.
@@ -251,8 +257,14 @@ type Hub(config: Config, racine: string) =
     /// en route. Diffusé avec la nouvelle position, au prochain état publié.
     member _.Relais(sons: Map<string, string>, bornes: string) = relais <- Some(sons, bornes)
 
+    /// Un changement d'instruments approche : les suiveurs s'y préparent et le font à la même mesure. None : il ne se fera pas.
+    member _.Prevoir(echange: Echange option) =
+        if (etat |> Option.bind (fun e -> e.swap)) <> echange then changer (fun e -> { e with swap = echange })
+
     /// Le mixage des voix a changé : la même lecture continue, les suiveurs les prennent aussitôt.
     member _.Doser(dosages: Map<string, Instrumentation.Dosage>) = changer (fun e -> { e with mix = dosages })
+    /// Une autre version a pris la suite en plein morceau, avec ses courbes.
+    member _.Courber(courbes: Curves.Automation option) = if (etat |> Option.bind (fun e -> e.curves)) <> courbes then changer (fun e -> { e with curves = courbes })
 
     /// État publié par le lecteur du cerveau : `suite`, les partitions de la passe en cours (le rang y désigne la
     /// courante). Diffusé tout de suite si quelque chose a changé ; sinon seule l'ancre avance, pour le rappel.
@@ -267,6 +279,7 @@ type Hub(config: Config, racine: string) =
             let play = if relaye.IsSome then (dernierPlay <- max (dernierPlay + 1L) (int64 (maintenant ())); dernierPlay) else play
             let n =
                 { a with
+                    swap = (if parti || relaye.IsSome then None else a.swap)
                     play = play; movement = mvt; rank = p.Rang; total = p.Total; background = fond
                     next = suite |> List.skip (min suite.Length p.Rang) |> List.map relatif
                     coming = (if parti then "" else a.coming)
@@ -274,6 +287,8 @@ type Hub(config: Config, racine: string) =
                     sounds = (if parti then a.comingSounds else relaye |> Option.map fst |> Option.defaultValue a.sounds)
                     mix = (if parti then a.comingMix else a.mix)
                     comingMix = (if parti then Map.empty else a.comingMix)
+                    curves = (if parti then a.comingCurves else a.curves)
+                    comingCurves = (if parti then None else a.comingCurves)
                     bars = (if parti then a.comingBars else relaye |> Option.map snd |> Option.defaultValue a.bars)
                     comingBars = (if parti then "" else a.comingBars)
                     comingSounds = (if parti then Map.empty else a.comingSounds)
@@ -343,11 +358,15 @@ type private Horloge() =
 
 /// Une lecture du suiveur.
 type private Lecture =
-    { Play: int64
+    { mutable Play: int64
       Mouvement: string   // chemin relatif à la banque
-      Sons: Map<string, string>   // sons choisis pour cette lecture
+      mutable Sons: Map<string, string>   // sons choisis pour cette lecture ; un changement fait en route les remplace
+      /// changement annoncé par le cerveau, déjà transmis au lecteur, et l'heure où on le lui a demandé
+      mutable Annonce: Echange option
+      mutable Demande: (Echange * DateTime) option
       Bornes: string              // mesures à jouer, "" : tout
       mutable Dosages: Map<string, Instrumentation.Dosage>   // mixage demandé au lecteur
+      mutable Courbes: Curves.Automation option
       /// dernier état publié par le lecteur (None : pas encore parti) et heure du départ
       mutable Etat: Player.Etat option
       mutable Depart: DateTime
@@ -367,6 +386,8 @@ let private positionDe (p: Player.Etat) (t: DateTime) =
 
 /// Au-delà, le suiveur reprend le morceau à une mesure à venir ; en deçà, il rattrape par la vitesse.
 let private deriveMax = 400.0
+/// Un changement d'instruments annoncé se demande au lecteur tant de secondes avant sa mesure.
+let avanceEchange = 3.0
 /// Écart de vitesse maximal du rattrapage (2 % : la hauteur ne change pas, le MIDI ne fait que presser ou retenir).
 let private rattrapageMax = 0.02
 
@@ -429,28 +450,33 @@ let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) 
                 else Player.Inconnue
             | _ -> Player.Inconnue
 
-    let preparer (play: int64) (mvt: string) (sons: Map<string, string>) (bornes: string) (dosages: Map<string, Instrumentation.Dosage>) =
+    // un cerveau plus ancien n'envoie pas ce champ ; un son absent du catalogue de ce poste : celui du descriptif
+    let connus (sons: Map<string, string>) =
+        if isNull (box sons) || sons.IsEmpty then Map.empty
+        else
+            let catalogue = Instrumentation.lireCatalogue racine
+            sons |> Map.filter (fun voix son ->
+                catalogue.ContainsKey son || (eprintfn "session: %s: sound %s missing here, playing the description's" voix son; false))
+
+    let preparer (play: int64) (mvt: string) (sons: Map<string, string>) (bornes: string) (dosages: Map<string, Instrumentation.Dosage>) (courbes: Curves.Automation option) =
         let dosages = if isNull (box dosages) then Map.empty else dosages
         let bornes = if isNull bornes then "" else bornes   // cerveau plus ancien
         finir true
-        // un cerveau plus ancien n'envoie pas ce champ ; un son absent du catalogue de ce poste : celui du descriptif
-        let sons =
-            if isNull (box sons) || sons.IsEmpty then Map.empty
-            else
-                let catalogue = Instrumentation.lireCatalogue racine
-                sons |> Map.filter (fun voix son ->
-                    catalogue.ContainsKey son || (eprintfn "session: %s: sound %s missing here, playing the description's" voix son; false))
+        let sons = connus sons
         let l =
-            { Play = play; Mouvement = mvt; Sons = sons; Bornes = bornes; Dosages = dosages; Etat = None; Depart = DateTime.MaxValue; Annule = false; Fini = false; Reessayer = None
-              Pause = false; Rattrapage = 1.0; Derive = nan }
+            { Play = play; Mouvement = mvt; Sons = sons; Bornes = bornes; Dosages = dosages; Courbes = courbes; Etat = None; Depart = DateTime.MaxValue; Annule = false; Fini = false; Reessayer = None
+              Pause = false; Rattrapage = 1.0; Derive = nan; Annonce = None; Demande = None }
         lecture <- Some l
         let seance: Player.Seance =
-            { Relais = ignore
+            { Relais = (fun sons ->
+                l.Sons <- sons
+                l.Depart <- DateTime.UtcNow)
               Inserer = fun () -> None   // le cerveau dit tout ce qui se joue
               Ensuite = fun () -> None
               Ecarter = fun _ -> false
               Sons = fun _ -> sons
               Dosages = fun _ -> l.Dosages
+              Curves = fun _ -> l.Courbes
               Vitesse = fun _ -> None   // suivi() reprend celle de la lecture
               Seule = fun _ -> ""   // une écoute seule reste sur le poste où on la demande
               Bornes = fun _ -> bornes
@@ -458,6 +484,7 @@ let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) 
               Pret = fun _ ->
                 envoyer {| ``type`` = "ready"; play = play; ok = true |}
                 printfn "session: ready for %s" mvt
+                true
               Place = (fun _ t -> place l t)
               Gain = fun partition signature -> niveaux.Gain((Path.GetFileName partition).Replace(".played.mid", ".mid"), signature)   // les mesures de ce poste
               Record = fun _ _ -> "" }   // c'est le cerveau qui enregistre
@@ -483,10 +510,29 @@ let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) 
         fil <- Some t
         t.Start()
 
+    /// Un changement d'instruments annoncé par le cerveau : le faire ici aussi, à la même mesure, sans attendre d'apprendre qu'il l'a fait.
+    let echanger (l: Lecture) (e: EtatLecture) (p: Player.Etat) =
+        match l.Demande with
+        | Some(s, _) when e.sounds = s.sounds && l.Sons = connus s.sounds -> l.Demande <- None   // fait, ici et là-bas
+        | _ -> ()
+        let ici = positionDe p DateTime.UtcNow
+        if l.Demande.IsNone then
+            let annonce = e.swap |> Option.filter (fun s -> s.at > ici)
+            if annonce <> l.Annonce then
+                l.Annonce <- annonce
+                commandes.Enqueue(Player.Prevoir(annonce |> Option.map (fun s -> connus s.sounds)))
+            match annonce with
+            | Some s when not e.paused && not p.Pause && (s.at - ici) * 100.0 / float (max 1 p.Vitesse) < avanceEchange ->
+                l.Demande <- Some(s, DateTime.UtcNow)
+                l.Annonce <- None
+                commandes.Enqueue(Player.Changer(connus s.sounds, l.Dosages, s.bar))
+            | _ -> ()
+
     /// La lecture en cours est la bonne : pause, vitesse, et position.
     let suivi (l: Lecture) (e: EtatLecture) =
         match l.Etat with
         | Some p when not l.Fini && e.play = l.Play ->
+            echanger l e p
             if e.paused <> l.Pause then
                 l.Pause <- e.paused
                 commandes.Enqueue(touche ' ' ConsoleKey.Spacebar)
@@ -494,6 +540,9 @@ let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) 
             if not (isNull (box e.mix)) && e.mix <> l.Dosages then
                 l.Dosages <- e.mix
                 commandes.Enqueue(Player.Doser(p.Mouvement, e.mix))
+            if e.curves <> l.Courbes then
+                l.Courbes <- e.curves
+                commandes.Enqueue(Player.Courber(p.Mouvement, e.curves))
             let ecart = horloge.Estimation.Ecart
             if e.paused || p.Pause || e.speed <> p.Vitesse || Double.IsNaN ecart then l.Derive <- nan
             else
@@ -503,7 +552,7 @@ let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) 
                 let age = (t - l.Depart).TotalSeconds
                 if abs l.Derive > deriveMax && age > 15.0 then
                     printfn "session: %.0f ms off, joining again" l.Derive
-                    preparer l.Play l.Mouvement l.Sons l.Bornes e.mix
+                    preparer l.Play l.Mouvement l.Sons l.Bornes e.mix e.curves
                 elif age > 3.0 then
                     // hystérésis : l'écart d'horloge estimé bouge de quelques ms, on ne court pas après
                     let actif = l.Rattrapage <> 1.0
@@ -523,24 +572,35 @@ let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) 
             if e.volume <> volume then
                 volume <- e.volume
                 commandes.Enqueue(Player.Volume volume)
-            let play, mvt, sons, bornes, dosages = if e.comingPlay <> 0L then e.comingPlay, e.coming, e.comingSounds, e.comingBars, e.comingMix else e.play, e.movement, e.sounds, e.bars, e.mix
+            let play, mvt, sons, bornes, dosages, courbes =
+                if e.comingPlay <> 0L then e.comingPlay, e.coming, e.comingSounds, e.comingBars, e.comingMix, e.comingCurves else e.play, e.movement, e.sounds, e.bars, e.mix, e.curves
             match lecture with
             | None when mvt = "" -> ()
             | Some _ when mvt = "" ->
                 finir false
                 Player.endormir config.OscHost config.OscPort
                 lecture <- None
+            // le cerveau vient de faire le changement demandé ici aussi : c'est la même lecture, sous son nouveau numéro
+            | Some l when l.Play <> play && e.comingPlay = 0L && mvt = l.Mouvement && not l.Fini
+                          && (match l.Demande with Some(s, _) -> s.sounds = sons | None -> false) ->
+                l.Play <- play
+            // fait par l'un et pas par l'autre : on rejoint le cerveau, avec ses sons
+            | Some l when l.Play = play && e.comingPlay = 0L && (match l.Demande with Some(_, t) -> DateTime.UtcNow - t > TimeSpan.FromSeconds 15.0 | None -> false) ->
+                l.Demande <- None
+                if not l.Fini && l.Sons <> connus sons then
+                    printfn "session: the sounds differ from the brain's, joining again"
+                    preparer play mvt sons bornes dosages courbes
             | Some l when l.Play = play ->
                 match l.Reessayer with
-                | Some quand when l.Fini -> if DateTime.UtcNow >= quand then preparer play mvt sons bornes dosages
+                | Some quand when l.Fini -> if DateTime.UtcNow >= quand then preparer play mvt sons bornes dosages courbes
                 | _ -> suivi l e
-            | _ -> preparer play mvt sons bornes dosages
+            | _ -> preparer play mvt sons bornes dosages courbes
     // sur son propre fil : un changement de morceau attend le lecteur, et la liaison doit continuer de répondre
     let reveil = new AutoResetEvent(false)
     let boucle =
         Thread((fun () ->
             while true do
-                reveil.WaitOne 1000 |> ignore
+                reveil.WaitOne(match lecture with Some l when l.Annonce.IsSome -> 100 | _ -> 1000) |> ignore
                 try converger () with e -> eprintfn "session: %s" e.Message), IsBackground = true, Name = "converge")
     boucle.Start()
 
@@ -550,7 +610,8 @@ let suivre (config: Config) (applause: Applause.Service) (radio: Radio.Service) 
         match chaine m "type" with
         | "clock" -> horloge.Reponse(nombre m "t0", nombre m "t1", maintenant ())
         | "state" ->
-            etatMaitre <- Some(m.GetProperty("state").Deserialize<EtatLecture>())
+            let e = m.GetProperty("state").Deserialize<EtatLecture>()
+            etatMaitre <- Some { e with curves = e.curves |> Option.map Curves.complete; comingCurves = e.comingCurves |> Option.map Curves.complete }
             reveil.Set() |> ignore
         | "cue" ->
             let ecart = horloge.Estimation.Ecart

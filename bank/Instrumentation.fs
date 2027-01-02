@@ -150,8 +150,9 @@ let nomsGM =
 
 /// Familles de sons, dans l'ordre où bank play les parcourt (touches ( et )). La famille dit quel
 /// instrument on entend, pas quel moteur le rend : le piano Ravel (plugin) est dans keyboards, à côté des
-/// pianos des soundfonts et du Salamander.
-let familles = [ "keyboards"; "mallets"; "strings"; "winds"; "percussion"; "voices"; "synths"; "effects" ]
+/// pianos des soundfonts et du Salamander. « drums » : les kits de batterie, un élément par touche (General MIDI) ; seule la batterie
+/// d'un morceau les joue, et elle ne joue rien d'autre.
+let familles = [ "keyboards"; "mallets"; "strings"; "winds"; "percussion"; "voices"; "synths"; "drums"; "effects" ]
 
 /// Famille d'un programme General MIDI (1-128) ; la banque 128 est celle des batteries.
 let familleGM (banque: int) (programme: int) =
@@ -225,13 +226,14 @@ type Partie = { Voix: int; Mesures: string; DuSolo: bool }
 /// de -100 à 100 ; Correction : 0 ou 1.
 /// Knobs : ceux des synthés décrits dans bank/synths.toml (SynthKnobs.fs), par clé ; seulement ceux qui ne sont pas à 0.
 /// Tous à 0 au neutre : une version enregistrée avant eux n'a pas ces clés.
+/// Expert : les réglages du mode expert (Expert.fs), par clé ; seulement ceux qu'on a changés.
 type Tone =
     { Brightness: int; Attack: int; Length: int; Dynamics: int; Glide: int
       LfoTarget: string; LfoRate: int; LfoDepth: int; LfoRamp: int; Movement: int
       Tremolo: int; Speaker: int; Amp: int; Correction: int
-      Knobs: Map<string, int> }
+      Knobs: Map<string, int>; Expert: Map<string, int> }
 let toneNeutre = { Brightness = 0; Attack = 0; Length = 0; Dynamics = 50; Glide = 0; LfoTarget = "pitch"; LfoRate = 75; LfoDepth = 0; LfoRamp = 40; Movement = 0
-                   Tremolo = 0; Speaker = 0; Amp = 0; Correction = 0; Knobs = Map.empty }
+                   Tremolo = 0; Speaker = 0; Amp = 0; Correction = 0; Knobs = Map.empty; Expert = Map.empty }
 let toneDansBornes (t: Tone) =
     let entre a b x = max a (min b x)
     { Brightness = entre -100 100 t.Brightness; Attack = entre -100 100 t.Attack; Length = entre -100 100 t.Length
@@ -239,7 +241,7 @@ let toneDansBornes (t: Tone) =
       LfoTarget = (if List.contains t.LfoTarget [ "pitch"; "brightness"; "volume" ] then t.LfoTarget else toneNeutre.LfoTarget)
       LfoRate = entre 0 100 t.LfoRate; LfoDepth = entre 0 100 t.LfoDepth; LfoRamp = entre 0 100 t.LfoRamp; Movement = entre 0 100 t.Movement
       Tremolo = entre -100 100 t.Tremolo; Speaker = entre -100 100 t.Speaker; Amp = entre -100 100 t.Amp; Correction = entre 0 1 t.Correction
-      Knobs = SynthKnobs.propres t.Knobs }
+      Knobs = SynthKnobs.propres t.Knobs; Expert = Expert.clean t.Expert }
 /// Ces réglages par rapport à ceux du morceau (None : ceux du preset) ; None : rien de changé.
 let toneContre (duMorceau: Tone option) (t: Tone) =
     let t = toneDansBornes t
@@ -255,7 +257,8 @@ let private ecrireTone (t: Tone) =
                     "tremolo", t.Tremolo, n.Tremolo; "speaker", t.Speaker, n.Speaker; "amp", t.Amp, n.Amp; "correction", t.Correction, n.Correction ]
     let l = [ if t.LfoTarget <> n.LfoTarget then yield sprintf "lfo_target = \"%s\"" t.LfoTarget
               for cle, x, neutre in nombres do if x <> neutre then yield sprintf "%s = %d" cle x
-              for KeyValue(cle, x) in t.Knobs do yield sprintf "%s = %d" cle x ]
+              for KeyValue(cle, x) in t.Knobs do yield sprintf "%s = %d" cle x
+              if not t.Expert.IsEmpty then yield sprintf "expert = { %s }" (t.Expert |> Map.toList |> List.map (fun (cle, x) -> sprintf "%s = %d" cle x) |> String.concat ", ") ]
     if l.IsEmpty then "{}" else "{ " + String.concat ", " l + " }"
 
 /// Une voix prête à jouer : piste MIDI, canal (1 à 16, comme [sfont~]), nom affiché, son, son rendu et
@@ -488,6 +491,13 @@ let lireEtiquettes (racineBanque: string) : Map<string, string * string list> =
             | _ -> () ]
         |> Map.ofList
     | _ -> Map.empty
+
+let estKit (r: RenduSfont) = r.Famille = "drums"
+/// Dans un morceau avec batterie, les autres voix jouent un peu plus bas, toutes autant : elles couvraient ses frappes. En dB ; mesuré sur un
+/// morceau de huit voix de synthé, qui jouaient 9 dB au-dessus de la 808. Player.fs l'applique en jouant ; les curseurs n'en savent rien.
+let retraitSousBatterie (autres: seq<RenduSfont>) (r: RenduSfont) = if not (estKit r) && autres |> Seq.exists estKit then -4 else 0
+/// Un plugin de ces familles calcule ses sons : vite prêt, et une boîte par voix.
+let estSynthe (r: RenduSfont) = r.Famille = "synths" || estKit r
 
 /// Instrument propre à la voix (SFZ ou VST), joué hors des soundfonts du lecteur.
 let instrumentPropre (r: RenduSfont) = r.Sfz <> "" || r.Vst <> ""
@@ -962,7 +972,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
             let tone =
                 // un synthé décrit a ses clés à lui ; les autres se partagent celles d'ici
                 let decrit = SynthKnobs.duPlugin rendu.Vst
-                let connues = match decrit with Some s -> s.Knobs |> List.map (fun k -> k.Key) | None -> clesTone
+                let connues = "expert" :: (match decrit with Some s -> s.Knobs |> List.map (fun k -> k.Key) | None -> clesTone)
                 match v.TryGetValue "synth" with
                 | true, (:? TomlTable as p) when rendu.Vst <> "" && p.Keys |> Seq.forall (fun k -> List.contains k connues) ->
                     let n = toneNeutre
@@ -971,14 +981,24 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                         | true, (:? int64 as x) when x >= -100L && x <= 100L -> int x
                         | true, x -> failwithf "%s: voice %s: synth %s %O, expected a number from -100 to 100" (Path.GetFileName descriptif) piste cle x
                         | _ -> defaut
-                    if decrit.IsSome then toneContre None { n with Knobs = connues |> List.map (fun cle -> cle, lire cle 0) |> Map.ofList }
+                    let expert =
+                        match p.TryGetValue "expert" with
+                        | true, (:? TomlTable as e) ->
+                            let connus = Expert.settingsOf rendu.Vst
+                            [ for KeyValue(cle, x) in e do
+                                match connus.TryFind cle, x with
+                                | Some _, (:? int64 as x) -> cle, int x
+                                | _ -> failwithf "%s: voice %s: synth expert %s %O, expected a setting of %s (bank/expert.tsv) and a whole number" (Path.GetFileName descriptif) piste cle x rendu.Vst ]
+                            |> Map.ofList
+                        | _ -> Map.empty
+                    if decrit.IsSome then toneContre None { n with Knobs = connues |> List.filter ((<>) "expert") |> List.map (fun cle -> cle, lire cle 0) |> Map.ofList; Expert = expert }
                     else
                     toneContre None
                         { Brightness = lire "brightness" n.Brightness; Attack = lire "attack" n.Attack; Length = lire "length" n.Length; Dynamics = lire "dynamics" n.Dynamics
                           Glide = lire "glide" n.Glide; LfoTarget = (match p.TryGetValue "lfo_target" with | true, x -> string x | _ -> n.LfoTarget)
                           LfoRate = lire "lfo_rate" n.LfoRate; LfoDepth = lire "lfo_depth" n.LfoDepth; LfoRamp = lire "lfo_ramp" n.LfoRamp; Movement = lire "movement" n.Movement
                           Tremolo = lire "tremolo" n.Tremolo; Speaker = lire "speaker" n.Speaker; Amp = lire "amp" n.Amp; Correction = lire "correction" n.Correction
-                          Knobs = Map.empty }
+                          Knobs = Map.empty; Expert = expert }
                 | true, x -> failwithf "%s: voice %s: synth %O, expected { %s } on a plugin sound" (Path.GetFileName descriptif) piste x (String.concat "?, " connues + "?")
                 | _ -> None
             let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
@@ -1079,7 +1099,7 @@ let limiteSynthes: int option =
     | _ -> Some(4 * max 1 (System.Environment.ProcessorCount - 1))
 
 /// Les mêmes sons, où les synthés au-delà de `limite` laissent la place à leur remplaçant (`fallback`). Les plus en vue gardent le leur :
-/// la mélodie, puis le contrechant, la basse, l'harmonie. Rien n'est écrit : l'arrangement garde ses synthés pour un poste qui les tient.
+/// la mélodie, puis le contrechant, la basse, l'harmonie, la batterie. Rien n'est écrit : l'arrangement garde ses synthés pour un poste qui les tient.
 let limiterSynthes (limite: int option) (racineBanque: string) (midi: string) (sons: Map<string, string>) =
     match limite with
     | None -> sons
@@ -1087,7 +1107,7 @@ let limiterSynthes (limite: int option) (racineBanque: string) (midi: string) (s
         let piste (v: Voix) = let nom = nomVoix v in if estPartie nom then pisteDePartie nom else nom
         // un synthé par piste et par preset, comme les boîtes du lecteur
         let synthe (v: Voix) = v.Rendu.Vst, v.Rendu.Preset, piste v
-        let voix = voixAvec sons racineBanque midi |> List.filter (fun v -> v.Rendu.Vst <> "" && v.Rendu.Famille = "synths")
+        let voix = voixAvec sons racineBanque midi |> List.filter (fun v -> v.Rendu.Vst <> "" && estSynthe v.Rendu)
         if (voix |> List.distinctBy synthe).Length <= limite then sons
         else
             let roles =
@@ -1096,7 +1116,7 @@ let limiterSynthes (limite: int option) (racineBanque: string) (midi: string) (s
                 | _ -> Map.empty
             let rang (v: Voix) =
                 if (nomVoix v).Contains "/solo" then 0
-                else match roles.TryFind v.Piste with Some "melody" -> 0 | Some "countermelody" -> 1 | Some "bass" -> 2 | _ -> 3
+                else match roles.TryFind v.Piste with Some "melody" -> 0 | Some "countermelody" -> 1 | Some "bass" -> 2 | Some "drums" -> 4 | _ -> 3
             let gardes = voix |> List.sortBy rang |> List.map synthe |> List.distinct |> List.truncate limite |> Set.ofList
             let replis = lireReplis racineBanque
             (sons, voix) ||> List.fold (fun sons v ->

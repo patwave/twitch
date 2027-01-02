@@ -17,7 +17,7 @@ let private modeleDe (plugin: string) =
     match plugin with
     | "CA-72.vst3" -> "moog"
     | "openwurli.vst3" -> "wurlitzer"
-    | _ -> SynthKnobs.duPlugin plugin |> Option.map (fun s -> s.Id) |> Option.defaultValue ""
+    | _ -> SynthKnobs.duPlugin plugin |> Option.map (fun s -> s.Id) |> Option.orElse (Expert.ofPlugin plugin |> Option.map (fun s -> s.Id)) |> Option.defaultValue ""
 let modele (r: RenduSfont) = modeleDe r.Vst
 let supporte (r: RenduSfont) = modele r <> ""
 /// Une seule note à la fois.
@@ -149,9 +149,11 @@ let private reglerMoog (etat: JsonObject) (t: Tone) =
     (etat["fields"]).["lfo"] <- JsonValue.Create(branches.ToJsonString())
 
 let private regler (plugin: string) (etat: JsonObject) (t: Tone) =
+    // d'abord le mode expert, qui change le preset ; puis les réglages simples, en écarts autour de lui
+    Expert.apply plugin etat t.Expert
     match SynthKnobs.duPlugin plugin with
     | Some s -> reglerDecrit s etat t
-    | None -> if modeleDe plugin = "wurlitzer" then reglerWurlitzer etat t else reglerMoog etat t
+    | None -> match modeleDe plugin with "wurlitzer" -> reglerWurlitzer etat t | "moog" -> reglerMoog etat t | _ -> ()
 
 /// Une copie faite par une version précédente de ce code ne resservira pas.
 let private versionDuCode = typeof<Tone>.Module.ModuleVersionId
@@ -162,49 +164,63 @@ let private lireEtat (octets: byte[]) =
     let debut, taille = int (BitConverter.ToInt64(octets, liste + 12)), int (BitConverter.ToInt64(octets, liste + 20))
     (JsonNode.Parse(Encoding.UTF8.GetString(octets, debut, taille))).AsObject()
 
-/// Boutons du Moog et du Wurlitzer qu'on peut tourner sous une note : numéro du paramètre (CA-72 0.3.2, OpenWurli 0.10.0) et position (0 à 1) d'une valeur.
-let private boutons =
-    let lineaire a b (v: float) = (v - a) / (b - a)
-    [ "volume", (0, id); "trem_depth", (1, id); "speaker", (2, id)   // Wurlitzer ; celui du Moog : voir gestes
-      "glide", (1, lineaire 0.0 10.0); "cutoff", (29, lineaire -5.0 5.0); "filter_attack", (32, lineaire 0.0 10.0); "filter_decay", (33, lineaire 0.0 10.0)
-      "loudness_attack", (35, lineaire 0.0 10.0); "loudness_decay", (36, lineaire 0.0 10.0); "loudness_sustain", (37, lineaire 0.0 10.0)
-      for n in 1 .. 4 do
-          sprintf "lfo%d_rate" n, (84 + 10 * n, fun v -> lineaire 0.01 50.0 v ** 0.2)
-          sprintf "lfo%d_fade" n, (88 + 10 * n, fun v -> 0.5 + 0.5 * Math.Cbrt(v / 10.0))
-          sprintf "lfo%d_level" n, (148 + n, lineaire 0.0 100.0) ]
-    |> Map.ofList
+let private octetsDe = System.Collections.Concurrent.ConcurrentDictionary<string * DateTime, byte[]>()
+/// L'état de ce preset avec ces réglages.
+let private etatRegle (plugin: string) (chemin: string) (tone: Tone option) =
+    let etat = lireEtat (octetsDe.GetOrAdd((chemin, File.GetLastWriteTimeUtc chemin), fun _ -> File.ReadAllBytes chemin))
+    regler plugin etat (defaultArg tone toneNeutre)
+    etat
+
+/// Ces réglages, prêts pour une courbe : le glissé et la vibration demandent un interrupteur ou un branchement, qui couperait la note s'il changeait
+/// en route. Il est donc mis dès le départ, à une force qu'on n'entend pas.
+let armer (plugin: string) (chemin: string) (courbes: Set<string>) (t: Tone) =
+    if modeleDe plugin <> "moog" then t
+    else
+        let t = if courbes.Contains "lfoDepth" then { t with LfoDepth = max 1 t.LfoDepth } else t
+        if not (courbes.Contains "glide") then t
+        else
+            let glisse = try ((etatRegle plugin chemin None).["params"].["glide_on"]).["bool"].GetValue<bool>() with _ -> false
+            if glisse then t else { t with Glide = max 1 t.Glide }
+
+/// Ce que le mode expert montre de ce preset : la valeur de chacun de ses réglages, et les noms qui lui sont propres.
+let expertDe (plugin: string) (chemin: string) =
+    let etat = lireEtat (octetsDe.GetOrAdd((chemin, File.GetLastWriteTimeUtc chemin), fun _ -> File.ReadAllBytes chemin))
+    Map.map (fun _ s -> Expert.valueIn plugin etat s) (Expert.settingsOf plugin), Expert.namesIn etat
+
+/// Boutons du Wurlitzer qu'on peut tourner sous une note : numéro du paramètre (OpenWurli 0.10.0). Ceux des autres synthés : bank/expert.tsv et synths.toml.
+let private boutonsWurlitzer = Map.ofList [ "volume", 0; "trem_depth", 1; "speaker", 2 ]
 
 /// Passe d'un réglage à l'autre par les seuls boutons (numéro, position), sans couper la note tenue. None : il faut relire le preset,
 /// ce qui la coupe (branchement ou interrupteur changé).
-let gestes (plugin: string) (avant: string) (apres: string) : (int * float) list option =
+/// Tout se calcule en mémoire : une courbe passe par ici à chaque pas, sans écrire de fichier.
+let gestes (plugin: string) (chemin: string) (avant: Tone option) (apres: Tone option) : (int * float) list option =
     try
-        let a, b = lireEtat (File.ReadAllBytes avant), lireEtat (File.ReadAllBytes apres)
+        let a, b = etatRegle plugin chemin avant, etatRegle plugin chemin apres
         if a["fields"].ToJsonString() <> b["fields"].ToJsonString() then None
         else
             let changes = [ for KeyValue(nom, v) in b["params"].AsObject() do if v.ToJsonString() <> (a["params"].[nom]).ToJsonString() then nom, v ]
-            let wurlitzer = modeleDe plugin = "wurlitzer"
-            match SynthKnobs.duPlugin plugin with
-            | Some s ->
-                let numeros = [ for k in s.Knobs do for nom, numero in k.Params -> nom, (numero, k.Pick.Length) ] |> Map.ofList
-                if changes |> List.forall (fun (nom, _) -> numeros.ContainsKey nom) then
-                    Some [ for nom, v in changes ->
-                             let numero, positions = numeros[nom]
-                             numero, (if positions = 0 then v["f32"].GetValue<float>() else float (v["i32"].GetValue<int>()) / float (positions - 1)) ]
-                else None
-            // les deux ont un « volume », et celui du Moog n'est pas un bouton d'ici
-            | None ->
-            if changes |> List.forall (fun (nom, _) -> boutons.ContainsKey nom && (wurlitzer || nom <> "volume")) then
-                Some [ for nom, v in changes -> let numero, position = boutons[nom] in numero, position (v["f32"].GetValue<float>()) ]
-            else None
+            let experts = Expert.settingsOf plugin
+            let simples =
+                match SynthKnobs.duPlugin plugin with
+                | Some s -> [ for k in s.Knobs do for nom, numero in k.Params -> nom, (numero, k.Pick.Length) ] |> Map.ofList
+                | None when modeleDe plugin = "wurlitzer" -> boutonsWurlitzer |> Map.map (fun _ numero -> numero, 0)
+                | None -> Map.empty
+            let geste (nom: string, v: JsonNode) =
+                match experts.TryFind nom, simples.TryFind nom with
+                | Some s, _ -> Some(s.Number, Expert.position plugin s v)
+                | None, Some(numero, 0) -> Some(numero, v["f32"].GetValue<float>())
+                | None, Some(numero, positions) -> Some(numero, float (v["i32"].GetValue<int>()) / float (positions - 1))
+                | None, None -> None
+            let trouves = changes |> List.choose geste
+            if trouves.Length = changes.Length then Some trouves else None
     with _ -> None
 
 /// Ce que Pd doit savoir pour ouvrir le filtre sous une note : numéro du bouton, sa position dans ce preset réglé, et de combien il monte au plus.
 /// À fond, deux octaves et demie.
-let mouvement (preset: string) (t: Tone) : (int * float * float) option =
+let mouvement (plugin: string) (chemin: string) (t: Tone) : (int * float * float) option =
     try
-        let numero, position = boutons["cutoff"]
-        let cutoff = ((lireEtat (File.ReadAllBytes preset)).["params"].["cutoff"]).["f32"].GetValue<float>()
-        Some(numero, position cutoff, 0.25 * float t.Movement / 100.0)
+        let cutoff = (Expert.settingsOf plugin)["cutoff"]
+        Some(cutoff.Number, Expert.position plugin cutoff ((etatRegle plugin chemin (Some t)).["params"].["cutoff"]), 0.25 * float t.Movement / 100.0)
     with _ -> None
 
 /// Contrôleur qui porte la forme de l'ouverture dans les notes jouées (pd/vst.pd le lit) ; l'ampleur est à part, pour pouvoir la changer en direct.

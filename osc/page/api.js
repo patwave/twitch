@@ -3,6 +3,26 @@ const $ = id => document.getElementById(id);
 // Tout texte venu du serveur passe par textContent, jamais par du HTML.
 const el = (tag, props = {}, ...enfants) => { const e = Object.assign(document.createElement(tag), props); e.append(...enfants); return e; };
 
+// Noms français des sons du catalogue. '' : variante d'un autre son, pas proposée.
+const NOMS = {
+  'solo-violin': 'Violon solo', 'solo-violin-vsco': 'Violon solo, vibré', 'solo-violin-vsco-natural': 'Violon solo, naturel', 'solo-violin-vsco-bow': '', 'solo-violin-vsco-bow-2': '', 'solo-violin-vsco-bow-3': '', 'solo-violin-vsco-tuned': '',
+  'solo-viola': 'Alto solo', 'solo-cello': 'Violoncelle solo', 'double-bass': 'Contrebasse solo', 'strings': 'Orchestre à cordes', 'slow-strings': 'Cordes lentes', 'pizzicato-strings': 'Cordes pincées', 'tremolo-strings': 'Cordes en trémolo',
+  'violin-section': 'Violons', 'viola-section': 'Altos', 'cello-section': 'Violoncelles', 'contrabass': 'Contrebasses', 'violin-section-pizz': 'Violons pincés',
+  'violin-section-stroke': 'Violons, archet court', 'violin-section-stroke-2': '', 'viola-section-stroke': 'Altos, archet court', 'cello-section-stroke': 'Violoncelles, archet court',
+  'harpsichord': 'Clavecin', 'organ': 'Orgue', 'piano': 'Piano', 'grand-piano': 'Piano à queue', 'ravel': 'Piano de concert',
+  'moog-bass': 'Moog basse', 'moog-lead': 'Moog solo', 'moog-soft': 'Moog doux', 'wurlitzer': 'Wurlitzer',
+  'flute': 'Flûte', 'oboe': 'Hautbois', 'clarinet': 'Clarinette', 'bassoon': 'Basson', 'french-horn': 'Cor', 'trumpet': 'Trompette', 'timpani': 'Timbales',
+  'kit-round': 'Boîte à rythmes ronde', 'kit-house': 'Batterie house', 'kit-hip-hop': 'Batterie hip-hop', 'kit-chip': 'Batterie 8 bits', 'kit-studio': 'Batterie de studio', 'kit-jazz': 'Petite batterie jazz', 'kit-analog': 'Boîte à rythmes analogique',
+};
+const MOTS = { vibraphone: 'Vibraphone', 'vibraphone-no-trem': 'Vibraphone sans trémolo', 'bowed-glass': 'Verre frotté', 'bright-saw-stack': 'Synthé brillant', 'mystery-pad': 'Nappe mystérieuse', fiddle: 'Violon folk', 'slow-strings': 'Cordes très lentes' };
+const nomSon = s => {
+  if (NOMS[s] !== undefined) return NOMS[s];
+  const court = s.replace(/^(fluidr3-gm|generaluser-gs)-([\d]+-)*/, '');
+  return MOTS[court] || court.replace(/-/g, ' ');
+};
+/// Le nom à montrer pour un son déjà en place : une variante porte celui du son dont elle vient.
+const nomMontre = s => nomSon(s) || nomSon(s.replace(/(-(bow|tuned|\d+))+$/, '')) || s;
+
 let effacer = 0;
 const dire = (texte, mal) => {
   $('message').textContent = texte;

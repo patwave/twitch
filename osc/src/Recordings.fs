@@ -28,7 +28,10 @@ let private sources =
       "plugin ensemblewright.vst3", "Ensemblewright, Wright Instruments, Dielli Rexhaj (MIT)"
       "plugin wheelwright.vst3", "Wheelwright, Wright Instruments, Dielli Rexhaj (MIT)"
       "plugin hammerwright.vst3", "Hammerwright, Wright Instruments, Dielli Rexhaj (MIT)"
-      "plugin analogwright.vst3", "Analogwright, Wright Instruments, Dielli Rexhaj (MIT)" ]
+      "plugin analogwright.vst3", "Analogwright, Wright Instruments, Dielli Rexhaj (MIT)"
+      "plugin beatwright.vst3", "Beatwright, Wright Instruments, Dielli Rexhaj (MIT)"
+      "plugin drumwright.vst3", "Drumwright, Wright Instruments, Dielli Rexhaj (MIT)"
+      "plugin circuitdrums.vst3", "Circuitdrums, on the plugin shell of Wright Instruments, Dielli Rexhaj (MIT)" ]
 
 /// Ce qu'on écrit dans le fichier. License : celle de la saisie quand elle s'impose à ce qu'on en tire (CC BY-SA), sinon "".
 type Tags = { Title: string; Composer: string; Arrangers: string list; License: string; Credits: string }

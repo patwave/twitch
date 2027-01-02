@@ -1,0 +1,726 @@
+# Tous les réglages des synthés, pour le mode expert de l'atelier (Expert.fs). Une ligne par réglage, colonnes séparées par des tabulations :
+# synthé, groupe, tiroir, clé, numéro VST (-1 : un branchement), nom, genre, bornes ou choix, unité, explication. Groupe « - » : connu, pas montré.
+# Bornes et numéros : CA-72 0.3.2 (params.rs, lfo.rs) et wright-sounds (synths/wright). Absents : le volume de sortie, que le mixage règle, et les effets communs des plugins.
+list	ranks	Principal 32'|Principal 16'|Open wood 16'|Principal 8'|Open diapason 8'|Montre 8'|Octave 8'|Octave 4'|Prestant 4'|Choral bass 4'|Quint 10 2/3'|Quint 5 1/3'|Twelfth 2 2/3'|Fifteenth 2'|Super octave 1'|Violin principal 8'|Sub bass 32'|Sub bass 16'|Bourdon 16'|Bourdon 8'|Stopped flute 8'|Chimney flute 8'|Harmonic flute 8'|Hollow flute 8'|Bass flute 8'|Quintadena 8'|Dulcet flute 8'|Open flute 4'|Chimney flute 4'|Octave flute 4'|Nazard 2 2/3'|Forest flute 2'|Piccolo 2'|Tierce 1 3/5'|Larigot 1 1/3'|Seventh 1 1/7'|Whistle 1'|Violone 16'|Gamba 8'|Salicional 8'|Viola 8'|Dulciana 8'|Aeoline 8'|Heavenly voice 8'|Unda maris 8'|Vox angelica 8'|Cello 8'|Fugara 4'|Violina 4'|Mixture IV 2'|Mixture V 2 2/3'|Sharp IV 1'|Cymbal III 1/2'|Furniture IV 1 1/3'|Cornet V 8'|Cornet III 2 2/3'|Sesquialtera II 2 2/3'|Tertian II 1 3/5'|Pedal mixture IV 5 1/3'|Progressive III 2 2/3'|Bells III 1 1/3'|Contra bombarde 32'|Bombarde 16'|Trombone 16'|Fagott 16'|Dulcian 16'|Trumpet 8'|French trumpet 8'|Horn 8'|Tuba 8'|Oboe 8'|Cor anglais 8'|Cromorne 8'|Clarinet 8'|Human voice 8'|Regal 8'|Shawm 4'|Clarion 4'|Trumpet 4'|Rankett 16'|State trumpets 8'|Cornett 2'
+synth	moog	CA-72.vst3
+moog	Signal path	Controllers	tune	0	Tune	line	-2.5..2.5	st	Accorde tout le synthé, plus haut ou plus bas.
+moog	Signal path	Controllers	glide_on	41	Glide	switch			Fait glisser la hauteur d’une note à la suivante.
+moog	Signal path	Controllers	glide	1	Glide time	line	0..10		Le temps que met la hauteur à glisser.
+moog	Signal path	Controllers	glide_range	90	Glide range	pick	normal=Normal|long=Long (×5)		Long : des glissés cinq fois plus lents.
+moog	Signal path	Controllers	osc_mod	3	Oscillator modulation	switch			Envoie la modulation sur la hauteur des oscillateurs : un vibrato, dosé par Mod wheel.
+moog	Signal path	Controllers	mod_mix	2	Modulation mix	line	0..10		Ce qui module : l’oscillateur 3, le bruit, ou un mélange des deux.
+moog	Signal path	Controllers	mod_wheel	44	Mod wheel	line	0..1	x%	La force de la modulation.
+moog	Signal path	Controllers	decay_on	42	Decay switch	switch			Allumé, la note s’éteint doucement quand on relâche la touche. Éteint, elle s’arrête net.
+moog	Signal path	Oscillator 1	osc1_range	5	Range	pick	lo=LO|32=32'|16=16'|8=8'|4=4'|2=2'		L’octave de l’oscillateur, comme des tuyaux d’orgue : 32 pieds est grave, 2 pieds aigu. LO est si lent qu’on entend des battements.
+moog	Signal path	Oscillator 1	osc1_waveform	6	Waveform	pick	triangle=Triangle|shark_tooth=Shark Tooth|sawtooth=Sawtooth|square=Square|wide_rectangle=Wide Rectangle|narrow_rectangle=Narrow Rectangle		Le timbre de départ, avant le filtre.
+moog	Signal path	Oscillator 1	osc1_shape_mode	78	Shape mode	pick	stepped=Stepped|continuous=Continuous		Stepped : les formes d’onde du vrai. Continuous : on passe de l’une à l’autre avec Shape.
+moog	Signal path	Oscillator 1	osc1_shape	79	Shape	line	0..1	x%	La place entre deux formes d’onde, en mode Continuous.
+moog	Signal path	Oscillator 1	osc1_shape_mod	80	Shape mod	switch			La modulation change aussi la forme de l’onde, en mode Continuous.
+moog	Signal path	Oscillator 1	osc1_shape_mod_dir	81	Shape mod direction	pick	clockwise=Clockwise|anticlockwise=Anticlockwise|both=Both Ways		Dans quel sens la modulation tourne la forme.
+moog	Signal path	Oscillator 2	osc2_range	7	Range	pick	lo=LO|32=32'|16=16'|8=8'|4=4'|2=2'		L’octave de l’oscillateur, comme des tuyaux d’orgue : 32 pieds est grave, 2 pieds aigu. LO est si lent qu’on entend des battements.
+moog	Signal path	Oscillator 2	osc2_frequency	8	Frequency	line	-7.5..7.5		Décale cet oscillateur par rapport au premier : un rien pour épaissir, beaucoup pour un accord.
+moog	Signal path	Oscillator 2	osc2_waveform	9	Waveform	pick	triangle=Triangle|shark_tooth=Shark Tooth|sawtooth=Sawtooth|square=Square|wide_rectangle=Wide Rectangle|narrow_rectangle=Narrow Rectangle		Le timbre de départ, avant le filtre.
+moog	Signal path	Oscillator 2	osc2_shape_mode	82	Shape mode	pick	stepped=Stepped|continuous=Continuous		Stepped : les formes d’onde du vrai. Continuous : on passe de l’une à l’autre avec Shape.
+moog	Signal path	Oscillator 2	osc2_shape	83	Shape	line	0..1	x%	La place entre deux formes d’onde, en mode Continuous.
+moog	Signal path	Oscillator 2	osc2_shape_mod	84	Shape mod	switch			La modulation change aussi la forme de l’onde, en mode Continuous.
+moog	Signal path	Oscillator 2	osc2_shape_mod_dir	85	Shape mod direction	pick	clockwise=Clockwise|anticlockwise=Anticlockwise|both=Both Ways		Dans quel sens la modulation tourne la forme.
+moog	Signal path	Oscillator 2	osc2_timed	74	Tempo sync	switch			La vitesse de l’oscillateur suit le tempo du morceau, quand Range est sur LO.
+moog	Signal path	Oscillator 2	osc2_division	75	Division	pick	4bars=4 bars|2bars=2 bars|1bar=1 bar|1/2d=1/2 dotted|1/1t=1/1 triplet|1/2=1/2|1/4d=1/4 dotted|1/2t=1/2 triplet|1/4=1/4|1/8d=1/8 dotted|1/4t=1/4 triplet|1/8=1/8|1/16d=1/16 dotted|1/8t=1/8 triplet|1/16=1/16|1/32d=1/32 dotted|1/16t=1/16 triplet|1/32=1/32		La durée d’un cycle, quand il suit le tempo.
+moog	Signal path	Oscillator 3	osc3_range	10	Range	pick	lo=LO|32=32'|16=16'|8=8'|4=4'|2=2'		L’octave de l’oscillateur, comme des tuyaux d’orgue : 32 pieds est grave, 2 pieds aigu. LO est si lent qu’on entend des battements.
+moog	Signal path	Oscillator 3	osc3_frequency	11	Frequency	line	-7.5..7.5		Décale cet oscillateur par rapport au premier : un rien pour épaissir, beaucoup pour un accord.
+moog	Signal path	Oscillator 3	osc3_waveform	12	Waveform	pick	triangle=Triangle|reverse_sawtooth=Reverse Sawtooth|sawtooth=Sawtooth|square=Square|wide_rectangle=Wide Rectangle|narrow_rectangle=Narrow Rectangle		Le timbre de départ, avant le filtre.
+moog	Signal path	Oscillator 3	osc3_shape_mode	86	Shape mode	pick	stepped=Stepped|continuous=Continuous		Stepped : les formes d’onde du vrai. Continuous : on passe de l’une à l’autre avec Shape.
+moog	Signal path	Oscillator 3	osc3_shape	87	Shape	line	0..1	x%	La place entre deux formes d’onde, en mode Continuous.
+moog	Signal path	Oscillator 3	osc3_shape_mod	88	Shape mod	switch			La modulation change aussi la forme de l’onde, en mode Continuous.
+moog	Signal path	Oscillator 3	osc3_shape_mod_dir	89	Shape mod direction	pick	clockwise=Clockwise|anticlockwise=Anticlockwise|both=Both Ways		Dans quel sens la modulation tourne la forme.
+moog	Signal path	Oscillator 3	osc3_timed	76	Tempo sync	switch			La vitesse de l’oscillateur suit le tempo du morceau, quand Range est sur LO.
+moog	Signal path	Oscillator 3	osc3_division	77	Division	pick	4bars=4 bars|2bars=2 bars|1bar=1 bar|1/2d=1/2 dotted|1/1t=1/1 triplet|1/2=1/2|1/4d=1/4 dotted|1/2t=1/2 triplet|1/4=1/4|1/8d=1/8 dotted|1/4t=1/4 triplet|1/8=1/8|1/16d=1/16 dotted|1/8t=1/8 triplet|1/16=1/16|1/32d=1/32 dotted|1/16t=1/16 triplet|1/32=1/32		La durée d’un cycle, quand il suit le tempo.
+moog	Signal path	Oscillator 3	osc3_control	4	Osc. 3 control	switch			Allumé, l’oscillateur 3 suit le clavier. Éteint, il garde sa hauteur et sert à moduler.
+moog	Signal path	Mixer	osc1_on	13	Osc. 1	switch			Met cet oscillateur dans le mélange, ou le retire.
+moog	Signal path	Mixer	osc1_volume	14	Osc. 1 volume	line	0..10		La quantité de cet oscillateur dans le mélange.
+moog	Signal path	Mixer	osc2_on	17	Osc. 2	switch			Met cet oscillateur dans le mélange, ou le retire.
+moog	Signal path	Mixer	osc2_volume	18	Osc. 2 volume	line	0..10		La quantité de cet oscillateur dans le mélange.
+moog	Signal path	Mixer	osc3_on	22	Osc. 3	switch			Met cet oscillateur dans le mélange, ou le retire.
+moog	Signal path	Mixer	osc3_volume	23	Osc. 3 volume	line	0..10		La quantité de cet oscillateur dans le mélange.
+moog	Signal path	Mixer	noise_on	19	Noise	switch			Ajoute du souffle.
+moog	Signal path	Mixer	noise_volume	20	Noise volume	line	0..10		La quantité de souffle.
+moog	Signal path	Mixer	noise_type	21	Noise type	pick	white=White|pink=Pink		White : souffle clair. Pink : souffle plus sourd.
+moog	Signal path	Mixer	feedback	50	Feedback	line	0..10		Renvoie la sortie dans le mélangeur : le son grossit et sature.
+moog	Signal path	Filter	filter_mode	24	Filter mode	pick	lo=LO|hi=HI		LO garde les graves. HI garde les aigus.
+moog	Signal path	Filter	filter_poles	25	Poles	whole	1..4		La pente du filtre : 4 est celle du vrai, 1 coupe à peine.
+moog	Signal path	Filter	filter_shape	155	Filter shape	pick	lo=LO|band=BAND|high=STEEP HIGH|notch=NOTCH		Ce que le filtre laisse passer : graves, bande, aigus, ou tout sauf une bande.
+moog	Signal path	Filter	cutoff	29	Cutoff	line	-5..5	oct	La brillance : où le filtre coupe.
+moog	Signal path	Filter	emphasis	30	Emphasis	line	0..10		Fait ressortir la fréquence de coupure, jusqu’au sifflement.
+moog	Signal path	Filter	filter_mod	26	Filter modulation	switch			La modulation bouge aussi la brillance, dosée par Mod wheel.
+moog	Signal path	Filter	keyboard_control_1	27	Keyboard control 1	switch			Le filtre s’ouvre un peu sur les notes aigues.
+moog	Signal path	Filter	keyboard_control_2	28	Keyboard control 2	switch			Le filtre suit davantage le clavier ; avec le 1, il le suit en entier.
+moog	Signal path	Filter	contour_amount	31	Amount of contour	line	0..10		De combien l’enveloppe ouvre le filtre à chaque note.
+moog	Signal path	Filter	filter_attack	32	Attack	line	0..10		Le temps que met le filtre à s’ouvrir.
+moog	Signal path	Filter	filter_decay	33	Decay	line	0..10		Le temps que met le filtre à redescendre.
+moog	Signal path	Filter	filter_sustain	34	Sustain	line	0..10		L’ouverture gardée tant que la note est tenue.
+moog	Signal path	Loudness contour	loudness_attack	35	Attack	line	0..10		Le temps de montée au début de la note.
+moog	Signal path	Loudness contour	loudness_decay	36	Decay	line	0..10		Le temps de descente après l’attaque.
+moog	Signal path	Loudness contour	loudness_sustain	37	Sustain	line	0..10		Le niveau gardé tant que la note est tenue.
+moog	Signal path	Output	volume	38	Volume	line	0..10		Le volume de sortie.
+moog	Signal path	Output	drive	55	Drive	line	0..24	dB	Pousse la sortie : le son sature.
+moog	Modulation	LFO 1	lfo1_on	139	On	switch			Allume ou éteint ce LFO, une vague lente qui bouge un réglage.
+moog	Modulation	LFO 1	lfo1_to	-1	To	route	=Preset|none=Nothing|tune=Pitch|cutoff=Cutoff|emphasis=Emphasis|volume=Volume|osc1_shape=Osc. 1 shape|osc2_shape=Osc. 2 shape|osc3_shape=Osc. 3 shape|osc2_frequency=Osc. 2 frequency|osc3_frequency=Osc. 3 frequency|spread=Width		Ce que ce LFO bouge. Preset : ce que le son d’origine a prévu, parfois rien.
+moog	Modulation	LFO 1	lfo1_level	149	Level	line	0..100	%	La force de ce LFO.
+moog	Modulation	LFO 1	lfo1_rate	94	Rate	fifth	0.01..50	Hz	Sa vitesse.
+moog	Modulation	LFO 1	lfo1_waveform	91	Waveform	pick	triangle=Triangle|shark_tooth=Shark Tooth|sawtooth=Sawtooth|square=Square|wide_rectangle=Wide Rectangle|narrow_rectangle=Narrow Rectangle		La forme du mouvement : Triangle va et vient, Square saute.
+moog	Modulation	LFO 1	lfo1_shape_mode	92	Shape mode	pick	stepped=Stepped|continuous=Continuous		Stepped : des formes fixes. Continuous : on passe de l’une à l’autre avec Shape.
+moog	Modulation	LFO 1	lfo1_shape	93	Shape	line	0..1	x%	La place entre deux formes, en mode Continuous.
+moog	Modulation	LFO 1	lfo1_timed	95	Tempo sync	switch			La vitesse suit le tempo du morceau.
+moog	Modulation	LFO 1	lfo1_division	96	Division	pick	4bars=4 bars|2bars=2 bars|1bar=1 bar|1/2d=1/2 dotted|1/1t=1/1 triplet|1/2=1/2|1/4d=1/4 dotted|1/2t=1/2 triplet|1/4=1/4|1/8d=1/8 dotted|1/4t=1/4 triplet|1/8=1/8|1/16d=1/16 dotted|1/8t=1/8 triplet|1/16=1/16|1/32d=1/32 dotted|1/16t=1/16 triplet|1/32=1/32		La durée d’un cycle, quand il suit le tempo.
+moog	Modulation	LFO 1	lfo1_phase	97	Phase	line	0..360	°	Où commence le cycle.
+moog	Modulation	LFO 1	lfo1_fade	98	Fade	fade	-10..10	s	À droite, l’effet arrive peu à peu ; à gauche, il s’en va.
+moog	Modulation	LFO 1	lfo1_mode	99	Mode	pick	free=Free|retrig=Retrig|env=Env		Free tourne sans cesse. Retrig repart à chaque note. Env ne joue qu’une fois par note.
+moog	Modulation	LFO 1	lfo1_polarity	137	Polarity	pick	bi=Bipolar|uni=Unipolar		Bipolar bouge des deux côtés. Unipolar d’un seul.
+moog	Modulation	LFO 1	lfo1_reverse	138	Reverse	switch			Lit la forme à l’envers.
+moog	Modulation	LFO 1	lfo1_mono	100	Mono	switch			Le même mouvement pour toutes les voix.
+moog	Modulation	LFO 2	lfo2_on	142	On	switch			Allume ou éteint ce LFO, une vague lente qui bouge un réglage.
+moog	Modulation	LFO 2	lfo2_to	-1	To	route	=Preset|none=Nothing|tune=Pitch|cutoff=Cutoff|emphasis=Emphasis|volume=Volume|osc1_shape=Osc. 1 shape|osc2_shape=Osc. 2 shape|osc3_shape=Osc. 3 shape|osc2_frequency=Osc. 2 frequency|osc3_frequency=Osc. 3 frequency|spread=Width		Ce que ce LFO bouge. Preset : ce que le son d’origine a prévu, parfois rien.
+moog	Modulation	LFO 2	lfo2_level	150	Level	line	0..100	%	La force de ce LFO.
+moog	Modulation	LFO 2	lfo2_rate	104	Rate	fifth	0.01..50	Hz	Sa vitesse.
+moog	Modulation	LFO 2	lfo2_waveform	101	Waveform	pick	triangle=Triangle|shark_tooth=Shark Tooth|sawtooth=Sawtooth|square=Square|wide_rectangle=Wide Rectangle|narrow_rectangle=Narrow Rectangle		La forme du mouvement : Triangle va et vient, Square saute.
+moog	Modulation	LFO 2	lfo2_shape_mode	102	Shape mode	pick	stepped=Stepped|continuous=Continuous		Stepped : des formes fixes. Continuous : on passe de l’une à l’autre avec Shape.
+moog	Modulation	LFO 2	lfo2_shape	103	Shape	line	0..1	x%	La place entre deux formes, en mode Continuous.
+moog	Modulation	LFO 2	lfo2_timed	105	Tempo sync	switch			La vitesse suit le tempo du morceau.
+moog	Modulation	LFO 2	lfo2_division	106	Division	pick	4bars=4 bars|2bars=2 bars|1bar=1 bar|1/2d=1/2 dotted|1/1t=1/1 triplet|1/2=1/2|1/4d=1/4 dotted|1/2t=1/2 triplet|1/4=1/4|1/8d=1/8 dotted|1/4t=1/4 triplet|1/8=1/8|1/16d=1/16 dotted|1/8t=1/8 triplet|1/16=1/16|1/32d=1/32 dotted|1/16t=1/16 triplet|1/32=1/32		La durée d’un cycle, quand il suit le tempo.
+moog	Modulation	LFO 2	lfo2_phase	107	Phase	line	0..360	°	Où commence le cycle.
+moog	Modulation	LFO 2	lfo2_fade	108	Fade	fade	-10..10	s	À droite, l’effet arrive peu à peu ; à gauche, il s’en va.
+moog	Modulation	LFO 2	lfo2_mode	109	Mode	pick	free=Free|retrig=Retrig|env=Env		Free tourne sans cesse. Retrig repart à chaque note. Env ne joue qu’une fois par note.
+moog	Modulation	LFO 2	lfo2_polarity	140	Polarity	pick	bi=Bipolar|uni=Unipolar		Bipolar bouge des deux côtés. Unipolar d’un seul.
+moog	Modulation	LFO 2	lfo2_reverse	141	Reverse	switch			Lit la forme à l’envers.
+moog	Modulation	LFO 2	lfo2_mono	110	Mono	switch			Le même mouvement pour toutes les voix.
+moog	Modulation	LFO 3	lfo3_on	145	On	switch			Allume ou éteint ce LFO, une vague lente qui bouge un réglage.
+moog	Modulation	LFO 3	lfo3_to	-1	To	route	=Preset|none=Nothing|tune=Pitch|cutoff=Cutoff|emphasis=Emphasis|volume=Volume|osc1_shape=Osc. 1 shape|osc2_shape=Osc. 2 shape|osc3_shape=Osc. 3 shape|osc2_frequency=Osc. 2 frequency|osc3_frequency=Osc. 3 frequency|spread=Width		Ce que ce LFO bouge. Preset : ce que le son d’origine a prévu, parfois rien.
+moog	Modulation	LFO 3	lfo3_level	151	Level	line	0..100	%	La force de ce LFO.
+moog	Modulation	LFO 3	lfo3_rate	114	Rate	fifth	0.01..50	Hz	Sa vitesse.
+moog	Modulation	LFO 3	lfo3_waveform	111	Waveform	pick	triangle=Triangle|shark_tooth=Shark Tooth|sawtooth=Sawtooth|square=Square|wide_rectangle=Wide Rectangle|narrow_rectangle=Narrow Rectangle		La forme du mouvement : Triangle va et vient, Square saute.
+moog	Modulation	LFO 3	lfo3_shape_mode	112	Shape mode	pick	stepped=Stepped|continuous=Continuous		Stepped : des formes fixes. Continuous : on passe de l’une à l’autre avec Shape.
+moog	Modulation	LFO 3	lfo3_shape	113	Shape	line	0..1	x%	La place entre deux formes, en mode Continuous.
+moog	Modulation	LFO 3	lfo3_timed	115	Tempo sync	switch			La vitesse suit le tempo du morceau.
+moog	Modulation	LFO 3	lfo3_division	116	Division	pick	4bars=4 bars|2bars=2 bars|1bar=1 bar|1/2d=1/2 dotted|1/1t=1/1 triplet|1/2=1/2|1/4d=1/4 dotted|1/2t=1/2 triplet|1/4=1/4|1/8d=1/8 dotted|1/4t=1/4 triplet|1/8=1/8|1/16d=1/16 dotted|1/8t=1/8 triplet|1/16=1/16|1/32d=1/32 dotted|1/16t=1/16 triplet|1/32=1/32		La durée d’un cycle, quand il suit le tempo.
+moog	Modulation	LFO 3	lfo3_phase	117	Phase	line	0..360	°	Où commence le cycle.
+moog	Modulation	LFO 3	lfo3_fade	118	Fade	fade	-10..10	s	À droite, l’effet arrive peu à peu ; à gauche, il s’en va.
+moog	Modulation	LFO 3	lfo3_mode	119	Mode	pick	free=Free|retrig=Retrig|env=Env		Free tourne sans cesse. Retrig repart à chaque note. Env ne joue qu’une fois par note.
+moog	Modulation	LFO 3	lfo3_polarity	143	Polarity	pick	bi=Bipolar|uni=Unipolar		Bipolar bouge des deux côtés. Unipolar d’un seul.
+moog	Modulation	LFO 3	lfo3_reverse	144	Reverse	switch			Lit la forme à l’envers.
+moog	Modulation	LFO 3	lfo3_mono	120	Mono	switch			Le même mouvement pour toutes les voix.
+moog	Modulation	LFO 4	lfo4_on	148	On	switch			Allume ou éteint ce LFO, une vague lente qui bouge un réglage.
+moog	Modulation	LFO 4	lfo4_to	-1	To	route	=Preset|none=Nothing|tune=Pitch|cutoff=Cutoff|emphasis=Emphasis|volume=Volume|osc1_shape=Osc. 1 shape|osc2_shape=Osc. 2 shape|osc3_shape=Osc. 3 shape|osc2_frequency=Osc. 2 frequency|osc3_frequency=Osc. 3 frequency|spread=Width		Ce que ce LFO bouge. Preset : ce que le son d’origine a prévu, parfois rien.
+moog	Modulation	LFO 4	lfo4_level	152	Level	line	0..100	%	La force de ce LFO.
+moog	Modulation	LFO 4	lfo4_rate	124	Rate	fifth	0.01..50	Hz	Sa vitesse.
+moog	Modulation	LFO 4	lfo4_waveform	121	Waveform	pick	triangle=Triangle|shark_tooth=Shark Tooth|sawtooth=Sawtooth|square=Square|wide_rectangle=Wide Rectangle|narrow_rectangle=Narrow Rectangle		La forme du mouvement : Triangle va et vient, Square saute.
+moog	Modulation	LFO 4	lfo4_shape_mode	122	Shape mode	pick	stepped=Stepped|continuous=Continuous		Stepped : des formes fixes. Continuous : on passe de l’une à l’autre avec Shape.
+moog	Modulation	LFO 4	lfo4_shape	123	Shape	line	0..1	x%	La place entre deux formes, en mode Continuous.
+moog	Modulation	LFO 4	lfo4_timed	125	Tempo sync	switch			La vitesse suit le tempo du morceau.
+moog	Modulation	LFO 4	lfo4_division	126	Division	pick	4bars=4 bars|2bars=2 bars|1bar=1 bar|1/2d=1/2 dotted|1/1t=1/1 triplet|1/2=1/2|1/4d=1/4 dotted|1/2t=1/2 triplet|1/4=1/4|1/8d=1/8 dotted|1/4t=1/4 triplet|1/8=1/8|1/16d=1/16 dotted|1/8t=1/8 triplet|1/16=1/16|1/32d=1/32 dotted|1/16t=1/16 triplet|1/32=1/32		La durée d’un cycle, quand il suit le tempo.
+moog	Modulation	LFO 4	lfo4_phase	127	Phase	line	0..360	°	Où commence le cycle.
+moog	Modulation	LFO 4	lfo4_fade	128	Fade	fade	-10..10	s	À droite, l’effet arrive peu à peu ; à gauche, il s’en va.
+moog	Modulation	LFO 4	lfo4_mode	129	Mode	pick	free=Free|retrig=Retrig|env=Env		Free tourne sans cesse. Retrig repart à chaque note. Env ne joue qu’une fois par note.
+moog	Modulation	LFO 4	lfo4_polarity	146	Polarity	pick	bi=Bipolar|uni=Unipolar		Bipolar bouge des deux côtés. Unipolar d’un seul.
+moog	Modulation	LFO 4	lfo4_reverse	147	Reverse	switch			Lit la forme à l’envers.
+moog	Modulation	LFO 4	lfo4_mono	130	Mono	switch			Le même mouvement pour toutes les voix.
+moog	Performance	Voices	poly	46	Poly	switch			Joue des accords au lieu d’une note à la fois.
+moog	Performance	Voices	voices	47	Voices	whole	2..10		Combien de notes en même temps, en Poly ou en Unison.
+moog	Performance	Voices	unison	53	Unison	switch			Toutes les voix jouent la même note : un son énorme. Quatre voix au plus, pour ne pas surcharger l’ordinateur.
+moog	Performance	Voices	note_priority	61	Note priority	pick	low=LOW|last=LAST|high=HIGH		Quelle touche l’emporte quand plusieurs sont tenues.
+moog	Performance	Voices	retrigger	62	Retrigger	switch			L’enveloppe repart à chaque note, même liée.
+moog	Performance	Voices	entropy	48	Entropy	line	0..100	%	De petites différences entre les voix, comme de vieux composants.
+moog	Performance	Voices	lock	51	Lock	switch			Allumé, les oscillateurs sont identiques. Éteint, chacun garde un petit écart.
+moog	Performance	Stereo	spread	49	Width	line	0..100	%	Étale les voix entre la gauche et la droite.
+moog	Performance	Stereo	placement	52	Placement	pick	even=EVEN|centre=CENTER		Comment les voix se répartissent à gauche et à droite.
+moog	Performance	Stereo	inner	58	Inner	line	0..100	%	Resserre ou vide le centre de l’image.
+moog	Performance	Stereo	doubled	60	Double	switch			Chaque note joue deux voix, de part et d’autre du centre.
+moog	Performance	Stereo	double	54	Detune	line	0..100	ct	L’écart de hauteur entre les deux voix de Double.
+moog	Performance	Arpeggiator	arp_on	63	On	switch			Joue les notes tenues l’une après l’autre.
+moog	Performance	Arpeggiator	arp_latch	64	Hold	switch			L’arpège continue quand on lâche les touches.
+moog	Performance	Arpeggiator	arp_direction	65	Direction	pick	up=UP|down=DOWN|up_down=UP/DOWN|random=RANDOM|order=ORDER		L’ordre des notes de l’arpège.
+moog	Performance	Arpeggiator	arp_rate	66	Rate	pick	1/2=1/2|1/4d=1/4 dotted|1/2t=1/2 triplet|1/4=1/4|1/8d=1/8 dotted|1/4t=1/4 triplet|1/8=1/8|1/16d=1/16 dotted|1/8t=1/8 triplet|1/16=1/16|1/32d=1/32 dotted|1/16t=1/16 triplet|1/32=1/32		La durée de chaque note, d’après le tempo.
+moog	Performance	Arpeggiator	arp_octaves	67	Octaves	whole	1..5		Sur combien d’octaves il monte.
+moog	Performance	Arpeggiator	arp_gate	68	Gate	line	0..100	%	La longueur de chaque note de l’arpège.
+moog	Performance	Arpeggiator	arp_swing	69	Swing	line	0..100	%	Décale une note sur deux.
+moog	Performance	Velocity	velocity_curve	153	Curve	line	-100..100	%	À gauche, les notes douces donnent plus. À droite, moins.
+moog	Performance	Velocity	velocity_floor	154	Floor	line	0..100	%	Le minimum que donnent les notes les plus douces.
+moog	-	-	level	56	Level	line	-30..12	dB	-
+synth	organ	pipewright.vst3
+organ	Stops	Great	great1	0	Great 1	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great2	1	Great 2	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great3	2	Great 3	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great4	3	Great 4	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great5	4	Great 5	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great6	5	Great 6	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great7	6	Great 7	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great8	7	Great 8	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great9	8	Great 9	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great10	9	Great 10	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great11	10	Great 11	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great12	11	Great 12	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great13	12	Great 13	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Great	great14	13	Great 14	switch			Un jeu du clavier principal, le Great. Le chiffre est sa hauteur en pieds : 8 est la note écrite, 4 une octave plus haut, 16 une octave plus bas.
+organ	Stops	Swell	swell1	14	Swell 1	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell2	15	Swell 2	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell3	16	Swell 3	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell4	17	Swell 4	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell5	18	Swell 5	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell6	19	Swell 6	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell7	20	Swell 7	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell8	21	Swell 8	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell9	22	Swell 9	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell10	23	Swell 10	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell11	24	Swell 11	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell12	25	Swell 12	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell13	26	Swell 13	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Swell	swell14	27	Swell 14	switch			Un jeu du clavier Swell, enfermé dans une boîte à volets. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir1	28	Choir 1	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir2	29	Choir 2	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir3	30	Choir 3	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir4	31	Choir 4	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir5	32	Choir 5	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir6	33	Choir 6	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir7	34	Choir 7	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir8	35	Choir 8	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir9	36	Choir 9	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir10	37	Choir 10	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir11	38	Choir 11	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir12	39	Choir 12	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir13	40	Choir 13	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Choir	choir14	41	Choir 14	switch			Un jeu du clavier Choir, le plus doux. 8 pieds est la note écrite, 4 une octave plus haut.
+organ	Stops	Pedal	pedal1	42	Pedal 1	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal2	43	Pedal 2	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal3	44	Pedal 3	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal4	45	Pedal 4	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal5	46	Pedal 5	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal6	47	Pedal 6	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal7	48	Pedal 7	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal8	49	Pedal 8	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal9	50	Pedal 9	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal10	51	Pedal 10	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal11	52	Pedal 11	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal12	53	Pedal 12	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal13	54	Pedal 13	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Stops	Pedal	pedal14	55	Pedal 14	switch			Un jeu du pédalier, pour les basses. 16 pieds joue une octave sous la note écrite, 32 deux octaves.
+organ	Console	Couplers	s_g	56	Swell to Great	switch			Les notes du Great font aussi sonner les jeux du Swell.
+organ	Console	Couplers	c_g	57	Choir to Great	switch			Les notes du Great font aussi sonner les jeux du Choir.
+organ	Console	Couplers	c_s	58	Choir to Swell	switch			Les notes du Swell font aussi sonner les jeux du Choir.
+organ	Console	Couplers	g_p	59	Great to Pedal	switch			Le pédalier fait aussi sonner les jeux du Great.
+organ	Console	Couplers	s_p	60	Swell to Pedal	switch			Le pédalier fait aussi sonner les jeux du Swell.
+organ	Console	Couplers	c_p	61	Choir to Pedal	switch			Le pédalier fait aussi sonner les jeux du Choir.
+organ	Console	Couplers	s_g16	62	Swell to Great 16	switch			Le Swell joue avec le Great, une octave plus bas.
+organ	Console	Couplers	s_g4	63	Swell to Great 4	switch			Le Swell joue avec le Great, une octave plus haut.
+organ	Console	Couplers	s_s16	64	Swell 16	switch			Le Swell se double une octave plus bas.
+organ	Console	Couplers	s_s4	65	Swell 4	switch			Le Swell se double une octave plus haut.
+organ	Console	Couplers	solo	66	Highest note on Swell	switch			La note la plus haute chante aussi sur le Swell.
+organ	Console	Couplers	deep	67	Lowest note on Pedal	switch			La note la plus basse sonne aussi au pédalier.
+organ	Console	Couplers	trem_g	68	Great tremulant	switch			Fait trembler le vent du Great : un vibrato d’orgue.
+organ	Console	Couplers	trem_s	69	Swell tremulant	switch			Fait trembler le vent du Swell : un vibrato d’orgue.
+organ	Console	Couplers	trem_c	70	Choir tremulant	switch			Fait trembler le vent du Choir : un vibrato d’orgue.
+organ	Console	Playing	play	71	Keyboard plays	pick	Great|Swell|Choir|MIDI channels		Le clavier que joue cette voix.
+organ	Console	Playing	feet_below	72	Pedal below	whole	0..72		Sous cette touche, c’est le pédalier qui joue. 0 : jamais.
+organ	Console	Playing	feet_up	73	Pedal octave	whole	-2..2		Monte ou descend le pédalier d’une ou deux octaves.
+organ	Console	Playing	cresc	75	Crescendo	line	0..1	x%	Ajoute les jeux un à un, du plus doux au plus fort.
+organ	Console	Playing	tutti	76	Tutti	switch			Presque tous les jeux à la fois.
+organ	Console	Playing	box_s	77	Swell box	line	0..1	x%	Ouvre les volets du Swell : fermés, il est doux et lointain.
+organ	Console	Playing	box_c	78	Choir box	line	0..1	x%	Ouvre les volets du Choir : fermés, il est doux et lointain.
+organ	Console	Playing	box_thick	79	Shutters	line	0..1	x%	L’épaisseur des volets : épais, ils étouffent plus.
+organ	Pipes	Wind	wind	80	Pressure	line	0.7..1.3	x%	La pression de l’air : plus forte, le son est plus haut et plus vif.
+organ	Pipes	Wind	sag	81	Sagging	line	0..1	x%	Le vent faiblit quand beaucoup de tuyaux sonnent.
+organ	Pipes	Wind	sway	82	Bellows	line	0..1	x%	Le balancement du soufflet quand la demande d’air change.
+organ	Pipes	Wind	trem_speed	83	Trem speed	log	2..9	Hz	La vitesse du tremblement.
+organ	Pipes	Wind	trem_deep	84	Trem depth	line	0..1	x%	La force du tremblement.
+organ	Pipes	Wind	trem_shape	85	Trem shape	line	0..1	x%	La forme du tremblement, de ronde à brusque.
+organ	Pipes	Voicing	chiff	86	Chiff	line	0..3	x%	Le petit bruit au début de chaque note.
+organ	Pipes	Voicing	breath	87	Breath	line	0..3	x%	Le souffle d’air dans les tuyaux.
+organ	Pipes	Voicing	edge	88	Edge	line	-1..1	x%	Un timbre plus rond ou plus mordant.
+organ	Pipes	Voicing	speak	89	Speech	log	0.3..4	x%	Le temps que mettent les tuyaux à parler.
+organ	Pipes	Voicing	off_tune	90	Untuned	line	0..1	x%	De petits écarts de justesse d’un tuyau à l’autre.
+organ	Pipes	Voicing	warm	91	Temperature	line	0..35		La température de l’église : au chaud, les flûtes montent et les anches restent.
+organ	Pipes	Voicing	tracker	92	Key noise	line	0..1	x%	Le bruit des touches et de la mécanique.
+organ	Pipes	Voicing	blower	93	Blower	line	0..1	x%	Le ronflement de la soufflerie.
+organ	Pipes	Church	space	94	Church	pick	None|House chapel|Village church|Town church|Abbey|Cathedral|Concert hall|Crypt|Stairs without end		L’église autour de l’orgue. Elle s’ajoute à la salle du morceau.
+organ	Pipes	Church	space_mix	95	Church sound	line	0..1	x%	La quantité d’église.
+organ	Pipes	Church	space_time	96	Decay	log	0.3..3	x%	La durée de sa résonance.
+organ	Pipes	Church	space_tone	97	Stone or wood	line	0..1	x%	Un écho clair de pierre, ou sourd de bois.
+organ	Pipes	Church	far	98	Seat	line	0..1	x%	Votre place : près de l’orgue, ou au fond.
+organ	Pipes	Church	case	99	Pipes stand	pick	Side by side|From the middle|Low to high|High to low|All in one place		Comment les tuyaux sont rangés, de gauche à droite.
+organ	Pipes	Church	spread	100	Width	line	0..1	x%	La largeur de l’orgue entre la gauche et la droite.
+organ	Pipes	Church	g_level	101	Great	line	-18..6	dB	Le niveau du Great.
+organ	Pipes	Church	s_level	102	Swell	line	-18..6	dB	Le niveau du Swell.
+organ	Pipes	Church	c_level	103	Choir	line	-18..6	dB	Le niveau du Choir.
+organ	Pipes	Church	p_level	104	Pedal	line	-18..6	dB	Le niveau du pédalier.
+synth	ensemble	ensemblewright.vst3
+ensemble	Signal path	Sections	on_bass	0	Contrabass	switch			Allume la section de contrebasses.
+ensemble	Signal path	Sections	v_bass	9	Contrabass level	line	0..1	x%	La quantité de contrebasses.
+ensemble	Signal path	Sections	on_cello	1	Cello	switch			Allume la section de violoncelles.
+ensemble	Signal path	Sections	v_cello	10	Cello level	line	0..1	x%	La quantité de violoncelles.
+ensemble	Signal path	Sections	on_viola	2	Viola	switch			Allume la section d’altos.
+ensemble	Signal path	Sections	v_viola	11	Viola level	line	0..1	x%	La quantité d’altos.
+ensemble	Signal path	Sections	on_violin	3	Violin	switch			Allume la section de violons.
+ensemble	Signal path	Sections	v_violin	12	Violin level	line	0..1	x%	La quantité de violons.
+ensemble	Signal path	Sections	on_trumpet	4	Trumpet	switch			Allume les trompettes.
+ensemble	Signal path	Sections	v_trumpet	13	Trumpet level	line	0..1	x%	La quantité de trompettes.
+ensemble	Signal path	Sections	on_horn	5	Horn	switch			Allume les cors.
+ensemble	Signal path	Sections	v_horn	14	Horn level	line	0..1	x%	La quantité de cors.
+ensemble	Signal path	Sections	on_choir	6	Choir	switch			Allume le chœur.
+ensemble	Signal path	Sections	v_choir	15	Choir level	line	0..1	x%	La quantité de chœur.
+ensemble	Signal path	Sections	vowel	20	Vowel	line	0..4		La voyelle que chante le chœur.
+ensemble	Signal path	Sections	on_organ	7	Organ	switch			Allume l’orgue.
+ensemble	Signal path	Sections	v_organ	16	Organ level	line	0..1	x%	La quantité d’orgue.
+ensemble	Signal path	Sections	on_clav	8	Clavichord	switch			Allume le clavicorde, aux notes pincées.
+ensemble	Signal path	Sections	v_clav	17	Clavichord level	line	0..1	x%	La quantité de clavicorde.
+ensemble	Signal path	Sections	clav_time	21	Clavichord rings	log	0.1..3	s	Combien de temps résonne le clavicorde.
+ensemble	Signal path	Sections	low_below	18	Low strings below	whole	36..96		Contrebasses et violoncelles ne jouent que sous cette touche.
+ensemble	Signal path	Sections	one_low	19	Only the lowest	switch			Contrebasses et violoncelles ne jouent que la note la plus basse.
+ensemble	Signal path	Keying	keying	22	Keys open	pick	Every key|All together		Chaque touche a sa montée, ou toutes la partagent, comme sur les machines d’époque.
+ensemble	Signal path	Keying	attack	23	Crescendo	log	0.003..6	s	Le temps que met la note à monter.
+ensemble	Signal path	Keying	release	24	Sustain	log	0.02..10	s	Le temps que met la note à s’éteindre.
+ensemble	Signal path	Keying	decay	87	Decay	log	0.02..10	s	Le temps que met une note tenue à redescendre.
+ensemble	Signal path	Keying	sustain	88	Held level	line	0..1	x%	Le niveau d’une note tenue.
+ensemble	Signal path	Keying	again	89	Repeated keys	pick	Repeats ring on|Start again		Une note répétée s’ajoute à la précédente, ou la recommence.
+ensemble	Signal path	Keying	touch	25	Touch	line	0..1	x%	Combien la force des notes change le volume.
+ensemble	Signal path	Generator	stairs	26	Raw divider	line	0..1	x%	Le grain des circuits : une onde en escalier au lieu d’une onde lisse.
+ensemble	Signal path	Generator	master	27	Tuned by a divider chip	switch			L’accord un peu faux de la puce d’origine.
+ensemble	Signal path	Generator	drift	28	Drift	line	0..1	x%	La hauteur flotte un peu, comme un vieux circuit.
+ensemble	Signal path	Generator	vib_deep	29	Vibrato	line	0..60	ct	La force du vibrato.
+ensemble	Signal path	Generator	vib_speed	30	Vibrato speed	log	1..10	Hz	La vitesse du vibrato.
+ensemble	Signal path	Generator	vib_wait	31	Vibrato waits	square	0..3	s	Le temps avant qu’il arrive.
+ensemble	Signal path	Tone	bright	32	Bright	line	-1..1	x%	Plus sombre ou plus brillant.
+ensemble	Signal path	Tone	thin	33	Low cut	log	20..1200	Hz	Enlève les graves sous cette fréquence.
+ensemble	Signal path	Tone	cut	34	Filter	log	60..18000	Hz	Enlève les aigus au-dessus de cette fréquence.
+ensemble	Signal path	Tone	res	35	Resonance	line	0..1	x%	Fait ressortir la fréquence du filtre.
+ensemble	Signal path	Tone	cut_env	36	Filter follows	line	-1..1	x%	Le filtre s’ouvre, ou se ferme, avec chaque note.
+ensemble	Signal path	Tone	brass	37	Brass opens	line	0..1	x%	Trompettes et cors s’ouvrent à l’attaque, comme de vrais cuivres.
+ensemble	Signal path	Resonator	r_on	38	Resonator	switch			Trois bosses dans le son, comme le corps d’un instrument.
+ensemble	Signal path	Resonator	r1_hz	39	Low	log	60..800	Hz	La place de la bosse grave.
+ensemble	Signal path	Resonator	r1_q	40	Low Q	line	0..1	x%	Sa finesse : large ou pointue.
+ensemble	Signal path	Resonator	r1_v	41	Low gain	line	-18..18	dB	Sa hauteur.
+ensemble	Signal path	Resonator	r2_hz	42	Middle	log	250..3500	Hz	La place de la bosse du milieu.
+ensemble	Signal path	Resonator	r2_q	43	Middle Q	line	0..1	x%	Sa finesse : large ou pointue.
+ensemble	Signal path	Resonator	r2_v	44	Middle gain	line	-18..18	dB	Sa hauteur.
+ensemble	Signal path	Resonator	r3_hz	45	High	log	1000..12000	Hz	La place de la bosse aiguë.
+ensemble	Signal path	Resonator	r3_q	46	High Q	line	0..1	x%	Sa finesse : large ou pointue.
+ensemble	Signal path	Resonator	r3_v	47	High gain	line	-18..18	dB	Sa hauteur.
+ensemble	Signal path	Resonator	r_dry	48	Straight	line	0..1	x%	La part de son qui passe à côté du résonateur.
+ensemble	Signal path	Ensemble	ens	49	Ensemble	pick	Off|One point|Wide|Two lines|Slow only|Worn out		L’effet qui fait d’une machine un orchestre : trois copies qui flottent.
+ensemble	Signal path	Ensemble	ens_mix	54	Wet	line	0..1	x%	La quantité d’effet.
+ensemble	Signal path	Ensemble	ens_slow	50	Slow depth	line	0..1	x%	La force du flottement lent.
+ensemble	Signal path	Ensemble	slow_hz	52	Slow speed	log	0.05..3	Hz	La vitesse du flottement lent.
+ensemble	Signal path	Ensemble	ens_fast	51	Fast depth	line	0..1	x%	La force du frémissement rapide.
+ensemble	Signal path	Ensemble	fast_hz	53	Fast speed	log	2..12	Hz	La vitesse du frémissement rapide.
+ensemble	Signal path	Ensemble	ens_age	55	Chips	line	0..1	x%	L’usure des puces : plus sourd, plus de souffle.
+ensemble	Signal path	Ensemble	e_brass	56	Brass and organ too	switch			L’effet prend aussi les cuivres et l’orgue.
+ensemble	Signal path	Ensemble	e_synth	57	Synthesizer too	switch			L’effet prend aussi le synthé.
+ensemble	Signal path	Phaser	phase	58	Phaser	switch			Un balayage qui tourne lentement dans le son.
+ensemble	Signal path	Phaser	phase_kind	59	Stages	pick	Four stages|Six stages|Ten stages|Lamp and eyes		Le circuit : plus d’étages, un balayage plus marqué.
+ensemble	Signal path	Phaser	phase_speed	60	Phaser speed	log	0.03..8	Hz	La vitesse du balayage.
+ensemble	Signal path	Phaser	phase_depth	61	Phaser depth	line	0..1	x%	La force du balayage.
+ensemble	Signal path	Phaser	phase_back	62	Phaser colour	line	0..1	x%	Le rend plus creux et plus coloré.
+ensemble	Second layer	Synthesizer	s_level	63	Synth	line	0..1	x%	La quantité du synthé, qui joue avec les cordes.
+ensemble	Second layer	Synthesizer	s_wave	64	Wave	pick	Saw|Pulse|Triangle|Saw and sub		Son timbre de départ.
+ensemble	Second layer	Synthesizer	s_octave	65	Synth octave	whole	-2..2		Son octave.
+ensemble	Second layer	Synthesizer	s_width	66	Pulse width	line	0..1	x%	La forme de l’onde Pulse : large et creuse, ou fine et nasillarde.
+ensemble	Second layer	Synthesizer	s_detune	67	Detune	line	0..40	ct	L’écart de hauteur entre ses deux oscillateurs.
+ensemble	Second layer	Synthesizer	s_spread	68	Spread	line	0..1	x%	Étale ses voix entre la gauche et la droite.
+ensemble	Second layer	Synthesizer	s_cut	69	Cutoff	log	40..16000	Hz	Sa brillance : où son filtre coupe.
+ensemble	Second layer	Synthesizer	s_res	70	Peak	line	0..1	x%	Fait ressortir la fréquence du filtre.
+ensemble	Second layer	Synthesizer	s_env	71	Envelope	line	-1..1	x%	De combien chaque note ouvre ou ferme le filtre.
+ensemble	Second layer	Synthesizer	s_key	72	Key follow	line	0..1	x%	Le filtre s’ouvre sur les notes aigues.
+ensemble	Second layer	Synthesizer	sa	73	Attack	log	0.001..8	s	Le temps de montée de ses notes.
+ensemble	Second layer	Synthesizer	sd	74	Decay	log	0.01..12	s	Le temps de descente après l’attaque.
+ensemble	Second layer	Synthesizer	ss	75	Hold	line	0..1	x%	Le niveau gardé tant que la note est tenue.
+ensemble	Second layer	Synthesizer	sr	76	Release	log	0.01..12	s	Le temps que met la note à s’éteindre.
+ensemble	Second layer	Synthesizer	s_touch	77	Synth touch	line	0..1	x%	Combien la force des notes change le synthé.
+ensemble	Second layer	Movement	play	78	Synth plays	pick	Chords|Up|Down|Up and down|By chance|As played		Le synthé joue l’accord, ou ses notes l’une après l’autre.
+ensemble	Second layer	Movement	rate	79	Steps	pick	1/2|1/4|1/8|1/8T|1/16|1/16T|1/32		La durée de chaque note, d’après le tempo.
+ensemble	Second layer	Movement	span	80	Octaves	whole	1..4		Sur combien d’octaves il monte.
+ensemble	Second layer	Movement	gate	81	Length	line	0..1	x%	La longueur de chaque note.
+ensemble	Second layer	Movement	hold	82	Hold	switch			L’arpège continue quand on lâche les touches.
+ensemble	Second layer	Movement	pulse	83	Strings pulse	line	0..1	x%	Les cordes battent en rythme.
+ensemble	Second layer	Movement	pulse_rate	84	Pulse steps	pick	1/2|1/4|1/8|1/8T|1/16|1/16T|1/32		La durée de chaque battement, d’après le tempo.
+ensemble	Second layer	Movement	pulse_soft	85	Pulse edges	line	0..1	x%	Des battements nets, ou adoucis.
+synth	hammond	wheelwright.vst3
+hammond	Manuals	Upper manual	u1	0	Drawbar 16'	whole	0..8		Une tirette du clavier du haut : une octave sous la note.
+hammond	Manuals	Upper manual	u2	1	Drawbar 5 1/3'	whole	0..8		Une tirette : la quinte au-dessus de la note, qui donne du corps.
+hammond	Manuals	Upper manual	u3	2	Drawbar 8'	whole	0..8		Une tirette : la note elle-même.
+hammond	Manuals	Upper manual	u4	3	Drawbar 4'	whole	0..8		Une tirette : une octave au-dessus.
+hammond	Manuals	Upper manual	u5	4	Drawbar 2 2/3'	whole	0..8		Une tirette : une octave et une quinte au-dessus.
+hammond	Manuals	Upper manual	u6	5	Drawbar 2'	whole	0..8		Une tirette : deux octaves au-dessus.
+hammond	Manuals	Upper manual	u7	6	Drawbar 1 3/5'	whole	0..8		Une tirette : deux octaves et une tierce au-dessus, un peu nasale.
+hammond	Manuals	Upper manual	u8	7	Drawbar 1 1/3'	whole	0..8		Une tirette : deux octaves et une quinte au-dessus.
+hammond	Manuals	Upper manual	u9	8	Drawbar 1'	whole	0..8		Une tirette : trois octaves au-dessus, le brillant.
+hammond	Manuals	Upper manual	u_set	9	Preset key	pick	Drawbars|C|C#|D|D#|E|F|F#|G|G#|A|A#|B		Drawbars : les tirettes ci-dessus. Une lettre : un mélange tout prêt de l’orgue.
+hammond	Manuals	Lower manual	l1	10	Drawbar 16'	whole	0..8		Une tirette du clavier du bas : une octave sous la note.
+hammond	Manuals	Lower manual	l2	11	Drawbar 5 1/3'	whole	0..8		Une tirette : la quinte au-dessus de la note.
+hammond	Manuals	Lower manual	l3	12	Drawbar 8'	whole	0..8		Une tirette : la note elle-même.
+hammond	Manuals	Lower manual	l4	13	Drawbar 4'	whole	0..8		Une tirette : une octave au-dessus.
+hammond	Manuals	Lower manual	l5	14	Drawbar 2 2/3'	whole	0..8		Une tirette : une octave et une quinte au-dessus.
+hammond	Manuals	Lower manual	l6	15	Drawbar 2'	whole	0..8		Une tirette : deux octaves au-dessus.
+hammond	Manuals	Lower manual	l7	16	Drawbar 1 3/5'	whole	0..8		Une tirette : deux octaves et une tierce au-dessus.
+hammond	Manuals	Lower manual	l8	17	Drawbar 1 1/3'	whole	0..8		Une tirette : deux octaves et une quinte au-dessus.
+hammond	Manuals	Lower manual	l9	18	Drawbar 1'	whole	0..8		Une tirette : trois octaves au-dessus.
+hammond	Manuals	Lower manual	l_set	19	Preset key	pick	Drawbars|C|C#|D|D#|E|F|F#|G|G#|A|A#|B		Drawbars : les tirettes ci-dessus. Une lettre : un mélange tout prêt de l’orgue.
+hammond	Manuals	Pedals	p16	20	Drawbar 16'	whole	0..8		La tirette grave du pédalier.
+hammond	Manuals	Pedals	p8	21	Drawbar 8'	whole	0..8		La tirette du pédalier à l’octave au-dessus.
+hammond	Manuals	Pedals	p_ring	22	Ring	square	0..3	s	Les notes du pédalier s’éteignent doucement, comme une corde de basse.
+hammond	Manuals	Played by	play	46	Played by	pick	All upper|Split|MIDI channels		All upper : tout au clavier du haut. Split : les graves vont au clavier du bas.
+hammond	Manuals	Played by	split	47	Lower below	whole	24..84		En Split, le clavier du bas joue sous cette touche.
+hammond	Manuals	Played by	feet_below	48	Pedals below	whole	0..60		Sous cette touche, c’est le pédalier qui joue. 0 : jamais.
+hammond	Manuals	Played by	lower_up	49	Lower octave	whole	-2..3		Monte ou descend le clavier du bas.
+hammond	Manuals	Played by	l_level	51	Lower level	line	-24..6	dB	Le niveau du clavier du bas.
+hammond	Manuals	Played by	p_level	52	Pedal level	line	-24..6	dB	Le niveau du pédalier.
+hammond	Signal path	Generator	model	34	Generator	pick	Tonewheels|Red combo|Grey combo|House organ		Ce qui fabrique le son : des roues, ou un orgue à transistors.
+hammond	Signal path	Generator	age	35	Age	line	0..1	x%	L’usure des roues : moins régulières d’une note à l’autre.
+hammond	Signal path	Generator	leak	36	Leakage	line	0..1	x%	Les roues voisines qu’on entend un peu, même sans les jouer.
+hammond	Signal path	Generator	hum	37	Hum	line	0..1	x%	Le ronflement du secteur.
+hammond	Signal path	Generator	click	38	Click	line	0..1	x%	Le petit clic de chaque touche.
+hammond	Signal path	Generator	click_off	39	Release click	line	0..1	x%	Le clic quand on relâche la touche.
+hammond	Signal path	Generator	stagger	40	Contacts	line	0..1	x%	Les contacts d’une touche se ferment l’un après l’autre.
+hammond	Signal path	Generator	rob	41	Loading	line	0..1	x%	Plus on tient de touches, moins chacune est forte.
+hammond	Signal path	Generator	gears	42	Tuned by gears	switch			L’accord exact des engrenages du vrai.
+hammond	Signal path	Generator	fold	43	Fold back	switch			Dans l’extrême aigu, les roues manquantes sont remplacées par celles d’une octave plus bas.
+hammond	Signal path	Generator	reeds	44	Bright voice	line	0..1	x%	Ajoute une voix brillante, comme des anches.
+hammond	Signal path	Generator	tab	45	Its colour	pick	Flute|Oboe|Trumpet|Strings|Kinura		Le timbre de cette voix.
+hammond	Signal path	Percussion	perc	23	Percussion	switch			Un petit coup au début des notes détachées.
+hammond	Signal path	Percussion	perc_soft	24	Soft	switch			Une percussion plus douce.
+hammond	Signal path	Percussion	perc_fast	25	Fast	switch			Une percussion plus brève.
+hammond	Signal path	Percussion	perc_third	26	Third	switch			Elle sonne une douzième au-dessus, au lieu d’une octave.
+hammond	Signal path	Percussion	perc_each	27	Every key	switch			Toutes les notes l’ont, même liées.
+hammond	Signal path	Percussion	perc_level	28	Percussion level	line	0..1	x%	Sa force.
+hammond	Signal path	Percussion	perc_time	29	Its length	log	0.3..4	x%	Sa durée.
+hammond	Signal path	Vibrato	vib	30	Scanner	pick	V1|V2|V3|C1|C2|C3		V : vibrato. C : vibrato mêlé au son droit, plus ample. 3 est le plus fort.
+hammond	Signal path	Vibrato	vib_up	31	Upper	switch			Le met sur le clavier du haut.
+hammond	Signal path	Vibrato	vib_low	32	Lower	switch			Le met sur le clavier du bas.
+hammond	Signal path	Vibrato	vib_speed	33	Scanner speed	log	3..9	Hz	Sa vitesse.
+hammond	Signal path	Amplifier	foot	53	Swell pedal	line	0..1	x%	La pédale de volume de l’orgue, avant l’ampli.
+hammond	Signal path	Amplifier	valves	54	Drive	line	0..1	x%	Pousse les lampes : le son sature.
+hammond	Signal path	Amplifier	bass	55	Bass	line	-12..12	dB	Les graves de l’ampli.
+hammond	Signal path	Amplifier	treble	56	Treble	line	-12..12	dB	Les aigus de l’ampli.
+hammond	Signal path	Amplifier	spring	66	Spring	line	0..1	x%	Une réverbération à ressort.
+hammond	Signal path	Wah	wah	57	Wah	switch			Un filtre qui s’ouvre et se ferme, comme une bouche.
+hammond	Signal path	Wah	wah_kind	58	Moved by	pick	Touch, up|Touch, down|Slow wave|By foot|Notch		Ce qui le bouge : la force des notes, une vague lente, ou rien.
+hammond	Signal path	Wah	wah_depth	59	Depth	line	0..1	x%	De combien il bouge.
+hammond	Signal path	Wah	wah_peak	60	Peak	line	0..1	x%	Combien il ressort.
+hammond	Signal path	Wah	wah_speed	61	Speed	log	0.05..10	Hz	La vitesse de la vague lente.
+hammond	Signal path	Dirt	dirt	62	Dirt	switch			Une pédale de distorsion.
+hammond	Signal path	Dirt	dirt_kind	63	Colour	pick	Warm|Crunch|Fuzz|Octave		Son genre, de chaude à très sale.
+hammond	Signal path	Dirt	dirt_amount	64	Amount	line	0..1	x%	Sa force.
+hammond	Signal path	Dirt	dirt_tone	65	Tone	line	0..1	x%	Plus sourde ou plus claire.
+hammond	Speaker	Rotors	turn	68	Speed	pick	Brake|Slow|Fast		Le haut-parleur tourne lentement, vite, ou s’arrête.
+hammond	Speaker	Rotors	horn_slow	72	Horn slow	log	0.2..2	Hz	La vitesse lente du pavillon des aigus.
+hammond	Speaker	Rotors	horn_fast	73	Horn fast	log	3..10	Hz	La vitesse rapide du pavillon des aigus.
+hammond	Speaker	Rotors	drum_slow	74	Drum slow	log	0.2..2	Hz	La vitesse lente du tambour des graves.
+hammond	Speaker	Rotors	drum_fast	75	Drum fast	log	3..10	Hz	La vitesse rapide du tambour des graves.
+hammond	Speaker	Rotors	inertia	76	Inertia	log	0.1..4	x%	Le temps qu’il met à changer de vitesse.
+hammond	Speaker	Rotors	motor	81	Motor	line	0..1	x%	Le bruit du moteur.
+hammond	Speaker	Cabinet	speaker	69	Built as	pick	Tall box|Low box|Open slats|Wide horn|Small, one rotor|Two steel horns		La construction du meuble.
+hammond	Speaker	Cabinet	rotor	70	Share	line	0..1	x%	La part du haut-parleur tournant ; le reste va à l’autre.
+hammond	Speaker	Cabinet	cabinet	71	Other speaker	pick	Straight to the desk|Suitcase speakers|Open twin|Little student amp|Big bass box|Stack of four|Hi-fi|Pocket radio		L’autre haut-parleur, qui ne tourne pas.
+hammond	Speaker	Cabinet	balance	79	Drum or horn	line	-1..1	x%	Plus de graves du tambour, ou d’aigus du pavillon.
+hammond	Speaker	Cabinet	wood	80	Walls	line	0..1	x%	Le son du bois du meuble.
+hammond	Speaker	Cabinet	mic_far	77	Distance	line	0.1..3	x%	La distance des micros.
+hammond	Speaker	Cabinet	mic_angle	78	Angle	line	0..180	°	L’écart entre les deux micros : plus large, plus de stéréo.
+synth	keys	hammerwright.vst3
+keys	Instrument	Hammers	model	0	Instrument	pick	Concert grand|Studio grand|Baby grand|Upright|Saloon upright|Felt upright|Fortepiano 1795|Square piano 1840|Electric grand|Harpsichord|Clavichord|Concert harp|Cimbalom|Toy piano|Celesta|Tubular bells|Marimba|Vibraphone|Thumb piano|Glockenspiel		L’instrument calculé : pianos, clavecin, harpe, célesta…
+keys	Instrument	Hammers	soft	1	Soft notes	line	-1..1	x%	Des marteaux plus mous ou plus durs, pour les notes douces.
+keys	Instrument	Hammers	medium	2	Middle	line	-1..1	x%	Des marteaux plus mous ou plus durs, pour les notes moyennes.
+keys	Instrument	Hammers	loud	3	Loud notes	line	-1..1	x%	Des marteaux plus mous ou plus durs, pour les notes fortes.
+keys	Instrument	Hammers	strike	4	Strike	line	0.3..2.5	x%	L’endroit où le marteau frappe la corde.
+keys	Instrument	Hammers	dynamics	5	Dynamics	line	0..60	dB	L’écart entre les notes douces et les notes fortes.
+keys	Instrument	Hammers	knock	6	Noise	line	0..1	x%	Le bruit du marteau.
+keys	Instrument	Strings	size	7	Length	line	0.5..1.6	x%	La longueur des cordes : un petit ou un grand instrument.
+keys	Instrument	Strings	unison	8	Unison	line	0..6	x%	L’écart entre les cordes d’une même note : 0 pur, beaucoup bastringue.
+keys	Instrument	Strings	stretch	9	Stretch	line	0..2.5	x%	Écarte les octaves, comme le fait un accordeur.
+keys	Instrument	Strings	decay	10	Decay	log	0.15..6	x%	Combien de temps les cordes sonnent.
+keys	Instrument	Strings	after	11	Singing tail	line	0..2.5	x%	La longue traîne qui chante après l’attaque.
+keys	Instrument	Strings	stiff	12	Stiffness	log	0.1..6	x%	La raideur des cordes : raides, elles sonnent comme des cloches.
+keys	Instrument	Strings	character	13	Character	line	0..1	x%	De petites différences d’une touche à l’autre.
+keys	Instrument	Strings	clang	14	Metal in the bass	line	0..1	x%	Le son métallique des cordes graves.
+keys	Instrument	Strings	sympathy	15	Sympathy	line	0..2	x%	Les autres cordes vibrent avec celles qu’on joue.
+keys	Instrument	Strings	duplex	16	Duplex	line	0..1	x%	Le scintillement des bouts de corde, dans l’aigu.
+keys	Instrument	Dampers	damper	17	Dampers	log	0.1..8	x%	La rapidité des étouffoirs quand on relâche la touche.
+keys	Instrument	Dampers	lift	18	Key noise	line	0..1	x%	Le bruit de la touche relâchée.
+keys	Instrument	Dampers	pedal	19	Pedal noise	line	0..1	x%	Le bruit de la pédale.
+keys	Instrument	Dampers	corda	20	Soft pedal	line	0..1	x%	L’effet de la pédale douce, quand elle est enfoncée.
+keys	Instrument	Sound board	body	21	Wood	line	0..2	x%	Le son du bois de la caisse.
+keys	Instrument	Sound board	bright	22	Brightness	line	-1..1	x%	Plus sombre ou plus brillant.
+keys	Instrument	Sound board	ring	23	Ringing	log	0.3..3	x%	Combien de temps la caisse résonne.
+keys	Instrument	Sound board	lid	24	Lid	line	0..1	x%	Le couvercle : fermé, le son est plus sourd.
+keys	Around	Microphones	view	26	Place	pick	Player|Audience|Close|Under the lid|Mono room|Spaced pair		La place des micros.
+keys	Around	Microphones	distance	27	Distance	line	0..1	x%	Leur distance.
+keys	Around	Microphones	spread	28	Width	line	0..1	x%	La largeur entre la gauche et la droite.
+keys	Around	Microphones	room	29	Room	line	0..1	x%	Une petite pièce autour. Elle s’ajoute à la salle du morceau.
+keys	Around	Microphones	room_size	30	Room size	line	0..1	x%	La taille de cette pièce.
+keys	Around	Second instrument	second	31	Use it as	pick	Off|Layer|Split|Loud notes|Blend		Ajoute un second instrument : ensemble, clavier partagé, notes fortes seulement, ou mélange.
+keys	Around	Second instrument	model2	32	Second instrument	pick	Concert grand|Studio grand|Baby grand|Upright|Saloon upright|Felt upright|Fortepiano 1795|Square piano 1840|Electric grand|Harpsichord|Clavichord|Concert harp|Cimbalom|Toy piano|Celesta|Tubular bells|Marimba|Vibraphone|Thumb piano|Glockenspiel		Lequel.
+keys	Around	Second instrument	balance	33	Balance	line	0..1	x%	Plus du premier, ou du second.
+keys	Around	Second instrument	point	34	Split at key	whole	22..107		En Split, la touche qui les sépare.
+keys	Around	Second instrument	octave2	35	Its octave	whole	-2..2		L’octave du second.
+keys	Around	Second instrument	from	36	From strength	line	0..1	x%	En Loud notes, la force à partir de laquelle il joue.
+synth	analog	analogwright.vst3
+list	targets	Nothing|Oscillators: Built with|Oscillators: 2 bends 1|Oscillators: 3 bends 2|Oscillators: 1 times 2|Oscillators: Noise|Oscillators: Noise is|Oscillators: Feedback|High-pass: High-pass|High-pass: High-pass|Filter: Circuit|Filter: Corner|Filter: Resonance|Filter: Drive|Filter: Envelope|Filter: Key|Filter: Osc 3|Filter: Colour|Voices: Playing|Voices: Voices|Voices: Copies|Voices: Detune|Voices: Width|Voices: Glide|Voices: Always glide|Voices: Touch|Voices: Push|Voices: Tune|Voices: Level|Tolerances: Age|Tolerances: Pitch|Tolerances: Corner|Tolerances: Times|Tolerances: Pulse width|Tolerances: Wander|Tolerances: Spread|Tolerances: Worked out|Oscillator 1: Octave|Oscillator 1: Wave|Oscillator 1: Width|Oscillator 1: Semi|Oscillator 1: Fine|Oscillator 1: Level|Oscillator 1: Sync|Oscillator 1: Keys|Oscillator 2: Octave|Oscillator 2: Wave|Oscillator 2: Width|Oscillator 2: Semi|Oscillator 2: Fine|Oscillator 2: Level|Oscillator 2: Sync|Oscillator 2: Keys|Oscillator 3: Octave|Oscillator 3: Wave|Oscillator 3: Width|Oscillator 3: Semi|Oscillator 3: Fine|Oscillator 3: Level|Oscillator 3: Sync|Oscillator 3: Keys|Envelope 1: Delay|Envelope 1: Attack|Envelope 1: Hold|Envelope 1: Decay|Envelope 1: Sustain|Envelope 1: Release|Envelope 1: Rise|Envelope 1: Fall|Envelope 2: Delay|Envelope 2: Attack|Envelope 2: Hold|Envelope 2: Decay|Envelope 2: Sustain|Envelope 2: Release|Envelope 2: Rise|Envelope 2: Fall|Envelope 3: Delay|Envelope 3: Attack|Envelope 3: Hold|Envelope 3: Decay|Envelope 3: Sustain|Envelope 3: Release|Envelope 3: Rise|Envelope 3: Fall|Own LFO 1: Speed|Own LFO 1: Beat|Own LFO 1: Start|Own LFO 1: Kind|Own LFO 1: Phase|Own LFO 1: Fade|Own LFO 1: Soft|Own LFO 2: Speed|Own LFO 2: Beat|Own LFO 2: Start|Own LFO 2: Kind|Own LFO 2: Phase|Own LFO 2: Fade|Own LFO 2: Soft|Own LFO 3: Speed|Own LFO 3: Beat|Own LFO 3: Start|Own LFO 3: Kind|Own LFO 3: Phase|Own LFO 3: Fade|Own LFO 3: Soft|Arpeggiator: On|Arpeggiator: Order|Arpeggiator: Beat|Arpeggiator: Octaves|Arpeggiator: Length|Arpeggiator: Swing|Arpeggiator: Steps|Arpeggiator: Chance|Arpeggiator: Keep playing|Place 1: Effect|Place 1: First knob|Place 1: Second knob|Place 1: Third knob|Place 1: Mix|Place 2: Effect|Place 2: First knob|Place 2: Second knob|Place 2: Third knob|Place 2: Mix|Place 3: Effect|Place 3: First knob|Place 3: Second knob|Place 3: Third knob|Place 3: Mix|Place 4: Effect|Place 4: First knob|Place 4: Second knob|Place 4: Third knob|Place 4: Mix|Matrix 1: From|Matrix 1: To|Matrix 1: Amount|Matrix 1: Times|Matrix 1: Shape|Matrix 2: From|Matrix 2: To|Matrix 2: Amount|Matrix 2: Times|Matrix 2: Shape|Matrix 3: From|Matrix 3: To|Matrix 3: Amount|Matrix 3: Times|Matrix 3: Shape|Matrix 4: From|Matrix 4: To|Matrix 4: Amount|Matrix 4: Times|Matrix 4: Shape|Matrix 5: From|Matrix 5: To|Matrix 5: Amount|Matrix 5: Times|Matrix 5: Shape|Matrix 6: From|Matrix 6: To|Matrix 6: Amount|Matrix 6: Times|Matrix 6: Shape|Matrix 7: From|Matrix 7: To|Matrix 7: Amount|Matrix 7: Times|Matrix 7: Shape|Matrix 8: From|Matrix 8: To|Matrix 8: Amount|Matrix 8: Times|Matrix 8: Shape|Matrix 9: From|Matrix 9: To|Matrix 9: Amount|Matrix 9: Times|Matrix 9: Shape|Matrix 10: From|Matrix 10: To|Matrix 10: Amount|Matrix 10: Times|Matrix 10: Shape|Matrix 11: From|Matrix 11: To|Matrix 11: Amount|Matrix 11: Times|Matrix 11: Shape|Matrix 12: From|Matrix 12: To|Matrix 12: Amount|Matrix 12: Times|Matrix 12: Shape|Matrix 13: From|Matrix 13: To|Matrix 13: Amount|Matrix 13: Times|Matrix 13: Shape|Matrix 14: From|Matrix 14: To|Matrix 14: Amount|Matrix 14: Times|Matrix 14: Shape|Matrix 15: From|Matrix 15: To|Matrix 15: Amount|Matrix 15: Times|Matrix 15: Shape|Matrix 16: From|Matrix 16: To|Matrix 16: Amount|Matrix 16: Times|Matrix 16: Shape|Matrix 17: From|Matrix 17: To|Matrix 17: Amount|Matrix 17: Times|Matrix 17: Shape|Matrix 18: From|Matrix 18: To|Matrix 18: Amount|Matrix 18: Times|Matrix 18: Shape|Matrix 19: From|Matrix 19: To|Matrix 19: Amount|Matrix 19: Times|Matrix 19: Shape|Matrix 20: From|Matrix 20: To|Matrix 20: Amount|Matrix 20: Times|Matrix 20: Shape|Main: Bypass|Main: Volume|LFO 1: Speed|LFO 1: Beat|LFO 1: Shape|LFO 2: Speed|LFO 2: Beat|LFO 2: Shape|Macros: Macro 1|Macros: Macro 2|Macros: Macro 3|Macros: Macro 4|Connection 1: From|Connection 1: To|Connection 1: Amount|Connection 2: From|Connection 2: To|Connection 2: Amount|Connection 3: From|Connection 3: To|Connection 3: Amount|Connection 4: From|Connection 4: To|Connection 4: Amount|Connection 5: From|Connection 5: To|Connection 5: Amount|Connection 6: From|Connection 6: To|Connection 6: Amount|Equaliser: On|Equaliser: Bass|Equaliser: Middle|Equaliser: Middle at|Equaliser: Treble|Equaliser: Low cut|Compressor: On|Compressor: Amount|Compressor: Speed|Drive: On|Drive: Kind|Drive: Amount|Drive: Tone|Drive: Mix|Phaser: On|Phaser: Speed|Phaser: Depth|Phaser: Feedback|Phaser: Mix|Chorus: On|Chorus: Kind|Chorus: Speed|Chorus: Depth|Chorus: Mix|Tremolo: On|Tremolo: Kind|Tremolo: Speed|Tremolo: Beat|Tremolo: Depth|Delay: On|Delay: Kind|Delay: Time|Delay: Beat|Delay: Feedback|Delay: Tone|Delay: Mix|Reverb: On|Reverb: Kind|Reverb: Decay|Reverb: Before it starts|Reverb: Tone|Reverb: Mix|End: Width|Tuning: Concert A|Tuning: Temperament|Tuning: Root|Tuning: Octave|Tuning: Transpose|Tuning: Bend range|Tuning: MPE|Touch: Softest key|Touch: Hardest key|Touch: Curve|Touch: Fixed|Touch: Pedal is reversed|Touch: Expression pedal range
+list	sources	Nothing|Velocity|Key|Mod wheel|Pressure|Slide|Bend|Pedal|Macro 1|Macro 2|Macro 3|Macro 4|Chance|Every other note|Step lane|Voice|Loudness|Envelope 1|Envelope 2|Envelope 3|LFO 1|LFO 2|LFO 3|Oscillator 3
+analog	Signal path	Oscillator 1	o1_wave	37	Wave	pick	Triangle|Shark|Saw|Pulse|Saw and pulse|Saw and sub|Sine		Le timbre de départ, avant le filtre.
+analog	Signal path	Oscillator 1	o1_octave	36	Octave	whole	-3..3		Son octave.
+analog	Signal path	Oscillator 1	o1_semi	39	Semi	whole	-12..12		Le décale de demi-ton en demi-ton.
+analog	Signal path	Oscillator 1	o1_fine	40	Fine	line	-60..60	ct	Le désaccorde à peine : le son s’épaissit.
+analog	Signal path	Oscillator 1	o1_width	38	Width	line	0.04..0.96	x%	La forme de l’onde Pulse : large et creuse, ou fine et nasillarde.
+analog	Signal path	Oscillator 1	o1_level	41	Level	line	0..1	x%	Sa quantité dans le mélange.
+analog	Signal path	Oscillator 1	o1_sync	42	Sync	switch			Il repart avec un autre oscillateur : un son dur, qui crie.
+analog	Signal path	Oscillator 1	o1_keys	43	Keys	switch			Allumé, il suit le clavier. Éteint, il garde sa hauteur.
+analog	Signal path	Oscillator 2	o2_wave	45	Wave	pick	Triangle|Shark|Saw|Pulse|Saw and pulse|Saw and sub|Sine		Le timbre de départ, avant le filtre.
+analog	Signal path	Oscillator 2	o2_octave	44	Octave	whole	-3..3		Son octave.
+analog	Signal path	Oscillator 2	o2_semi	47	Semi	whole	-12..12		Le décale de demi-ton en demi-ton.
+analog	Signal path	Oscillator 2	o2_fine	48	Fine	line	-60..60	ct	Le désaccorde à peine : le son s’épaissit.
+analog	Signal path	Oscillator 2	o2_width	46	Width	line	0.04..0.96	x%	La forme de l’onde Pulse : large et creuse, ou fine et nasillarde.
+analog	Signal path	Oscillator 2	o2_level	49	Level	line	0..1	x%	Sa quantité dans le mélange.
+analog	Signal path	Oscillator 2	o2_sync	50	Sync	switch			Il repart avec un autre oscillateur : un son dur, qui crie.
+analog	Signal path	Oscillator 2	o2_keys	51	Keys	switch			Allumé, il suit le clavier. Éteint, il garde sa hauteur.
+analog	Signal path	Oscillator 3	o3_wave	53	Wave	pick	Triangle|Shark|Saw|Pulse|Saw and pulse|Saw and sub|Sine		Le timbre de départ, avant le filtre.
+analog	Signal path	Oscillator 3	o3_octave	52	Octave	whole	-3..3		Son octave.
+analog	Signal path	Oscillator 3	o3_semi	55	Semi	whole	-12..12		Le décale de demi-ton en demi-ton.
+analog	Signal path	Oscillator 3	o3_fine	56	Fine	line	-60..60	ct	Le désaccorde à peine : le son s’épaissit.
+analog	Signal path	Oscillator 3	o3_width	54	Width	line	0.04..0.96	x%	La forme de l’onde Pulse : large et creuse, ou fine et nasillarde.
+analog	Signal path	Oscillator 3	o3_level	57	Level	line	0..1	x%	Sa quantité dans le mélange.
+analog	Signal path	Oscillator 3	o3_sync	58	Sync	switch			Il repart avec un autre oscillateur : un son dur, qui crie.
+analog	Signal path	Oscillator 3	o3_keys	59	Keys	switch			Allumé, il suit le clavier. Éteint, il garde sa hauteur.
+analog	Signal path	Mixer	model	0	Built with	pick	Transistors|Chips|Clock|Loose parts		Les composants de la machine : leurs défauts changent le son.
+analog	Signal path	Mixer	bend1	1	2 bends 1	line	0..1	x%	L’oscillateur 2 tord la hauteur du 1 : métallique, puis sauvage.
+analog	Signal path	Mixer	bend2	2	3 bends 2	line	0..1	x%	L’oscillateur 3 tord la hauteur du 2.
+analog	Signal path	Mixer	ring	3	1 times 2	line	0..1	x%	Multiplie les deux premiers : un son de cloche.
+analog	Signal path	Mixer	noise	4	Noise	line	0..1	x%	La quantité de souffle.
+analog	Signal path	Mixer	noise_kind	5	Noise is	pick	White|Pink|Rough		Le genre de souffle : clair, sourd, ou granuleux.
+analog	Signal path	Mixer	back	6	Feedback	line	0..1	x%	Renvoie la sortie à l’entrée : le son grossit et sature.
+analog	Signal path	High-pass	high_kind	7	High-pass	pick	Off|6 dB|12 dB|Bass lift		Enlève les graves, ou les renforce (Bass lift).
+analog	Signal path	High-pass	high	8	Corner	log	16..6000	Hz	La fréquence sous laquelle il agit.
+analog	Signal path	Filter	kind	9	Circuit	pick	Ladder 24|Ladder 18|Ladder 12|Ladder band|Cascade 24|Cascade 12|Cascade band|Cascade high|Diode ladder|Silver box|Scream low|Scream high|Scream both|Ring low|Ring band|Ring high|Ring notch|Ring sweep		Le circuit du filtre, chacun son caractère. Le chiffre est sa pente.
+analog	Signal path	Filter	hz	10	Corner	log	16..20000	Hz	La brillance : où le filtre coupe.
+analog	Signal path	Filter	res	11	Resonance	line	0..1	x%	Fait ressortir cette fréquence, jusqu’au sifflement.
+analog	Signal path	Filter	push_in	12	Drive	line	0..1	x%	Pousse l’entrée du filtre : le son sature.
+analog	Signal path	Filter	by_env	13	Envelope	line	-1..1	x%	De combien l’enveloppe ouvre ou ferme le filtre à chaque note.
+analog	Signal path	Filter	by_key	14	Key	line	0..1	x%	Le filtre s’ouvre sur les notes aigues.
+analog	Signal path	Filter	by_osc	15	Osc 3	line	0..1	x%	L’oscillateur 3 fait trembler le filtre très vite : un son rugueux.
+analog	Signal path	Filter	colour	16	Colour	line	0..1	x%	Le caractère propre de chaque circuit.
+analog	Modulation	Envelope 1	e1_delay	60	Delay	square	0..4	s	L’attente avant le départ.
+analog	Modulation	Envelope 1	e1_attack	61	Attack	square	0..12	s	Le temps de montée.
+analog	Modulation	Envelope 1	e1_hold	62	Hold	square	0..4	s	Le temps passé tout en haut.
+analog	Modulation	Envelope 1	e1_decay	63	Decay	square	0..20	s	Le temps de descente.
+analog	Modulation	Envelope 1	e1_sustain	64	Sustain	line	0..1	x%	Le niveau gardé tant que la note est tenue.
+analog	Modulation	Envelope 1	e1_release	65	Release	square	0..20	s	Le temps d’extinction, quand on relâche.
+analog	Modulation	Envelope 1	e1_rise	66	Rise	line	-1..1	x%	La courbe de la montée : rapide d’abord, ou à la fin.
+analog	Modulation	Envelope 1	e1_fall	67	Fall	line	-1..1	x%	La courbe de la descente : rapide d’abord, ou à la fin.
+analog	Modulation	Envelope 2	e2_delay	68	Delay	square	0..4	s	L’attente avant le départ.
+analog	Modulation	Envelope 2	e2_attack	69	Attack	square	0..12	s	Le temps de montée.
+analog	Modulation	Envelope 2	e2_hold	70	Hold	square	0..4	s	Le temps passé tout en haut.
+analog	Modulation	Envelope 2	e2_decay	71	Decay	square	0..20	s	Le temps de descente.
+analog	Modulation	Envelope 2	e2_sustain	72	Sustain	line	0..1	x%	Le niveau gardé tant que la note est tenue.
+analog	Modulation	Envelope 2	e2_release	73	Release	square	0..20	s	Le temps d’extinction, quand on relâche.
+analog	Modulation	Envelope 2	e2_rise	74	Rise	line	-1..1	x%	La courbe de la montée : rapide d’abord, ou à la fin.
+analog	Modulation	Envelope 2	e2_fall	75	Fall	line	-1..1	x%	La courbe de la descente : rapide d’abord, ou à la fin.
+analog	Modulation	Envelope 3	e3_delay	76	Delay	square	0..4	s	L’attente avant le départ.
+analog	Modulation	Envelope 3	e3_attack	77	Attack	square	0..12	s	Le temps de montée.
+analog	Modulation	Envelope 3	e3_hold	78	Hold	square	0..4	s	Le temps passé tout en haut.
+analog	Modulation	Envelope 3	e3_decay	79	Decay	square	0..20	s	Le temps de descente.
+analog	Modulation	Envelope 3	e3_sustain	80	Sustain	line	0..1	x%	Le niveau gardé tant que la note est tenue.
+analog	Modulation	Envelope 3	e3_release	81	Release	square	0..20	s	Le temps d’extinction, quand on relâche.
+analog	Modulation	Envelope 3	e3_rise	82	Rise	line	-1..1	x%	La courbe de la montée : rapide d’abord, ou à la fin.
+analog	Modulation	Envelope 3	e3_fall	83	Fall	line	-1..1	x%	La courbe de la descente : rapide d’abord, ou à la fin.
+analog	Modulation	LFO 1	l1_rate	84	Speed	log	0.01..200	Hz	La vitesse de cette vague lente. Elle agit par la matrice.
+analog	Modulation	LFO 1	l1_sync	85	Beat	pick	Free|4 bars|2 bars|1 bar|1/2|1/4|1/4 T|1/8|1/8 dot|1/8 T|1/16|1/16 T|1/32		Free : sa vitesse. Sinon, elle suit le tempo.
+analog	Modulation	LFO 1	l1_mode	86	Start	pick	Free|Note|Once		Free tourne sans cesse. Note repart à chaque note. Once ne joue qu’une fois.
+analog	Modulation	LFO 1	l1_kind	87	Kind	pick	Drawn|Steps by chance|Drift|Chaos|Wild chaos		Une forme dessinée, ou du hasard plus ou moins sage.
+analog	Modulation	LFO 1	l1_phase	88	Phase	line	0..1	x%	Où commence le cycle.
+analog	Modulation	LFO 1	l1_fade	89	Fade	square	0..10	s	Le temps que met l’effet à arriver.
+analog	Modulation	LFO 1	l1_smooth	90	Soft	line	0..1	x%	Arrondit les sauts.
+analog	Modulation	LFO 2	l2_rate	91	Speed	log	0.01..200	Hz	La vitesse de cette vague lente. Elle agit par la matrice.
+analog	Modulation	LFO 2	l2_sync	92	Beat	pick	Free|4 bars|2 bars|1 bar|1/2|1/4|1/4 T|1/8|1/8 dot|1/8 T|1/16|1/16 T|1/32		Free : sa vitesse. Sinon, elle suit le tempo.
+analog	Modulation	LFO 2	l2_mode	93	Start	pick	Free|Note|Once		Free tourne sans cesse. Note repart à chaque note. Once ne joue qu’une fois.
+analog	Modulation	LFO 2	l2_kind	94	Kind	pick	Drawn|Steps by chance|Drift|Chaos|Wild chaos		Une forme dessinée, ou du hasard plus ou moins sage.
+analog	Modulation	LFO 2	l2_phase	95	Phase	line	0..1	x%	Où commence le cycle.
+analog	Modulation	LFO 2	l2_fade	96	Fade	square	0..10	s	Le temps que met l’effet à arriver.
+analog	Modulation	LFO 2	l2_smooth	97	Soft	line	0..1	x%	Arrondit les sauts.
+analog	Modulation	LFO 3	l3_rate	98	Speed	log	0.01..200	Hz	La vitesse de cette vague lente. Elle agit par la matrice.
+analog	Modulation	LFO 3	l3_sync	99	Beat	pick	Free|4 bars|2 bars|1 bar|1/2|1/4|1/4 T|1/8|1/8 dot|1/8 T|1/16|1/16 T|1/32		Free : sa vitesse. Sinon, elle suit le tempo.
+analog	Modulation	LFO 3	l3_mode	100	Start	pick	Free|Note|Once		Free tourne sans cesse. Note repart à chaque note. Once ne joue qu’une fois.
+analog	Modulation	LFO 3	l3_kind	101	Kind	pick	Drawn|Steps by chance|Drift|Chaos|Wild chaos		Une forme dessinée, ou du hasard plus ou moins sage.
+analog	Modulation	LFO 3	l3_phase	102	Phase	line	0..1	x%	Où commence le cycle.
+analog	Modulation	LFO 3	l3_fade	103	Fade	square	0..10	s	Le temps que met l’effet à arriver.
+analog	Modulation	LFO 3	l3_smooth	104	Soft	line	0..1	x%	Arrondit les sauts.
+analog	Modulation	Arpeggiator	arp_on	105	On	switch			Joue les notes tenues l’une après l’autre.
+analog	Modulation	Arpeggiator	arp_mode	106	Order	pick	Up|Down|Up and down|Down and up|Inside out|As played|Chance|Chord|Newest key		L’ordre des notes.
+analog	Modulation	Arpeggiator	arp_rate	107	Beat	pick	Free|4 bars|2 bars|1 bar|1/2|1/4|1/4 T|1/8|1/8 dot|1/8 T|1/16|1/16 T|1/32		La durée de chaque note, d’après le tempo.
+analog	Modulation	Arpeggiator	arp_octaves	108	Octaves	whole	1..4		Sur combien d’octaves il monte.
+analog	Modulation	Arpeggiator	arp_gate	109	Length	line	0.05..1.5	x%	La longueur de chaque note.
+analog	Modulation	Arpeggiator	arp_swing	110	Swing	line	0..1	x%	Décale une note sur deux.
+analog	Modulation	Arpeggiator	arp_steps	111	Steps	whole	1..32		Combien de pas avant de recommencer.
+analog	Modulation	Arpeggiator	arp_chance	112	Chance	line	0..1	x%	La chance qu’une note soit jouée.
+analog	Modulation	Arpeggiator	arp_latch	113	Keep playing	switch			L’arpège continue quand on lâche les touches.
+analog	Performance	Voices	mode	17	Playing	pick	Many voices|One voice|One, tied		Des accords, ou une note à la fois ; tied : sans relancer l’enveloppe.
+analog	Performance	Voices	count	18	Voices	whole	1..16		Combien de notes en même temps.
+analog	Performance	Voices	copies	19	Copies	whole	1..8		Combien de voix jouent chaque note : plus épais.
+analog	Performance	Voices	detune	20	Detune	line	0..1	x%	L’écart de hauteur entre les copies.
+analog	Performance	Voices	apart	21	Width	line	0..1	x%	L’écart des copies entre la gauche et la droite.
+analog	Performance	Voices	glide	22	Glide	square	0..4	s	Le temps que met la hauteur à glisser d’une note à l’autre.
+analog	Performance	Voices	glide_all	23	Always glide	switch			Glisse entre toutes les notes, pas seulement les notes liées.
+analog	Performance	Voices	touch	24	Touch	line	0..1	x%	Combien la force des notes change le volume.
+analog	Performance	Voices	push	25	Push	line	0..1	x%	Pousse la sortie des voix : plus plein, puis saturé.
+analog	Performance	Voices	tune	26	Tune	line	-24..24	st	Accorde tout le synthé, plus haut ou plus bas.
+analog	Performance	Tolerances	age	28	Age	line	0..1	x%	L’âge de la machine : plus vieille, tous ses écarts grandissent.
+analog	Performance	Tolerances	off_tune	29	Pitch	line	0..1	x%	Les écarts de justesse entre les voix.
+analog	Performance	Tolerances	off_hz	30	Corner	line	0..1	x%	Les écarts de filtre entre les voix.
+analog	Performance	Tolerances	off_time	31	Times	line	0..1	x%	Les écarts de durée entre les voix.
+analog	Performance	Tolerances	off_width	32	Pulse width	line	0..1	x%	Les écarts de forme d’onde entre les voix.
+analog	Performance	Tolerances	wander	33	Wander	line	0..1	x%	La hauteur flotte lentement.
+analog	Performance	Tolerances	spread	34	Spread	line	0..1	x%	Place chaque voix un peu à gauche ou à droite.
+analog	-	-	fine	35	Worked out	pick	Twice|Four times		La finesse du calcul. Four times demande plus à l’ordinateur.
+analog	Matrix	Connections 1–4	x1_from	134	1 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 1–4	x1_to	135	1 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 1–4	x1_amount	136	1 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 1–4	x1_via	137	1 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 1–4	x1_shape	138	1 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 1–4	x2_from	139	2 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 1–4	x2_to	140	2 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 1–4	x2_amount	141	2 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 1–4	x2_via	142	2 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 1–4	x2_shape	143	2 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 1–4	x3_from	144	3 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 1–4	x3_to	145	3 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 1–4	x3_amount	146	3 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 1–4	x3_via	147	3 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 1–4	x3_shape	148	3 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 1–4	x4_from	149	4 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 1–4	x4_to	150	4 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 1–4	x4_amount	151	4 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 1–4	x4_via	152	4 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 1–4	x4_shape	153	4 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 5–8	x5_from	154	5 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 5–8	x5_to	155	5 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 5–8	x5_amount	156	5 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 5–8	x5_via	157	5 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 5–8	x5_shape	158	5 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 5–8	x6_from	159	6 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 5–8	x6_to	160	6 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 5–8	x6_amount	161	6 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 5–8	x6_via	162	6 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 5–8	x6_shape	163	6 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 5–8	x7_from	164	7 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 5–8	x7_to	165	7 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 5–8	x7_amount	166	7 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 5–8	x7_via	167	7 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 5–8	x7_shape	168	7 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 5–8	x8_from	169	8 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 5–8	x8_to	170	8 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 5–8	x8_amount	171	8 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 5–8	x8_via	172	8 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 5–8	x8_shape	173	8 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 9–12	x9_from	174	9 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 9–12	x9_to	175	9 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 9–12	x9_amount	176	9 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 9–12	x9_via	177	9 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 9–12	x9_shape	178	9 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 9–12	x10_from	179	10 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 9–12	x10_to	180	10 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 9–12	x10_amount	181	10 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 9–12	x10_via	182	10 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 9–12	x10_shape	183	10 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 9–12	x11_from	184	11 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 9–12	x11_to	185	11 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 9–12	x11_amount	186	11 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 9–12	x11_via	187	11 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 9–12	x11_shape	188	11 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 9–12	x12_from	189	12 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 9–12	x12_to	190	12 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 9–12	x12_amount	191	12 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 9–12	x12_via	192	12 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 9–12	x12_shape	193	12 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 13–16	x13_from	194	13 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 13–16	x13_to	195	13 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 13–16	x13_amount	196	13 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 13–16	x13_via	197	13 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 13–16	x13_shape	198	13 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 13–16	x14_from	199	14 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 13–16	x14_to	200	14 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 13–16	x14_amount	201	14 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 13–16	x14_via	202	14 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 13–16	x14_shape	203	14 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 13–16	x15_from	204	15 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 13–16	x15_to	205	15 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 13–16	x15_amount	206	15 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 13–16	x15_via	207	15 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 13–16	x15_shape	208	15 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 13–16	x16_from	209	16 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 13–16	x16_to	210	16 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 13–16	x16_amount	211	16 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 13–16	x16_via	212	16 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 13–16	x16_shape	213	16 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 17–20	x17_from	214	17 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 17–20	x17_to	215	17 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 17–20	x17_amount	216	17 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 17–20	x17_via	217	17 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 17–20	x17_shape	218	17 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 17–20	x18_from	219	18 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 17–20	x18_to	220	18 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 17–20	x18_amount	221	18 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 17–20	x18_via	222	18 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 17–20	x18_shape	223	18 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 17–20	x19_from	224	19 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 17–20	x19_to	225	19 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 17–20	x19_amount	226	19 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 17–20	x19_via	227	19 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 17–20	x19_shape	228	19 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Matrix	Connections 17–20	x20_from	229	20 from	pick	@sources		Ce qui commande : la force des notes, une enveloppe, un LFO…
+analog	Matrix	Connections 17–20	x20_to	230	20 to	pick	@targets		Le réglage qui bouge.
+analog	Matrix	Connections 17–20	x20_amount	231	20 amount	line	-1..1	x%	De combien il bouge, dans un sens ou dans l’autre.
+analog	Matrix	Connections 17–20	x20_via	232	20 times	pick	@sources		Une seconde commande qui dose la première.
+analog	Matrix	Connections 17–20	x20_shape	233	20 shape	pick	As it is|Only up|Only down|Turned over|Gentle|Steep|On or off		Comment la commande est transformée avant d’agir.
+analog	Effects	Effect 1	c1_kind	114	Effect	pick	Nothing|Tube|Clipper|Folder|Rectifier|Crusher|Three bands|Many copies|Flanger|Phaser|Shifter|Ring|Low-pass|High-pass|Band, peak|Tuned comb|Echo|Room|Shimmer|Tone|Width|Chopper		L’effet placé ici ; le son traverse les quatre dans l’ordre.
+analog	Effects	Effect 1	c1_one	115	First knob	line	0..1	x%	Le premier bouton de l’effet, souvent sa force ou sa vitesse.
+analog	Effects	Effect 1	c1_two	116	Second knob	line	0..1	x%	Le deuxième bouton de l’effet.
+analog	Effects	Effect 1	c1_three	117	Third knob	line	0..1	x%	Le troisième bouton de l’effet, souvent son timbre.
+analog	Effects	Effect 1	c1_mix	118	Mix	line	0..1	x%	La quantité d’effet.
+analog	Effects	Effect 2	c2_kind	119	Effect	pick	Nothing|Tube|Clipper|Folder|Rectifier|Crusher|Three bands|Many copies|Flanger|Phaser|Shifter|Ring|Low-pass|High-pass|Band, peak|Tuned comb|Echo|Room|Shimmer|Tone|Width|Chopper		L’effet placé ici ; le son traverse les quatre dans l’ordre.
+analog	Effects	Effect 2	c2_one	120	First knob	line	0..1	x%	Le premier bouton de l’effet, souvent sa force ou sa vitesse.
+analog	Effects	Effect 2	c2_two	121	Second knob	line	0..1	x%	Le deuxième bouton de l’effet.
+analog	Effects	Effect 2	c2_three	122	Third knob	line	0..1	x%	Le troisième bouton de l’effet, souvent son timbre.
+analog	Effects	Effect 2	c2_mix	123	Mix	line	0..1	x%	La quantité d’effet.
+analog	Effects	Effect 3	c3_kind	124	Effect	pick	Nothing|Tube|Clipper|Folder|Rectifier|Crusher|Three bands|Many copies|Flanger|Phaser|Shifter|Ring|Low-pass|High-pass|Band, peak|Tuned comb|Echo|Room|Shimmer|Tone|Width|Chopper		L’effet placé ici ; le son traverse les quatre dans l’ordre.
+analog	Effects	Effect 3	c3_one	125	First knob	line	0..1	x%	Le premier bouton de l’effet, souvent sa force ou sa vitesse.
+analog	Effects	Effect 3	c3_two	126	Second knob	line	0..1	x%	Le deuxième bouton de l’effet.
+analog	Effects	Effect 3	c3_three	127	Third knob	line	0..1	x%	Le troisième bouton de l’effet, souvent son timbre.
+analog	Effects	Effect 3	c3_mix	128	Mix	line	0..1	x%	La quantité d’effet.
+analog	Effects	Effect 4	c4_kind	129	Effect	pick	Nothing|Tube|Clipper|Folder|Rectifier|Crusher|Three bands|Many copies|Flanger|Phaser|Shifter|Ring|Low-pass|High-pass|Band, peak|Tuned comb|Echo|Room|Shimmer|Tone|Width|Chopper		L’effet placé ici ; le son traverse les quatre dans l’ordre.
+analog	Effects	Effect 4	c4_one	130	First knob	line	0..1	x%	Le premier bouton de l’effet, souvent sa force ou sa vitesse.
+analog	Effects	Effect 4	c4_two	131	Second knob	line	0..1	x%	Le deuxième bouton de l’effet.
+analog	Effects	Effect 4	c4_three	132	Third knob	line	0..1	x%	Le troisième bouton de l’effet, souvent son timbre.
+analog	Effects	Effect 4	c4_mix	133	Mix	line	0..1	x%	La quantité d’effet.
+synth	circuit	circuitdrums.vst3
+circuit	Drums	Bass drum	kick_level	0	Level	line	-60..12	dB	Le niveau de la grosse caisse.
+circuit	Drums	Bass drum	kick_tone	1	Tone	line	0..1	x%	Le clic de la frappe : sourd, ou net.
+circuit	Drums	Bass drum	kick_decay	2	Decay	line	0..1	x%	La durée de la grosse caisse, d’un coup sec à un long ronflement.
+circuit	Drums	Snare drum	snare_level	3	Level	line	-60..12	dB	Le niveau de la caisse claire.
+circuit	Drums	Snare drum	snare_tone	4	Tone	line	0..1	x%	Plus de peau grave, ou de peau aiguë.
+circuit	Drums	Snare drum	snare_snappy	5	Snappy	line	0..1	x%	Le bruit du timbre, sous la peau.
+circuit	Drums	Toms	lt_level	6	Low tom level	line	-60..12	dB	Le niveau du tom grave.
+circuit	Drums	Toms	lt_tuning	7	Low tom tuning	line	0..1	x%	La hauteur du tom grave.
+circuit	Drums	Toms	mt_level	8	Mid tom level	line	-60..12	dB	Le niveau du tom moyen.
+circuit	Drums	Toms	mt_tuning	9	Mid tom tuning	line	0..1	x%	La hauteur du tom moyen.
+circuit	Drums	Toms	ht_level	10	High tom level	line	-60..12	dB	Le niveau du tom aigu.
+circuit	Drums	Toms	ht_tuning	11	High tom tuning	line	0..1	x%	La hauteur du tom aigu.
+circuit	Drums	Congas	lc_level	12	Low conga level	line	-60..12	dB	Le niveau de la conga grave.
+circuit	Drums	Congas	lc_tuning	13	Low conga tuning	line	0..1	x%	La hauteur de la conga grave.
+circuit	Drums	Congas	mc_level	14	Mid conga level	line	-60..12	dB	Le niveau de la conga moyenne.
+circuit	Drums	Congas	mc_tuning	15	Mid conga tuning	line	0..1	x%	La hauteur de la conga moyenne.
+circuit	Drums	Congas	hc_level	16	High conga level	line	-60..12	dB	Le niveau de la conga aiguë.
+circuit	Drums	Congas	hc_tuning	17	High conga tuning	line	0..1	x%	La hauteur de la conga aiguë.
+circuit	Metal	Hi-hats	closed_level	28	Closed level	line	-60..12	dB	Le niveau du charley fermé.
+circuit	Metal	Hi-hats	open_level	26	Open level	line	-60..12	dB	Le niveau du charley ouvert.
+circuit	Metal	Hi-hats	open_decay	27	Open decay	line	0..1	x%	La durée du charley ouvert.
+circuit	Metal	Cymbal	cymbal_level	23	Level	line	-60..12	dB	Le niveau de la cymbale.
+circuit	Metal	Cymbal	cymbal_tone	24	Tone	line	0..1	x%	Plus grave, ou plus scintillante.
+circuit	Metal	Cymbal	cymbal_decay	25	Decay	line	0..1	x%	La durée de la cymbale.
+circuit	Metal	Small percussion	rim_level	18	Rim shot level	line	-60..12	dB	Le niveau du coup sur le bord.
+circuit	Metal	Small percussion	claves_level	19	Claves level	line	-60..12	dB	Le niveau des claves.
+circuit	Metal	Small percussion	clap_level	20	Hand clap level	line	-60..12	dB	Le niveau des claquements de mains.
+circuit	Metal	Small percussion	maracas_level	21	Maracas level	line	-60..12	dB	Le niveau des maracas.
+circuit	Metal	Small percussion	bell_level	22	Cowbell level	line	-60..12	dB	Le niveau de la cloche.

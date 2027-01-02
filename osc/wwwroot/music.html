@@ -752,7 +752,7 @@ const PLAYING = [
 ].map(k => ({ ...k, playing: true, min: 0, max: v => v.play.max, text: n => n + ' %' }));
 // Son d'un synthé, en écarts autour de son preset (bank/SynthTone.fs) ; on l'entend en tirant le curseur.
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
-const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0, knobs: {} };
+const TONE_NEUTRAL = { brightness: 0, attack: 0, length: 0, dynamics: 50, glide: 0, lfoTarget: 'pitch', lfoRate: 75, lfoDepth: 0, lfoRamp: 40, movement: 0, tremolo: 0, speaker: 0, amp: 0, correction: 0, knobs: {}, expert: {} };
 const MOOG_TONE = [
   { key: 'brightness', name: 'Brightness', min: -100, text: signed, title: 'Dark to bright: the filter' },
   { key: 'attack', name: 'Attack', min: -100, text: signed, title: 'Sharp to soft: how slowly a note comes in' },
@@ -794,7 +794,7 @@ const voiceKnob = (v, place, key) => {
   return new Knob({ name: k.name, title: `${k.title}${k.playing ? `, and never more than ${k.limit(v)} ms with this sound` : ''}; double-click: back to the ${k.playing ? 'sound' : 'piece'}'s own`,
     min: k.min, max: k.max(v), limit: k.stop?.(v), value: valueOf(k, v), home: k.base(v), text: k.text, data: { knob: key, of: v.voice, base: k.base(v) } });
 };
-const tonePanel = v => !v.synth ? '' :
+const tonePanel = v => !v.synth || !TONES[v.synth] ? '' :   // la boîte à rythmes n'a que le mode expert de l'atelier
   `<details class="tone" data-toneof="${esc(v.voice)}" ${openTones.has(v.voice) ? 'open' : ''}><summary>Synth settings${v.mix.tone ? ' <span class="next">changed</span>' : ''}</summary>` +
   `<div class="knobs">${TONES[v.synth].map(k => `${k.key === 'lfoDepth' ? `<div class="level"><span>LFO on</span><select data-tone="lfoTarget" data-of="${esc(v.voice)}">${LFO_TARGETS.map(([id, name]) => `<option value="${id}" ${toneOf(v).lfoTarget === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>` : ''}` +
     knobPlace('tone', k, v)).join('')}</div>` +

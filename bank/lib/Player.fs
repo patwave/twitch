@@ -1152,10 +1152,14 @@ type Commande =
     /// Aller à cet instant du morceau (tick), au début de la prochaine mesure : l'autre platine prend le relais
     | Aller of int
     /// Continuer le morceau avec ces sons (nomVoix → son, à la place du descriptif), à une mesure à venir, de la même façon
-    /// et ce mixage
-    | Changer of Map<string, string> * Map<string, Dosage>
+    /// et ce mixage. La mesure : pas avant celle-ci ; 0 : dès que possible.
+    | Changer of Map<string, string> * Map<string, Dosage> * int
+    /// Ces sons seront bientôt demandés (Changer) pour ce morceau : leurs plugins s'ouvrent d'avance sur la platine au repos. None : ils ne le seront plus.
+    | Prevoir of Map<string, string> option
     /// Mixage des voix (nomVoix → écarts) dans ce fichier joué, tout de suite ; un autre morceau les ignore
     | Doser of string * Map<string, Dosage>
+    /// Les courbes de ce fichier joué (Curves.fs) deviennent celles-ci, sauf le tempo, fixé au départ du morceau
+    | Courber of string * Curves.Automation option
     /// N'entendre que cette voix (nomVoix) de ce fichier joué, avec ses passages réglés à part ; "" : toutes. Pour l'écoute seulement.
     | Isoler of string * string
 
@@ -1188,7 +1192,7 @@ let mutable private gardes: Set<string> = Set.empty
 let private boiteVoulue (v: Voix) =
     let nom = nomVoix v
     { Plugin = v.Rendu.Vst; Preset = v.Rendu.Preset
-      Voix = (if v.Rendu.Famille <> "synths" then "" elif estPartie nom then pisteDePartie nom else nom) }
+      Voix = (if not (estSynthe v.Rendu) then "" elif estPartie nom then pisteDePartie nom else nom) }
 
 /// Ce qui relie une lecture à la séance. Annoncer : ce morceau se prépare ; Pret : ses sons sont chargés ;
 /// Place : où il doit en être à cet instant (UTC). Sons : les sons choisis pour cette lecture à la place de ceux du
@@ -1206,6 +1210,8 @@ type Seance =
       Sons: string -> Map<string, string>
       /// Mixage des voix (nomVoix → écarts), demandé avec les sons
       Dosages: string -> Map<string, Dosage>
+      /// Ses courbes au fil des mesures (Curves.fs). Les sons qui changent en route passent par Changer.
+      Curves: string -> Curves.Automation option
       /// La seule voix à entendre (nomVoix) ; "" : toutes
       Seule: string -> string
       /// Vitesse au départ de cette partition, en % ; None : celle de l'option --speed
@@ -1213,7 +1219,8 @@ type Seance =
       /// Les mesures à jouer (« 76-81 ») de cette partition ; "" : tout
       Bornes: string -> string
       Annoncer: string -> unit
-      Pret: string -> unit
+      /// Faux : ses sons ont changé depuis qu'on les a demandés ; le lecteur le prépare de nouveau, sur la même platine, encore muette.
+      Pret: string -> bool
       Place: string -> DateTime -> Place
       /// Volume d'ensemble de cette partition, en dB, d'après la signature de la version (signatureDe)
       Gain: string -> string -> float
@@ -1221,7 +1228,7 @@ type Seance =
       Record: string -> string -> string }
 
 /// Ce qui change le niveau d'une version, en une empreinte : notes, voix et leurs sons, presets, mixage, salle.
-let private signatureDe (racine: string) (midi: string) (voix: Voix[]) (dosages: Map<string, Dosage>) (salle: string) =
+let private signatureDe (racine: string) (midi: string) (voix: Voix[]) (dosages: Map<string, Dosage>) (courbes: Curves.Automation option) (salle: string) =
     use h = Security.Cryptography.IncrementalHash.CreateHash Security.Cryptography.HashAlgorithmName.SHA256
     h.AppendData(File.ReadAllBytes midi)
     // sans écho, l'empreinte reste celle d'avant l'écho : les volumes déjà mesurés servent encore
@@ -1230,6 +1237,8 @@ let private signatureDe (racine: string) (midi: string) (voix: Voix[]) (dosages:
                     .Replace(sprintf ",\"EchoFeedback\":%d" echoFeedbackDefaut, "").Replace(",\"EchoFeedback\":null", "")
                     .Replace(sprintf ",\"EchoMix\":%d" echoMixDefaut, "").Replace(",\"EchoMix\":null", "")
     h.AppendData(Text.Encoding.UTF8.GetBytes version)
+    // sans courbe de synthé, l'empreinte reste celle d'avant elles
+    if courbes.IsSome then h.AppendData(Text.Encoding.UTF8.GetBytes(Text.Json.JsonSerializer.Serialize(courbes.Value).Replace(",\"Tone\":{}", "")))
     for v in voix do
         let preset = Path.Combine(racine, v.Rendu.Preset)
         if v.Rendu.Vst <> "" && File.Exists preset then h.AppendData(File.ReadAllBytes preset)
@@ -1285,7 +1294,7 @@ let private boiteSur (cote: int) (v: Voix) = (boites[cote] |> Array.tryFindIndex
 /// Sur la platine qui reçoit les commandes.
 let private boiteDe (v: Voix) = boiteSur cote v
 /// Une fois ouvert, un instrument échantillonné charge encore ses sons (Ravel : 3 s mesurées) ; un synthé sonne en 0,4 s au plus (mesuré).
-let private delaiPlugin (v: Voix) = if v.Rendu.Famille = "synths" then 500 else 4000
+let private delaiPlugin (v: Voix) = if estSynthe v.Rendu then 500 else 4000
 /// Ouvre les plugins de ces voix sur la platine au repos, sans rien changer à celle qui joue. Un plugin déjà ouvert ne se rouvre pas.
 let private preparerPlugins (pd: Sender) (voix: Voix[]) =
     let repos = 1 - cote
@@ -1453,7 +1462,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     /// Combien le filtre du synthé s'ouvre pendant ses notes longues (0 : Pd n'y touche pas).
     let envoyerMouvement (v: Voix) (tone: Tone option) =
         if SynthTone.monophonique v.Rendu then
-            SynthTone.mouvement (SynthTone.preset v.Rendu.Vst (Path.Combine(racine, v.Rendu.Preset)) tone) (defaultArg tone toneNeutre)
+            SynthTone.mouvement v.Rendu.Vst (Path.Combine(racine, v.Rendu.Preset)) (defaultArg tone toneNeutre)
             |> Option.iter (fun (numero, position, ampleur) -> pd.Send("/lecteur/vstmouvement", [ I(boiteDe v); I numero; F(float32 position); F(float32 ampleur) ]))
     /// Préréglage d'un plugin, avec les réglages de son de la voix.
     let envoyerPreset (v: Voix) (tone: Tone option) =
@@ -1464,14 +1473,14 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     /// Change les réglages de son pendant la lecture : par les boutons si c'est possible, la note tenue continue.
     let changerDeSon (v: Voix) (avant: Tone option) (apres: Tone option) =
         let preset = Path.Combine(racine, v.Rendu.Preset)
-        match (if SynthTone.supporte v.Rendu then SynthTone.gestes v.Rendu.Vst (SynthTone.preset v.Rendu.Vst preset avant) (SynthTone.preset v.Rendu.Vst preset apres) else None) with
+        match (if SynthTone.supporte v.Rendu then SynthTone.gestes v.Rendu.Vst preset avant apres else None) with
         | Some gestes ->
             for numero, position in gestes do pd.Send("/lecteur/vstparam", [ I(boiteDe v); I numero; F(float32 position) ])
-            envoyerMouvement v apres
-            // arrêté au milieu d'une note : le filtre revient où le preset le met
             let ampleur (t: Tone option) = t |> Option.map (fun t -> t.Movement) |> Option.defaultValue 0
+            if ampleur avant > 0 || ampleur apres > 0 then envoyerMouvement v apres
+            // arrêté au milieu d'une note : le filtre revient où le preset le met
             if ampleur avant > 0 && ampleur apres = 0 then
-                SynthTone.mouvement (SynthTone.preset v.Rendu.Vst preset apres) (defaultArg apres toneNeutre)
+                SynthTone.mouvement v.Rendu.Vst preset (defaultArg apres toneNeutre)
                 |> Option.iter (fun (numero, position, _) -> pd.Send("/lecteur/vstparam", [ I(boiteDe v); I numero; F(float32 position) ]))
         | None -> envoyerPreset v apres
     /// Ouvre le plugin dans sa boîte (sans effet s'il y est déjà), avec son préréglage.
@@ -1501,7 +1510,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             pluginsPrets.Reset() |> ignore
             pd.Send("/lecteur/plugins", [])
             changerDePlatine pd   // retour à la platine qui joue
-            let attente = if interactif then 40000 elif voix |> Array.forall (fun v -> v.Rendu.Famille = "synths") then 4000 else 300
+            let attente = if interactif then 40000 elif voix |> Array.forall (fun v -> estSynthe v.Rendu) then 4000 else 300
             if pluginsPrets.WaitOne attente then sons
             else
                 (sons, voix) ||> Array.fold (fun sons v ->
@@ -1539,7 +1548,8 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     let publierEtat () =
         publier { Mouvement = courant; Rang = rang; Total = total; Mesure = mesurePubliee; Pause = pausePubliee; Volume = volume; Vitesse = vitessePubliee; Enchaine = enchainePubliee; Position = positionPubliee; Instant = instantPublie; Rattrapage = rattrapagePublie }
     // insere : hors de la suite, le rang ne bouge pas
-    let jouer (insere: bool) (midi: string, partition: string) =
+    // encore : ce morceau vient d'être préparé avec d'autres sons, il reste sur sa platine
+    let rec jouer (insere: bool) (encore: bool) (midi: string, partition: string) =
         // l'œuvre a pu changer de dossier (validée) depuis le début de la passe
         let midi, partition = Banque.Lieux.actuel racine midi, Banque.Lieux.actuel racine partition
         // la vitesse se compose avec le tempo_scale du fichier entendu, pas avec celui du descriptif, qui a pu
@@ -1551,7 +1561,33 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let sonsChoisis = sonsPrets sonsDemandes (seance.Dosages partition) midi
         let mutable sonsEntendus = sonsVoulus   // un changement en route les remplace
         let mutable dosages = seance.Dosages partition
-        let dosageDe (v: Voix) = dosages.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre
+        /// Les courbes de cette version ; celle du tempo est déjà dans le fichier qu'on lit, et ne change plus.
+        let mutable courbes = seance.Curves partition
+        let courbeTempo = Curves.tempoOf courbes
+        let lireMidi () = Curves.read courbeTempo midi
+        let debutsNumerotes = lazy (Excerpt.barStarts midi (Midi.lire midi))
+        let mutable tickIci = 0.0
+        let dosageFixe (v: Voix) = dosages.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre
+        let dosageDe (v: Voix) =
+            if courbes.IsNone then dosageFixe v else Curves.dosageAt debutsNumerotes.Value courbes (nomVoix v) tickIci (dosageFixe v)
+        let dosagesEnvoyes = Collections.Generic.Dictionary<string, Dosage>()   // le dernier mixage envoyé à Pd, voix par voix
+        /// Les réglages du synthé de cette voix, là où on en est de ses courbes.
+        let toneIci (v: Voix) =
+            let fixe = toneDe (dosageFixe v) v
+            if courbes.IsNone || v.Rendu.Vst = "" then fixe
+            else
+                match Curves.toneAt debutsNumerotes.Value courbes (nomVoix v) tickIci fixe with
+                | Some(cles, t) -> Some(SynthTone.armer v.Rendu.Vst (Path.Combine(racine, v.Rendu.Preset)) cles t)
+                | None -> fixe
+        let tonesEnvoyes = Collections.Generic.Dictionary<string, Tone option>()   // ceux que le synthé de chaque voix a reçus
+        let suivreTone (v: Voix) =
+            if v.Rendu.Vst <> "" then
+                let voulue = toneIci v
+                match tonesEnvoyes.TryGetValue(nomVoix v) with
+                | true, t when t = voulue -> ()
+                | connue, t ->
+                    tonesEnvoyes[nomVoix v] <- voulue
+                    changerDeSon v (if connue then t else None) voulue
         let voix = ref (voixAvecParties sonsChoisis (partiesReglees dosages) racine midi |> List.map (fun v -> intentionsAvec (dosageDe v) v) |> Array.ofList)
         for v in voix.Value do
             if sonsChoisis.ContainsKey(nomVoix v) then printfn "   voice %s plays %s, for this playback" (nomVoix v) v.Son
@@ -1582,8 +1618,9 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         /// par le gain du compresseur de la boîte, l'écart entre elles par la force des notes (envoyerTouches).
         let niveauPlugin (v: Voix) =
             voix.Value |> Array.filter (fun w -> w.Rendu.Vst <> "" && boiteDe w = boiteDe v) |> Array.map (fun w -> w.Gain + (dosageDe w).Level) |> Array.max
+        let sousBatterie (v: Voix) = retraitSousBatterie (voix.Value |> Seq.map (fun w -> w.Rendu)) v.Rendu
         let comprimer (v: Voix) canal (seuil: float, ratio: float, gain: float) =
-            let ecart = if v.Rendu.Vst <> "" then niveauPlugin v else 0
+            let ecart = if v.Rendu.Vst <> "" then niveauPlugin v + sousBatterie v else 0
             pd.Send("/lecteur/compression", [ I canal; F (float32 seuil); F (float32 ratio); F (float32 (gain + float ecart)) ])
         /// Force des notes de chaque voix d'un plugin : 1 dB vaut `pasParDb` pas de vélocité (Ravel, do 60 : 25,5 dB de 32 à 127).
         let envoyerTouches (v: Voix) =
@@ -1596,7 +1633,9 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let envoyerSon (v: Voix) =
             if v.Rendu.Vst <> "" then
                 attribuerBoites cote voix.Value
-                ouvrirPlugin v (toneDe (dosageDe v) v)
+                let tone = toneIci v
+                tonesEnvoyes[nomVoix v] <- tone
+                ouvrirPlugin v tone
             for c in canauxDe v do
                 if v.Rendu.Sfz <> "" then pd.Send("/lecteur/sfz", [ I c; S v.Rendu.Sfz ])
                 if v.Rendu.Vst <> "" then
@@ -1622,8 +1661,9 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let envoyerVolume (v: Voix) =
             envoyerReglagesEcho ()
             let d = dosageDe v
+            dosagesEnvoyes[nomVoix v] <- d
             for c in canauxDe v do
-                pd.Send("/lecteur/volume", [ I c; I (volumeAvec d.Level v) ])
+                pd.Send("/lecteur/volume", [ I c; I (volumeAvec (d.Level + sousBatterie v) v) ])
                 pd.Send("/lecteur/place", [ I c; I (controleurPlace (placeAvec d v)) ])
                 // l'envoi et la compression de l'humeur en cours (bounce), sinon ceux du son
                 let salle, serrage = match envois.TryGetValue c with | true, e -> e | _ -> v.Rendu.Salle, (v.Rendu.Seuil, v.Rendu.Ratio, v.Rendu.Gain)
@@ -1634,7 +1674,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let echelleAffichee = match lireEchelleTempo midi with 1.0 -> "" | e -> sprintf " (tempo_scale %g)" e
         // --marker / --bars : Pd joue un extrait temporaire (du repère au suivant, ou les mesures demandées)
         // coups d'archet d'après les liaisons de la partition, avant toute coupe
-        let f = Midi.lire midi |> separerSolos voix.Value midi |> separerParties voix.Value midi |> marquerLiaisons voix.Value midi |> respirerArchet voix.Value |> respirerPointsOrgue voix.Value midi |> jouerIntentions voix.Value |> tremblerAccords voix.Value |> signalerAlternances voix.Value |> rebondir voix.Value |> egaliserPrises voix.Value |> regrouperTremolos voix.Value |> animerBattements voix.Value |> jouerEnsemble voix.Value |> fixerPrises voix.Value |> resonnerCordes voix.Value |> placer voix.Value
+        let f = lireMidi () |> separerSolos voix.Value midi |> separerParties voix.Value midi |> marquerLiaisons voix.Value midi |> respirerArchet voix.Value |> respirerPointsOrgue voix.Value midi |> jouerIntentions voix.Value |> tremblerAccords voix.Value |> signalerAlternances voix.Value |> rebondir voix.Value |> egaliserPrises voix.Value |> regrouperTremolos voix.Value |> animerBattements voix.Value |> jouerEnsemble voix.Value |> fixerPrises voix.Value |> resonnerCordes voix.Value |> placer voix.Value
         let fichier, departTick, finDemandee =
             let bornes = seance.Bornes partition
             let extrait =
@@ -1645,7 +1685,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             match extrait with
             | None ->
                 printfn "\n▶ %s%s" (Path.GetFileName midi) echelleAffichee
-                if voix.Value |> Array.exists (fun v -> v.Rendu.Liaisons || v.Rendu.Ensemble.IsSome || v.Solo.IsSome || v.Partie.IsSome) then
+                if not courbeTempo.IsEmpty || voix.Value |> Array.exists (fun v -> v.Rendu.Liaisons || v.Rendu.Ensemble.IsSome || v.Solo.IsSome || v.Partie.IsSome) then
                     let marque = Path.Combine(Path.GetTempPath(), sprintf "bank-render-%s.mid" (Guid.NewGuid().ToString "N"))
                     Midi.ecrire marque f
                     marque, 0, Int32.MaxValue
@@ -1655,6 +1695,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 Midi.ecrire extrait (Excerpt.cut f start finish)
                 printfn "\n▶ %s, %s%s" (Path.GetFileName midi) quoi echelleAffichee
                 extrait, start, finish
+        tickIci <- float departTick
         let finTick = ref finDemandee   // aller ailleurs dans le morceau (Aller) lève la limite d'un extrait
         // rendu selon les sons des voix (trilles au pitch bend…) : fichier temporaire, la banque ne change pas
         let fichier = rendreTrilles voix.Value fichier |> rendreResonance voix.Value |> rendreVelocites voix.Value |> rendreArticulations voix.Value |> respirerSynthes voix.Value
@@ -1662,7 +1703,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         // partition gravée pour la vue : en cache, sinon gravée à côté pendant que la musique joue. Montrée dès maintenant, avant le
         // chargement des sons : la page met une à deux secondes à la mettre en place, les premières mesures passeraient sans elle
         if vue then montrer (fun () -> View.afficherSansAttendre scoreFsx outilsGravure partition)
-        let signature () = signatureDe racine midi voix.Value dosages salle.Cle
+        let signature () = signatureDe racine midi voix.Value dosages courbes salle.Cle
         /// Le volume d'ensemble de la version : fixé au départ, il ne bouge pas pendant qu'on l'entend.
         let envoyerGain () =
             let gain = seance.Gain partition (signature ())
@@ -1670,7 +1711,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             pd.Send("/lecteur/gain", [ F(float32 gain) ])
         // l'autre platine (stream.pd) : le morceau précédent joue encore pendant qu'on prépare celui-ci
         let chargement = Diagnostics.Stopwatch.StartNew()
-        changerDePlatine pd
+        if not encore then changerDePlatine pd
         pd.Send("/lecteur/charger", [ S fichier ])
         envoyerGain ()
         for i in 0 .. voix.Value.Length - 1 do
@@ -1690,7 +1731,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         else eprintfn "   Pd did not answer within 60 s after loading the sounds; starting anyway"
         // mesure en cours : débuts de mesure (secondes depuis le début du fichier entier, numéro), et
         // temps de lecture compté à part (arrêté en pause, multiplié par la vitesse)
-        let fichierJoue = Midi.lire midi
+        let fichierJoue = lireMidi ()
         let carteJouee = Midi.carteTempo fichierJoue
         let debutsMesures =
             let f = fichierJoue
@@ -1704,11 +1745,13 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         let mesures = debutsMesures |> Array.map (fun (t, m) -> Midi.secondes fichierJoue.Division carteJouee t, m)
 
         // facteur de rattrapage (séance) ; allure : vitesse réelle de la lecture, rattrapage compris
-        let departSecondes = let f = Midi.lire midi in Midi.secondes f.Division (Midi.carteTempo f) departTick
+        let departSecondes = Midi.secondes fichierJoue.Division carteJouee departTick
         let mutable vitesse = vitesseDepart
         let mutable rattrapage = 1.0
         let allure () = float vitesse / 100.0 * rattrapage
+        let mutable vitesseEnvoyee = DateTime.Now
         let envoyerVitesse () =
+            vitesseEnvoyee <- DateTime.Now
             // entière quand elle l'est : ce que Pd a toujours reçu ; sinon fraction de pourcent (else/midi la suit)
             pd.Send("/lecteur/vitesse", [ (if rattrapage = 1.0 then I vitesse else F (float32 (allure () * 100.0))) ])
         /// Durée d'une noire à chaque mesure, en ms à la vitesse 100.
@@ -1739,14 +1782,15 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         /// `place` y arrive. Rend la position du départ (secondes, fichier entier) et la mesure ; None : annulé, ou
         /// plus de mesure à rejoindre. Trop tard : une mesure plus loin, avec deux fois plus d'avance.
         /// `vise` : reprendre à cette mesure (tick, numéro) au lieu de celle où `place` arrive (saut).
-        let rejoindre (vise: (int * int) option) (place: unit -> Place) =
+        /// `des` : pas avant la mesure de ce numéro (0 : la première possible).
+        let rejoindre (vise: (int * int) option) (des: int) (place: unit -> Place) =
             let rec essai n (avance: float) =
                 match place () with
                 | Inconnue -> Threading.Thread.Sleep 5; essai n avance
                 | Libre | Abandon -> None
                 | En _ when n > 5 -> None
                 | En p ->
-                    match debutsMesures |> Array.tryFind (fun (tick, _) -> Midi.secondes fichierJoue.Division carteJouee tick >= p + avance) with
+                    match debutsMesures |> Array.tryFind (fun (tick, numero) -> numero >= des && Midi.secondes fichierJoue.Division carteJouee tick >= p + avance) with
                     | Some(sortie, suivante) when sortie < finTick.Value && (vise.IsSome || sortie <= derniereNote) ->
                         let cible = Midi.secondes fichierJoue.Division carteJouee sortie
                         let tick, mesure = vise |> Option.defaultValue (sortie, suivante)
@@ -1756,6 +1800,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         // charger remet les voix à zéro (raz) : leur configuration repart, les sons restent ouverts. Il efface aussi le
                         // volume et la place dans sfont~ (panic) : on les renvoie après
                         pd.Send("/lecteur/charger", [ S rendu ])
+                        tickIci <- float tick
                         envoyerGain ()
                         for v in voix.Value do
                             for c in canauxDe v do
@@ -1784,7 +1829,11 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         if parti then Some(Midi.secondes fichierJoue.Division carteJouee tick, mesure) else essai (n + 1) (avance * 2.0)
                     | _ -> None
             essai 1 0.5
-        seance.Pret partition
+        if not (seance.Pret partition) then
+            if fichier <> midi then (try File.Delete fichier with _ -> ())
+            printfn "   its sounds changed before it started: loading it again"
+            jouer insere true (midi, partition)
+        else
         let place () = seance.Place partition DateTime.UtcNow
         /// Attend le départ ; rend la position d'où l'on part (secondes, fichier entier), None si annulé.
         let rec partir () =
@@ -1793,7 +1842,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             | Inconnue -> Threading.Thread.Sleep 2; partir ()
             | En p when p < departSecondes -> Threading.Thread.Sleep 1; partir ()
             | En p when p > departSecondes + 0.05 ->
-                rejoindre None place |> Option.map (fun (s, m) -> printfn "   joined at bar %d" m; s)
+                rejoindre None 0 place |> Option.map (fun (s, m) -> printfn "   joined at bar %d" m; s)
             | En _ | Libre ->
                 (match seance.Record partition (signature ()) with "" -> () | fichier -> pd.Send("/lecteur/record", [ S fichier ]))
                 // le précédent relâche ses notes et finit de résonner dans sa salle, sous le début de celui-ci
@@ -1901,22 +1950,23 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             prets
         // synthés pas prêts au départ : le morceau, parti avec leurs remplaçants, passe aux sons demandés par un relais. Une fois : s'il échoue, rien ne change
         let mutable aRattraper =
-            not interactif && voixAvec sonsDemandes racine midi |> List.exists (fun v -> v.Rendu.Vst <> "" && v.Rendu.Famille = "synths" && sonsChoisis.TryFind(nomVoix v) <> sonsDemandes.TryFind(nomVoix v))
+            not interactif && voixAvec sonsDemandes racine midi |> List.exists (fun v -> v.Rendu.Vst <> "" && estSynthe v.Rendu && sonsChoisis.TryFind(nomVoix v) <> sonsDemandes.TryFind(nomVoix v))
         let rattraper () =
             if aRattraper && not enPause && (DateTime.Now - dernierDepart).TotalSeconds >= 1.0 then
                 aRattraper <- false
                 printfn "   back to the chosen sounds"
-                remis.Enqueue(Changer(sonsEntendus, dosages))
+                remis.Enqueue(Changer(sonsEntendus, dosages, 0))
         /// Relais en plein morceau : l'autre platine charge les sons des voix, puis la suite du morceau (à la prochaine mesure, ou
         /// à celle qu'on vise), et part au début d'une mesure ; celle qui jouait relâche ses notes et résonne dessous.
         /// Rend faux si le morceau est trop près de sa fin : il finit alors comme il était.
-        let relayer (vise: (int * int) option) =
+        let relayer (vise: (int * int) option) (des: int) =
             let ici () =
                 let m = DateTime.Now
                 joue <- joue + (m - dernierInstant).TotalSeconds * allure ()
                 dernierInstant <- m
                 suivreVue (departSecondes + joue) false
                 En(departSecondes + joue)
+            let tonesAvant = Collections.Generic.Dictionary tonesEnvoyes
             changerDePlatine pd
             for v in voix.Value do
                 envoyerSon v
@@ -1926,7 +1976,12 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             envoyerSalle salle
             envois.Clear()
             let pret = voix.Value |> Array.forall (fun v -> v.Rendu.Vst = "") || attendrePlugins (fun () -> ici () |> ignore)
-            match (if pret then rejoindre vise ici else None) with
+            let relaye = if pret then rejoindre vise des ici else None
+            dosagesEnvoyes.Clear()   // ce qui est parti pendant l'attente n'est pas allé à la platine qui joue
+            if relaye.IsNone then   // l'ancienne platine continue, avec ses réglages à elle
+                tonesEnvoyes.Clear()
+                for KeyValue(nom, t) in tonesAvant do tonesEnvoyes[nom] <- t
+            match relaye with
             | Some(position, mesure) ->
                 joue <- position - departSecondes
                 dernierInstant <- DateTime.Now
@@ -1944,8 +1999,17 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
         // suite et un relais change de platine. Pas avant 10 s : la platine au repos finit de résonner
         let mutable suitePreparee = None
         let mutable prochainExamen = DateTime.Now.AddSeconds 10.0
+        let mutable sonsPrevus: Map<string, string> option = None   // un changement d'instruments annoncé dans ce morceau : il passe avant le suivant
         let preparerSuite () =
-            if (DateTime.Now - dernierDepart).TotalSeconds >= 10.0 && DateTime.Now >= prochainExamen then
+            if sonsPrevus.IsSome then
+                // la platine au repos a eu le temps de finir de résonner, sauf deux changements très proches
+                if (DateTime.Now - dernierDepart).TotalSeconds >= 5.0 && suitePreparee <> Some(cote, Some(midi, sonsPrevus.Value)) then
+                    suitePreparee <- Some(cote, Some(midi, sonsPrevus.Value))
+                    try
+                        let voix = voixAvec (limiterSynthes limiteSynthes racine midi sonsPrevus.Value) racine midi |> List.filter (fun v -> v.Rendu.Vst <> "") |> Array.ofList
+                        if voix.Length > 0 then preparerPlugins pd voix
+                    with e -> eprintfn "   next sounds: plugins not opened in advance: %s" e.Message
+            elif (DateTime.Now - dernierDepart).TotalSeconds >= 10.0 && DateTime.Now >= prochainExamen then
                 prochainExamen <- DateTime.Now.AddSeconds 5.0
                 let ensuite = seance.Ensuite () |> Option.orElse (apresCelui |> Option.map (fun m -> m, Map.empty))
                 if ensuite.IsSome && suitePreparee <> Some(cote, ensuite) then
@@ -1965,6 +2029,14 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
             dernierInstant <- maintenant
             positionPubliee <- departSecondes + joue
             instantPublie <- maintenant.ToUniversalTime()
+            // les courbes : ce qui a bougé depuis le dernier envoi
+            if courbes.IsSome && not enPause then
+                tickIci <- Midi.tickA fichierJoue.Division carteJouee (departSecondes + joue)
+                for v in voix.Value do
+                    match dosagesEnvoyes.TryGetValue(nomVoix v) with
+                    | true, d when d = dosageDe v -> ()
+                    | _ -> envoyerVolume v
+                    suivreTone v
             // Pd relancé en pleine lecture : il a tout oublié. On lui renvoie les réglages et les sons (le plus long à
             // charger), puis le morceau découpé deux mesures plus loin, lancé pile au début de cette mesure. En
             // pause, l'annonce attend la reprise.
@@ -1987,9 +2059,12 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                     dernierInstant <- m
                     En(departSecondes + joue)
                 envois.Clear()
-                match rejoindre None ici with
+                match rejoindre None 0 ici with
                 | Some(_, m) -> printfn "   Pd back at bar %d" m
                 | None -> ()   // plus de mesure à rejoindre : le morceau finit sans Pd
+            // un ordre de vitesse peut se perdre (UDP, Pd bloqué un instant) : Pd garderait l'ancienne jusqu'au morceau suivant, et le son
+            // s'éloignerait de la partition. Redite, la même vitesse ne change rien ; pas au tout début, où Pd l'ignore.
+            if not enPause && (DateTime.Now - vitesseEnvoyee).TotalSeconds >= 2.0 && (DateTime.Now - dernierDepart).TotalSeconds >= 3.0 then envoyerVitesse ()
             suivreVue (departSecondes + joue) enPause
             rattraper ()
             preparerSuite ()
@@ -2067,7 +2142,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                     | Some vise when fst vise <= derniereNote ->
                         let avant = finTick.Value
                         finTick.Value <- Int32.MaxValue
-                        if relayer (Some vise) then
+                        if relayer (Some vise) 0 then
                             seance.Relais sonsEntendus
                             publierEtat ()
                         else finTick.Value <- avant
@@ -2077,21 +2152,29 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                         let avant = dosages
                         dosages <- voulus
                         for v in voix.Value do
-                            let ancien, nouveau = avant.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre, dosageDe v
+                            let ancien, nouveau = avant.TryFind(nomVoix v) |> Option.defaultValue dosageNeutre, dosageFixe v
                             if { ancien with Tone = None } <> { nouveau with Tone = None } then envoyerVolume v
-                            if v.Rendu.Vst <> "" && ancien.Tone <> nouveau.Tone then changerDeSon v (toneDe ancien v) (toneDe nouveau v)
+                            suivreTone v
+                | Some(Courber(fichier, voulues)) ->
+                    if fichier = courant then
+                        courbes <- { (voulues |> Option.defaultValue Curves.none) with Tempo = courbeTempo } |> Curves.clean
+                        for v in voix.Value do
+                            envoyerVolume v
+                            suivreTone v
                 | Some(Isoler(fichier, voulue)) ->
                     if fichier = courant && voulue <> seule then
                         seule <- voulue
                         isoler ()
                         for v in voix.Value do envoyerCoupes v
-                | Some(Changer(sons, voulus)) ->
+                | Some(Prevoir sons) -> sonsPrevus <- sons
+                | Some(Changer(sons, voulus, des)) ->
                     let avant, dosagesAvant = Array.copy voix.Value, dosages
                     dosages <- voulus
                     let nouvelles = voixAvecParties (limiter midi sons) (partiesReglees voulus) racine midi |> List.map (fun v -> intentionsAvec (dosageDe v) v) |> Array.ofList
                     voix.Value <- nouvelles
                     if seule <> "" then isoler ()   // un passage de plus ou de moins change les canaux
-                    if relayer None then
+                    sonsPrevus <- None
+                    if relayer None des then
                         sonsEntendus <- sons
                         seance.Relais sons
                         publierEtat ()
@@ -2249,7 +2332,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
     printfn "main volume %d · compression: threshold %d dB, ratio %d · speed %s %%" volume seuil ratio (opt "--speed" "100")
     let rec suite l =
         match seance.Inserer() with
-        | Some partition -> if jouer true (aJouer partition, partition) then suite l
+        | Some partition -> if jouer true false (aJouer partition, partition) then suite l
         | None ->
             match l with
             | m :: reste when seance.Ecarter(snd m) ->
@@ -2257,7 +2340,7 @@ let runAvec (seance: Seance) (racine: string) (partitions: string list) (opts: M
                 suite reste
             | m :: reste ->
                 apresCelui <- reste |> List.tryHead |> Option.map fst
-                if jouer false m then suite reste
+                if jouer false false m then suite reste
             | [] -> ()
     // erreur : ce qui joue encore (une platine ou l'autre) doit se taire
     try suite (List.zip midis partitions)
@@ -2279,7 +2362,7 @@ let prechauffer (racine: string) (hote: string) (port: int) =
     let plugins =
         try lireCatalogue racine |> Map.toList |> List.map snd |> List.filter (fun r -> r.Vst <> "")
         with e -> eprintfn "music: no plugin opened in advance: %s" e.Message; []
-    let piano = plugins |> List.tryFind (fun r -> r.Famille <> "synths") |> Option.map (fun r -> { Plugin = r.Vst; Preset = r.Preset; Voix = "" }, 4000) |> Option.toList
+    let piano = plugins |> List.tryFind (fun r -> not (estSynthe r)) |> Option.map (fun r -> { Plugin = r.Vst; Preset = r.Preset; Voix = "" }, 4000) |> Option.toList
     // sans voix : la première qui veut ce synthé prend la boîte
     let synthes =
         (try lirePrecharges racine |> Map.toList with _ -> [])
@@ -2324,7 +2407,7 @@ let run racine partitions opts interactif lire publier =
             s.Split([| ',' |], StringSplitOptions.RemoveEmptyEntries)
             |> Array.map (fun c -> match c.Split '=' with [| v; son |] -> v.Trim(), son.Trim() | _ -> echouer 2 "--sound %s: expected <voice>=<sound>" c)
             |> Map.ofArray
-    runAvec { Relais = ignore; Inserer = (fun () -> None); Ensuite = (fun () -> None); Ecarter = (fun _ -> false); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Seule = (fun _ -> ""); Vitesse = (fun _ -> None); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = ignore; Place = (fun _ _ -> Libre); Gain = (fun _ _ -> 0.0); Record = fun _ _ -> "" } racine partitions opts interactif lire publier
+    runAvec { Relais = ignore; Inserer = (fun () -> None); Ensuite = (fun () -> None); Ecarter = (fun _ -> false); Sons = (fun _ -> sons); Dosages = (fun _ -> Map.empty); Curves = (fun _ -> None); Seule = (fun _ -> ""); Vitesse = (fun _ -> None); Bornes = (fun _ -> ""); Annoncer = ignore; Pret = (fun _ -> true); Place = (fun _ _ -> Libre); Gain = (fun _ _ -> 0.0); Record = fun _ _ -> "" } racine partitions opts interactif lire publier
     // n sur le dernier morceau : personne ne prend la suite
     let texte k d = opts |> Map.tryFind k |> Option.defaultValue d
     endormir (texte "--host" "127.0.0.1") (int (texte "--port" "9000"))

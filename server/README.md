@@ -16,7 +16,8 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
   virtuel (Xvfb, lancé par `music.sh`). Mesuré sur Oracle le 2026-12-28 : quatre Moog, 42 % d'un cœur et 240 Mo ; huit, environ un cœur.
   Ils se compilent sur le Mac (Docker), `server/build-synth.sh moog`, `wurlitzer` ou `wright`, puis se recopient dans `~/twitch/server/vst3`.
 - **Synthés par morceau** : quatre par cœur du conteneur (`cpuset`) en plus de celui de Pd, donc quatre avec deux cœurs, huit avec trois. Au-delà, les voix
-  les moins en vue jouent leur repli. Le compte se fait au lancement ; `SYNTH_LIMIT` l'impose.
+  les moins en vue jouent leur repli. Le compte se fait au lancement ; `SYNTH_LIMIT` l'impose :
+  huit sur Oracle depuis le 2027-01-02 (`compose.yaml`), pour rester plus près du son du Mac.
   Mesuré sur Oracle le 2026-12-29, relais arrêté, au tutti de la mesure 224 du concerto de Beethoven : douze synthés de quatre sortes, 63 % de charge et aucun trou une fois lancés.
   Les ouvrir a fait perdre 0,5 s, tenue par la réserve de son ; une fois, avec huit, 2 s : la réserve n'a pas suffi et le son s'est troué. Aucune limite sur un poste sans `BANK_VST` (le Mac).
 - **Pas de gravure** (`ENGRAVE=false`) : LilyPond n'est pas installé ; la partition reste sur le Mac.
@@ -27,8 +28,9 @@ relais (réseau de l'hôte) :  direct SRT ─┐                                
 - **JACK, pilote dummy** : l'horloge audio de Pd sans carte son. ffmpeg lit JACK et envoie en RTP
   (GStreamer d'Ubuntu 26.04 n'a pas d'élément JACK). Si le conteneur s'arrête, le relais ne reçoit plus de
   paquets et le secours se tait, sans couper la diffusion.
-- **Temps réel, sur ses propres cœurs** : JACK (FIFO 70), ses clients (65) et le fil principal de Pd (60,
-  posé par `chrt` dans `music.sh` : le paquet n'a pas `pd-watchdog`) passent devant tout le reste. Sans cela,
+- **Temps réel, sur ses propres cœurs** : JACK (FIFO 70), ses clients (65) et le fil principal de Pd (92,
+  posé par `chrt` dans `music.sh` : le paquet n'a pas `pd-watchdog` ; la même priorité que les fils de calcul de
+  vstplugin~, avec qui il partage un verrou à attente active : à 60, il s'est bloqué pour de bon) passent devant tout le reste. Sans cela,
   le moindre concurrent faisait décrocher le son ; avec, ce sont eux qui affamaient le relais quand ils
   partageaient ses cœurs (entrée SRT par à-coups, direct qui ne revenait plus). D'où `cpuset: "0,1"` ici et
   `"2,3"` pour le relais. Le conteneur reçoit `SYS_NICE`, `rtprio`, `memlock` et 256 Mo de `/dev/shm` (avec les
@@ -71,6 +73,12 @@ l'autre reste dans « Mes arrangements ») ; il faut suivre la chaîne. Une voix
 gardé avec l'arrangement. Le compte de la chaîne (`CHAT_CHANNEL`) retrouve aussi ceux du dock dans « Mes arrangements » ; « Modifier » y rouvre un arrangement dans l'établi, enregistrer ou envoyer remplace alors l'ancien, qui s'en va avec son MP3 (partir d'une version par « Partir de » en crée une autre) ; les nuances ne se règlent qu'au dock. La photo du Minimoog (`osc/page/moog.webp`, détourée) est de 1904.CC,
 CC BY 4.0, prise au SMEM : https://commons.wikimedia.org/wiki/File:Minimoog_Model_D_Synthesizer_at_SMEM_Playroom.jpg. Celle du Wurlitzer (`wurlitzer.webp`, détourée) est de doryfour, CC BY-SA 2.0 : https://commons.wikimedia.org/wiki/File:Wurlitzer_Electronic_Piano_200A,_Museum_of_Making_Music.jpg. Celle de l'orgue (`organ.webp`, détourée) est de Lutki, CC BY-SA 4.0 : https://commons.wikimedia.org/wiki/File:Portativ_(Orgelmuseum_Bad_Belzig).jpg. Le dock le montre comme les autres et peut le supprimer.
 
+**Simple ou Automation.** La page s'ouvre en mode simple. L'automation (`osc/page/automation.js`, écran d'au moins 760 px) étale le morceau mesure par mesure : une courbe de tempo, et pour chaque voix une courbe au choix
+(volume, réverbération, place, écho, et les réglages simples de son synthé, sauf ceux à positions fixes, les nuances, le mouvement et ce qui vibre) et ses instruments, qui peuvent changer en cours de route. Un clic pose un point, on le tire, un double-clic l'enlève ; au clavier, les flèches et Suppr. Une courbe s'ajoute au réglage simple : bouger le bouton la déplace en entier.
+Limites, vérifiées par le serveur (`Music.CourbesBornees`) : 64 points par courbe, tempo entendu entre 50 et 150 % ; les instruments changent à six mesures au plus, à douze secondes d'écart, pas dans les onze premières secondes ni les vingt et une dernières.
+Une version dont les instruments changent en route n'a pas de MP3 à télécharger, et une version avec des courbes ne peut pas devenir celle du morceau (« Make default »).
+Oracle et le Mac doivent avoir le même code : un suiveur d'avant les courbes ignore celle du tempo et se décale.
+
 ```
 Internet ──443──► conteneur page : Caddy (HTTPS) ──fichier socket──► conteneur music : page (osc/src/Page.fs)
                                                                      le dock (port 3000) n'est pas joignable par là
@@ -101,9 +109,22 @@ Fermer la page sans toucher à la musique : `docker compose stop page`.
 
 ### Choisir la version d'un morceau
 
+Un changement d'instrument prévu sur « L'heure qui vient » ne vaut que pour ce morceau, et tombe sur la mesure choisie : le cerveau l'annonce une quinzaine de
+secondes avant aux postes qui le suivent (`swap` dans l'état partagé, `osc/src/Session.fs`), et chacun le fait à cette mesure. À la première, le morceau part
+directement avec ces instruments. Seuls les modérateurs et la chaîne enlèvent un morceau de la suite, même venu tout seul : la musique de fond et les mots du
+chat ne le ramènent pas avant une heure ; une demande, si.
+
+Un instrument choisi pour la première mesure est pris en compte d'avance : les synthés s'ouvrent une seule fois. S'il est choisi pendant que le morceau
+attend son départ, le lecteur le recharge dans le silence, après une seconde sans nouveau choix ; on peut alors changer d'avis une fois par instrument, pas plus,
+et les autres restent libres. Une fois le départ donné : « trop tard ». Douze changements en attente par personne ; la chaîne et les modérateurs n'ont que les
+plafonds communs, 30 par morceau et 200 en tout.
+
 Sur « L'heure qui vient », « Ajouter un morceau » propose aussi les versions des spectateurs (les 30 dernières de chaque morceau) ; la recherche
 trouve leurs auteurs et leurs mots clés. Mêmes conditions et même délai que `!play`. Une version attend une seule fois ; retirée avant son tour,
 elle est sautée.
+
+Une version qui change d'elle-même en route (automation de l'atelier) montre ses courbes et ses changements d'instruments sur « L'heure qui vient », à
+lire seulement. « Ouvrir dans l'atelier » y mène avec le morceau et la version déjà choisis (`?movement=…&version=…`).
 
 ### Télécharger un arrangement
 
@@ -190,6 +211,9 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | `!wishes` | tous | la liste de vœux (`osc/wishes.md`) : objectif de l'année, montant reçu, page de dons ; muette sans `state/wishes.json` |
 | `!list` | tous | les compositeurs, avec leur nombre de morceaux |
 | `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
+| `!list <pseudo>`, `!list @pseudo` | tous | les versions de ce spectateur, avec leur numéro (`v12`) ; sans `@`, seulement si aucun morceau ne correspond |
+| `!list versions` | tous | toutes les versions des spectateurs |
+| `!play v<numéro>` | followers, modérateurs, chaîne | joue cette version à son tour, aux mêmes conditions que `!play` |
 | `!more` | tous | la suite de la dernière liste |
 | `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
 | `!play <mots>` | followers, modérateurs, chaîne | à la fin du passage qu'on entend, ou à la première mesure après 15 s d'attente (après le morceau si c'est un arrangement ou un choix du dock) : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |

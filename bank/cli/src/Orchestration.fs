@@ -14,14 +14,17 @@ type Instrument = { Words: string list; Sounds: string list; Shared: bool; Unpit
 /// Roles : melody, countermelody, harmony, bass → leurs sons, du préféré au dernier recours.
 type StyleRow = { Styles: string list; Default: bool; Roles: Map<string, string list> }
 
-type Rules = { Instruments: Instrument list; Rows: StyleRow list }
+/// Le kit d'une batterie, selon le style seul.
+type KitRow = { Styles: string list; Default: bool; Sounds: string list }
+
+type Rules = { Instruments: Instrument list; Rows: StyleRow list; Kits: KitRow list }
 
 /// Une voix du descriptif, avec ce que son jeu demande.
 type Voice =
     { Rank: int              // sa place parmi les [[voices]]
       Track: string
       Instrument: string
-      Role: string           // "" : pas écrit
+      Role: string           // "" : pas écrit ; "drums" : la batterie, qui ne prend qu'un kit
       Sound: string          // "" : à choisir
       Single: bool           // une seule note à la fois
       Notes: int list }
@@ -50,15 +53,17 @@ let load (root: string) (known: string -> bool) : Rules =
                 { Words = words t "words" |> List.map Doctor.normaliser; Sounds = words t "sounds"; Shared = flag t "shared"; Unpitched = flag t "unpitched"; First = flag t "first" } ]
           Rows =
             [ for t in tables model "styles" ->
-                { Styles = words t "styles"; Default = flag t "default"; Roles = Map.ofList [ for r in roles -> r, words t r ] } ] }
+                { Styles = words t "styles"; Default = flag t "default"; Roles = Map.ofList [ for r in roles -> r, words t r ] } ]
+          Kits = [ for t in tables model "kits" -> { Styles = words t "styles"; Default = flag t "default"; Sounds = words t "sounds" } ] }
     let unknown =
-        (rules.Instruments |> List.collect (fun i -> i.Sounds)) @ (rules.Rows |> List.collect (fun r -> r.Roles |> Map.toList |> List.collect snd))
+        (rules.Instruments |> List.collect (fun i -> i.Sounds)) @ (rules.Rows |> List.collect (fun r -> r.Roles |> Map.toList |> List.collect snd)) @ (rules.Kits |> List.collect (fun k -> k.Sounds))
         |> List.filter (known >> not) |> List.distinct
     if not unknown.IsEmpty then failwithf "orchestration.toml: not in instrumentation.toml: %s" (String.Join(", ", unknown))
     for r in rules.Rows do
         for role in roles do
             if r.Roles[role].IsEmpty then failwithf "orchestration.toml: %s: no sound for %s" (String.Join(", ", r.Styles)) role
     if (rules.Rows |> List.filter (fun r -> r.Default)).Length <> 1 then failwith "orchestration.toml: exactly one [[styles]] needs default = true"
+    if (rules.Kits |> List.filter (fun k -> k.Default && not k.Sounds.IsEmpty)).Length <> 1 then failwith "orchestration.toml: exactly one [[kits]] needs default = true, and its sounds"
     rules
 
 /// L'instrument nommé par la partition : le premier mot trouvé dans le texte, le plus long s'ils commencent ensemble ; une façon de jouer
@@ -79,6 +84,11 @@ let rowOf (rules: Rules) (lineage: Styles.Style list) =
     |> Option.defaultWith (fun () ->
         let asked = match lineage with [] -> "no style" | s :: _ -> sprintf "nothing for %s" s.Id
         rules.Rows |> List.find (fun r -> r.Default), sprintf "default, %s" asked)
+
+/// Le kit d'une batterie : celui du style, sinon de son plus proche parent, sinon celui par défaut.
+let private kitOf (rules: Rules) (lineage: Styles.Style list) =
+    lineage |> List.tryPick (fun s -> rules.Kits |> List.tryFind (fun k -> List.contains s.Id k.Styles && not k.Sounds.IsEmpty) |> Option.map (fun k -> k.Sounds.Head, s.Id))
+    |> Option.defaultWith (fun () -> (rules.Kits |> List.find (fun k -> k.Default)).Sounds.Head, "default")
 
 /// Les rôles que le descriptif n'écrit pas : la voix la plus haute est la mélodie, la plus grave la basse, le reste accompagne.
 let withRoles (voices: Voice list) =
@@ -102,6 +112,9 @@ let private keyboard (v: Voice) =
 /// Choisit un son pour chaque voix qui n'en a pas. `single` : ce son ne joue qu'une note à la fois ; `range` : les notes qu'il couvre, si on le sait.
 let choose (rules: Rules) (lineage: Styles.Style list) (single: string -> bool) (range: string -> (int * int) option) (voices: Voice list) : Choice list =
     let row, rowName = rowOf rules lineage
+    let drums, voices = voices |> List.partition (fun v -> v.Role = "drums")
+    let kit, kitName = kitOf rules lineage
+    let kits = drums |> List.filter (fun v -> v.Sound = "") |> List.map (fun v -> { Voice = v; Sound = kit; Why = kitName + ", drums" })
     let taken = Collections.Generic.HashSet(voices |> List.map (fun v -> v.Sound) |> List.filter ((<>) ""))
     withRoles voices
     |> List.filter (fun v -> v.Sound = "")
@@ -138,6 +151,7 @@ let choose (rules: Rules) (lineage: Styles.Style list) (single: string -> bool) 
                     | None -> "", [ "no sound fits" ]
             if sound <> "" then taken.Add sound |> ignore
             hands |> List.map (fun v -> { Voice = v; Sound = sound; Why = String.Join("; ", why :: note) }))
+    |> List.append kits
     |> List.sortBy (fun c -> c.Voice.Rank)
 
 /// Les voix d'un mouvement, avec les notes de son MIDI.
@@ -151,7 +165,7 @@ let voicesOf (m: Doctor.Mouvement) : Voice list =
         if not (tracks |> List.exists (fun (name, _) -> name = track)) then failwithf "%s: voice %s: no such track" m.Titre track
         let notes = tracks |> List.filter (fun (name, _) -> name = track) |> List.collect snd
         let role = word v "role"
-        if role <> "" && not (List.contains role roles) then failwithf "%s: voice %s: unknown role %s" m.Titre track role
+        if role <> "" && role <> "drums" && not (List.contains role roles) then failwithf "%s: voice %s: unknown role %s" m.Titre track role
         { Rank = i; Track = track; Instrument = word v "instrument"; Role = role; Sound = word v "sound"
           Single = Midi.monophonique notes; Notes = notes |> List.map (fun n -> n.Hauteur) })
 

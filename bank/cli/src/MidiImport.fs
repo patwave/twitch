@@ -1,5 +1,5 @@
 /// Un fichier MIDI sans partition (bank import) : le MIDI de la banque et ses mesures, tirés du fichier d'origine gardé dans source/.
-/// Une piste par voix, chacune sur son canal. La batterie (canal 10) reste dans le fichier d'origine, elle n'est pas jouée.
+/// Une piste par voix, chacune sur son canal ; la batterie du fichier, entière sur une seule piste, garde le canal 10.
 module Banque.MidiImport
 
 open System
@@ -21,8 +21,8 @@ let source (folder: string) =
 /// Une œuvre importée n'a pas de partition à graver ni à montrer.
 let hasScore (mid: string) = (source (Path.GetDirectoryName mid)).IsNone
 
-/// Une voix du fichier. Program : l'instrument General MIDI, s'il est écrit.
-type Part = { Track: string; Label: string; Program: int option; Notes: Midi.Note list; Others: Midi.Horodate list }
+/// Une voix du fichier. Program : l'instrument General MIDI, s'il est écrit. Drums : la batterie, une touche par élément.
+type Part = { Track: string; Label: string; Drums: bool; Program: int option; Notes: Midi.Note list; Others: Midi.Horodate list }
 
 type Content =
     { Division: int
@@ -30,7 +30,6 @@ type Content =
       Signatures: (int * int * int) list
       Tempos: (int * int) list       // tick, µs par noire
       Bars: (int * int) list         // mesure, tick
-      Drums: int                     // coups de batterie laissés de côté
       Lost: int }                    // notes jamais relâchées dans le fichier
 
 let private ascii (s: string) =
@@ -69,11 +68,24 @@ let read (file: string) : Content =
                 let program =
                     programs |> List.filter (fun h -> h.Tick <= first) |> List.tryLast |> Option.orElse (List.tryHead programs)
                     |> Option.map (fun h -> match h.Ev with Midi.Canal(_, d) -> int d[0] | _ -> 0)
-                yield channel = 9, { Track = ""; Label = name; Program = program; Notes = ns; Others = others |> List.filter (fun h -> channelOf h = Some channel) } ]
+                yield channel = 9, { Track = ""; Label = name; Drums = false; Program = program; Notes = ns; Others = others |> List.filter (fun h -> channelOf h = Some channel) } ]
         |> List.partition fst
     let parts = parts |> List.map snd
+    let melodic = parts.Length
     if parts.IsEmpty then failwithf "%s: no notes outside the drums" (Path.GetFileName file)
     if parts.Length > 15 then failwithf "%s: %d voices, 15 at most" (Path.GetFileName file) parts.Length
+    let parts =
+        match drums |> List.collect (fun (_, p) -> p.Notes) with
+        | [] -> parts
+        | hits ->
+            // plusieurs pistes de batterie n'en font qu'une : un élément frappé deux fois au même instant ne sonne qu'une fois, et un coup s'arrête au suivant
+            let hits =
+                hits |> List.groupBy (fun n -> n.Hauteur) |> List.collect (fun (_, l) ->
+                    let l = l |> List.groupBy (fun n -> n.Debut) |> List.map (fun (_, same) -> List.maxBy (fun (n: Midi.Note) -> n.Velocite) same) |> List.sortBy (fun n -> n.Debut)
+                    let next = (l |> List.skip 1 |> List.map (fun n -> n.Debut)) @ [ Int32.MaxValue ]
+                    List.map2 (fun (n: Midi.Note) stop -> { n with Fin = max (n.Debut + 1) (min n.Fin stop) }) l next)
+                |> List.sortBy (fun n -> n.Debut, n.Hauteur)
+            parts @ [ { Track = ""; Label = "drums"; Drums = true; Program = None; Notes = hits; Others = drums |> List.collect (fun (_, p) -> p.Others) } ]
     let signatures = match Midi.signatures { scaled with Pistes = tracks } with | (0, _, _) :: _ as l -> l | l -> (0, 4, 4) :: l
     let last = parts |> List.collect (fun p -> p.Notes) |> List.map (fun n -> n.Debut) |> List.max
     let bars =
@@ -100,7 +112,7 @@ let read (file: string) : Content =
         let level t = match expression |> Array.tryFindBack (fun (t0, _) -> t0 <= t) with Some(_, v) -> float v / 127.0 | None -> 1.0
         // un fichier qui part de zéro et monte sous la note ne doit pas se taire
         let notes = p.Notes |> List.map (fun n -> { n with Debut = n.Debut - shift; Fin = n.Fin - shift; Velocite = max 1 (min 127 (int (round (float n.Velocite * max 0.3 (level n.Debut))))) })
-        let kept (h: Midi.Horodate) = match h.Ev with Midi.Canal(s, d) -> s &&& 0xF0 = 0xE0 || (s &&& 0xF0 = 0xB0 && d[0] = 64uy) | _ -> false
+        let kept (h: Midi.Horodate) = not p.Drums && match h.Ev with Midi.Canal(s, d) -> s &&& 0xF0 = 0xE0 || (s &&& 0xF0 = 0xB0 && d[0] = 64uy) | _ -> false
         { p with Notes = notes; Others = p.Others |> List.filter kept |> List.map (fun h -> { h with Tick = move h.Tick }) }
     let named =
         let names = parts |> List.map (fun p -> match slug p.Label with "" -> "voice" | s -> s)
@@ -114,18 +126,18 @@ let read (file: string) : Content =
       Signatures = signatures
       Tempos = tempos
       Bars = bars |> List.skip skipped |> List.mapi (fun i (_, t) -> i + 1, t - shift)
-      Drums = drums |> List.sumBy (fun (_, p) -> p.Notes.Length)
-      Lost = attacks - (parts |> List.sumBy (fun p -> p.Notes.Length)) - (drums |> List.sumBy (fun (_, p) -> p.Notes.Length)) }
+      Lost = attacks - (parts |> List.take melodic |> List.sumBy (fun p -> p.Notes.Length)) - (drums |> List.sumBy (fun (_, p) -> p.Notes.Length)) }
 
 /// Écrit le MIDI de la banque et ses mesures (events.tsv, comme build.fsx).
 let write (content: Content) (mid: string) =
-    let channels = [ 0 .. 15 ] |> List.filter ((<>) 9)
+    let free = [ 0 .. 15 ] |> List.filter ((<>) 9)
+    let channels = content.Parts |> List.mapi (fun i p -> if p.Drums then 9 else free[i])   // la batterie vient en dernier
     let conductor =
         [ for t, us in content.Tempos do yield { Midi.Tick = t; Midi.Ev = Midi.tempoMeta (6e7 / float us) }
           for t, num, den in content.Signatures do yield { Midi.Tick = t; Midi.Ev = Midi.Meta(0x58, [| byte num; byte (round (Math.Log2(float den))); 24uy; 8uy |]) } ]
         |> List.sortBy (fun h -> h.Tick)
     let voices =
-        List.zip (List.take content.Parts.Length channels) content.Parts
+        List.zip channels content.Parts
         |> List.map (fun (c, p) ->
             let others =
                 { Midi.Tick = 0; Midi.Ev = Midi.Meta(0x03, Encoding.ASCII.GetBytes p.Track) }

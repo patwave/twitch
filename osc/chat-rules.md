@@ -16,7 +16,7 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 ## Choisir la musique
 
 - `!help` donne les commandes. Lire et chercher est ouvert à tous ; `!play`, `!next`, `!change` et l'atelier des arrangements demandent de suivre la chaîne.
-- La page [L'heure qui vient](https://nyktophilaxia.duckdns.org/hour) montre la suite. On y ajoute un morceau, et on y prévoit des changements (tempo, écho, instrument) à une mesure, même dans un morceau à venir : six en attente par personne.
+- La page [L'heure qui vient](https://nyktophilaxia.duckdns.org/hour) montre la suite. On y ajoute un morceau, et on y prévoit des changements (tempo, écho, instrument) à une mesure, même dans un morceau à venir : douze en attente par personne. Un changement à la première mesure se demande jusqu'au départ du morceau ; une fois qu'il se prépare, on change d'avis une seule fois par instrument.
 - `!change violon flûte` met un son à la place d'un instrument dans tous les morceaux à venir ; `!change normal` remet tout comme avant.
 - Chacun ne touche qu'à ses réglages. Les modérateurs peuvent déplacer ou enlever ceux de tout le monde ; le bot prévient alors leur auteur.
 - Une phrase ordinaire suffit parfois : le bot reconnaît les titres, les compositeurs, les instruments et quelques mots d'ambiance.

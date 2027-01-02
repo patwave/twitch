@@ -6,7 +6,7 @@
 // réduit à `--contrast` (1 : celui du modèle) en remontant le doux ; le fort ne bouge pas. Le lecteur lit la table par la ligne
 // `touch = "presets/<son>.touch.tsv"` du son, dans instrumentation.toml. Rien n'est propre à un morceau.
 #r "nuget: Tomlyn, 0.19.0"
-#load "Midi.fs" "Excerpt.fs" "SynthKnobs.fs" "Instrumentation.fs" "cli/src/Pd.fs" "synthrig.fs"
+#load "Midi.fs" "Excerpt.fs" "SynthKnobs.fs" "Expert.fs" "Instrumentation.fs" "cli/src/Pd.fs" "synthrig.fs"
 open System
 open System.IO
 open System.Text

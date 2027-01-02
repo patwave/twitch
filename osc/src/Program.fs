@@ -437,6 +437,7 @@ let main args =
                 Page.start config
                     { Works = fun () -> box (music.PageWorks())
                       Restarting = fun () -> music.RestartState.asked
+                      Expert = music.Expert
                       Voices = fun mouvement version ->
                         match voixLues.TryGetValue((mouvement, version)) with
                         | true, (quand, v) when DateTime.UtcNow - quand < TimeSpan.FromMinutes 1.0 -> v
@@ -462,21 +463,23 @@ let main args =
                       AddLine = fun mouvement mesure quoi qui ->
                         match Music.plannedRead quoi with
                         | None -> refuserLigne "ce changement n'existe pas."
-                        | Some voulu -> Commands.pourquoiPas mesure (music.AddLine(mouvement, mesure, voulu, qui.Login)) |> refuserSi
+                        | Some voulu -> Commands.pourquoiPas mesure (music.AddLine(mouvement, mesure, voulu, qui.Login, estChef qui)) |> refuserSi
                       MoveLine = fun id mesure qui -> Commands.pourquoiPas mesure (music.MoveLine(id, mesure, qui.Login, estChef qui)) |> refuserSi
                       RemoveLine = fun id qui -> if not (music.RemoveLine(id, qui.Login, estChef qui)) then refuserLigne tropTard
                       MovePiece = fun id plusTot qui ->
                         if not (music.MoveAsked(id, plusTot, qui.Login, estChef qui)) then refuserLigne "ce morceau ne peut pas aller plus loin dans ce sens."
-                      RemovePiece = fun id version qui ->
+                      RemovePiece = fun id version mouvement qui ->
+                        if not (estChef qui) then refuserLigne "seuls les modérateurs et la chaîne enlèvent un morceau."
                         let fait =
                             if id > 0 then music.RemoveAsked(id, qui.Login, estChef qui)
-                            else version > 0 && music.RemoveQueued(version, qui.Login, qui.Id, estLaChaine qui, estChef qui)
+                            elif version > 0 then music.RemoveQueued(version, qui.Login, qui.Id, estLaChaine qui, estChef qui)
+                            else music.RemoveComing mouvement
                         if not fait then refuserLigne tropTard
                       Mine = fun qui -> box (music.PageMine(qui.Id, estLaChaine qui))
                       Downloads = fun () -> box (music.PageDownloads())
                       Download = music.PageDownload
-                      Submit = fun mouvement version remplace envoie sons mix tempo qui mots ->
-                        let r = music.Submit(mouvement, version, remplace, envoie, estLaChaine qui, sons, mix, tempo, qui.Login, qui.Id, mots)
+                      Submit = fun mouvement version remplace envoie sons mix tempo courbes qui mots ->
+                        let r = music.Submit(mouvement, version, remplace, envoie, estLaChaine qui, sons, mix, tempo, courbes, qui.Login, qui.Id, mots)
                         if envoie then annoncer qui r.id r.title r.replaced
                         box r
                       Send = fun id qui ->
@@ -657,6 +660,12 @@ let main args =
                              (match t.TryGetProperty "knobs" with
                               | true, k when k.ValueKind = JsonValueKind.Object ->
                                   [ for x in k.EnumerateObject() do if x.Value.ValueKind = JsonValueKind.Number then x.Name, x.Value.GetInt32() ] |> Map.ofList |> SynthKnobs.propres
+                              | _ -> Map.empty)
+                           // le dock ne les règle pas, mais garde ceux de la version
+                           Expert =
+                             (match t.TryGetProperty "expert" with
+                              | true, k when k.ValueKind = JsonValueKind.Object ->
+                                  [ for x in k.EnumerateObject() do if x.Value.ValueKind = JsonValueKind.Number then x.Name, x.Value.GetInt32() ] |> Map.ofList |> Expert.clean
                               | _ -> Map.empty) }: Instrumentation.Tone)
                 | _ -> None
             app.MapPost("/api/music/mix", route (fun ctx ->

@@ -47,8 +47,9 @@ let private instrumentOf program =
     | _ -> None
 
 /// Le rôle de chaque voix. Un nom de piste ou un instrument le dit ; sinon la basse est la voix la plus grave, si elle est grave, et la mélodie
-/// la plus haute de celles qui chantent une note à la fois, longtemps.
-let rolesOf (parts: Part list) =
+/// la plus haute de celles qui chantent une note à la fois, longtemps ; une voix grave n'est jamais le contre-chant.
+let rolesOf (all: Part list) =
+    let parts = all |> List.filter (fun p -> not p.Drums)
     let height (p: Part) = p.Notes |> List.averageBy (fun n -> float n.Hauteur)
     let says pattern (p: Part) = Regex.IsMatch(p.Label, pattern, RegexOptions.IgnoreCase)
     let single = parts |> List.map (fun p -> p, Midi.monophonique p.Notes) |> List.map (fun (p, m) -> p.Track, m) |> Map.ofList
@@ -62,10 +63,10 @@ let rolesOf (parts: Part list) =
     let melody =
         rest |> List.tryFind (says @"\b(melody|melodie|mélodie|lead|vocal|vocals|voice|chant)\b")
         |> Option.defaultWith (fun () -> rest |> List.maxBy (fun p -> height p + (if single[p.Track] then 12.0 else 0.0) + 12.0 * float p.Notes.Length / longest))
-    let counter = rest |> List.filter (fun p -> p.Track <> melody.Track && single[p.Track]) |> List.sortByDescending height |> List.tryHead
-    parts |> List.map (fun p ->
+    let counter = rest |> List.filter (fun p -> p.Track <> melody.Track && single[p.Track] && height p >= 52.0) |> List.sortByDescending height |> List.tryHead
+    all |> List.map (fun p ->
         let is (o: Part option) = o |> Option.exists (fun x -> x.Track = p.Track)
-        if p.Track = melody.Track then "melody" elif is bass then "bass" elif is counter then "countermelody" else "harmony")
+        if p.Drums then "drums" elif p.Track = melody.Track then "melody" elif is bass then "bass" elif is counter then "countermelody" else "harmony")
 
 let private quote (s: string) = "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
 let private number (x: float) = x.ToString("0.###", Globalization.CultureInfo.InvariantCulture)
@@ -90,7 +91,7 @@ let private describe (r: Request) license (c: Content) =
     let used = Collections.Generic.Dictionary<string, int>()
     let instruments =
         c.Parts |> List.mapi (fun i p ->
-            let name = instrumentOf p.Program |> Option.defaultValue (if slug p.Label = "" then "voix" else "voix « " + p.Label.Replace("»", "").Replace("«", "").Trim() + " »")
+            let name = if p.Drums then "batterie" else instrumentOf p.Program |> Option.defaultValue (if slug p.Label = "" then "voix" else "voix « " + p.Label.Replace("»", "").Replace("«", "").Trim() + " »")
             used[name] <- (match used.TryGetValue name with | true, n -> n + 1 | _ -> 1)
             name)
     let rank = Collections.Generic.Dictionary<string, int>()

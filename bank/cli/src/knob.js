@@ -33,7 +33,7 @@ class Knob {
     el.addEventListener('click', e => e.preventDefault());
     dial.addEventListener('wheel', e => {
       if (document.activeElement !== this.input) return;
-      e.preventDefault(); this.set(Math.min(max, Math.max(min, +this.input.value - Math.sign(e.deltaY) * (steps ? 1 : 2))));
+      e.preventDefault(); this.set(Math.min(max, Math.max(min, +this.input.value - Math.sign(e.deltaY) * (steps ? 1 : Math.max(2, Math.round((max - min) / 100))))));
       clearTimeout(wheel); wheel = setTimeout(changed, 400);
     }, { passive: false });
     dial.addEventListener('dblclick', () => { if (+this.input.value !== home) { this.set(home); changed(); } });

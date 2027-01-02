@@ -107,13 +107,28 @@ Ses réglages (`synth` d'une voix) : `{ tremolo, speaker, amp, correction }`, en
 
 [Wright Instruments](https://github.com/diellirexhaj/wright-instruments) 0.2.0 (MIT), polyphoniques : Pipewright (orgue à tuyaux, `organ-*`), Ensemblewright (cordes
 électroniques, `ensemble-*`), Wheelwright (Hammond, `hammond-*`), Hammerwright (clavecins et pianos, `keys-*`), Analogwright (synthé analogique, `analog-*`).
+Deux batteries : Beatwright (boîte à rythmes) et Drumwright (batterie jouée), réglées sur la norme General MIDI (`drums-gm.patch`) : chaque frappe va au
+bon élément, ou au plus proche quand le kit ne l'a pas. Six kits (`kit-*`), des `[[kit]]` dans `synths.toml`, choisis par style à l'import (`[[kits]]` de
+`orchestration.toml`). Un kit ne va qu'à une voix de batterie, et une batterie ne joue qu'un kit.
+
+Circuitdrums (`synths/wright/src/circuit`, son `kit-analog`) est à nous : les seize sons d'une TR-808 calculés d'après ses circuits, sans aucun enregistrement,
+avec les boutons de la machine ; il n'emprunte à Wright que le socle du plugin. Ses nombres ont été réglés sur des enregistrements puis validés à l'oreille :
+ne pas les changer. `circuit-check <dossier>` (`synths/wright`) écrit chaque son et affiche ce qu'il coûte : 0,2 à 4 % d'un cœur de Mac, la grosse caisse
+étant la plus chère. Le charley fermé étouffe l'ouvert ; la norme a six toms, la machine trois : chacun en joue deux, à deux accords.
+
 `synths/build-wright.sh [instrument…]` récupère les sources, y applique nos correctifs (`synths/wright/*.patch`), compile et installe chacun dans son plugin. Leurs réglages et leurs sons sont décrits dans `synths.toml`, lu par
 `SynthKnobs.fs` : le dock et l'atelier en tirent leurs boutons. Dans un descriptif, `synth = { … }` prend les clés de l'instrument joué.
+
+Mode expert : `expert.tsv` décrit tous les réglages de chaque synthé (numéro VST, bornes, explication), `Expert.fs` les lit et les écrit dans le preset.
+Dans un descriptif, `synth = { expert = { cutoff = 444 } }` : 0 à 1000 pour un bouton, le rang pour un choix, 0 ou 1 pour un interrupteur. Seuls les réglages
+changés s'écrivent ; les réglages simples s'ajoutent par-dessus.
+
+Dans un morceau avec batterie, les autres voix jouent 4 dB plus bas (`retraitSousBatterie`, `Instrumentation.fs`) : sans cela, elles couvrent ses frappes.
 Ajouter un son d'usine : une ligne dans `synths.toml`, `wrightsounds.fsx`, une entrée au catalogue. Ajouter un instrument : une `feature` dans `synths/wright`,
 un `[[synth]]`, les mêmes étapes, et son crédit dans `osc/src/Recordings.fs`.
 
 ```sh
-dotnet fsi bank/wrightsounds.fsx <banque> [ensemble|hammond|keys|analog]   # 30 s environ chacun, les quatre peuvent tourner ensemble
+dotnet fsi bank/wrightsounds.fsx <banque> [ensemble|hammond|keys|analog|drum-machine|drum-set|circuit-drums]   # 30 s environ chacun, ils peuvent tourner ensemble
 dotnet fsi bank/organpresets.fsx <banque>   # l'orgue : ses jeux sont replacés sur un seul clavier ; 20 s environ
 ```
 

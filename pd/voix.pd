@@ -1,5 +1,5 @@
 #N canvas 0 50 928 338 12;
-#X text 10 5 voix <lecteur> <canal> : une voix MIDI — Pd 0.55-1 — v18;
+#X text 10 5 voix <lecteur> <canal> : une voix MIDI — Pd 0.55-1 — v19;
 #X obj 10 30 r \$1.voix.\$2;
 #X obj 10 55 route note;
 #N canvas 0 33 260 220 note 0;
@@ -164,7 +164,7 @@
 #X obj 60 260 s \$0.vst.ouvert;
 #X msg 110 185 ctl 0 64 \, ctl 0 123;
 #X obj 110 210 s \$0.vers.boite;
-#X msg 10 285 open \$1;
+#X msg 10 285 open \$1 \, ctl 0 121;
 #X obj 10 310 s \$0.vers.sfz;
 #X msg 210 60 ctl 0 123;
 #X obj 210 85 s \$0.vers.sfz;

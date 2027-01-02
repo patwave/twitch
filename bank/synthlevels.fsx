@@ -3,7 +3,7 @@
 // Sans --raise, il mesure seulement. Avec, les sons à plus de 1,5 dB sous le niveau donné y sont amenés par leur bouton de
 // volume, dans leur preset ; aucun n'est baissé. Mesure : pondération K (ITU-R BS.1770), blocs de 400 ms, vélocité 76, sans salle.
 #r "nuget: Tomlyn, 0.19.0"
-#load "Midi.fs" "Excerpt.fs" "SynthKnobs.fs" "Instrumentation.fs" "cli/src/Pd.fs" "synthrig.fs"
+#load "Midi.fs" "Excerpt.fs" "SynthKnobs.fs" "Expert.fs" "Instrumentation.fs" "cli/src/Pd.fs" "synthrig.fs"
 open System
 open System.IO
 open System.Text

@@ -37,8 +37,10 @@
       <div id="track" aria-hidden="true"><i id="played"></i><b id="heard" hidden></b><b id="head"></b></div>
       <p id="where"></p>
       <p id="delay" class="soft"></p>
+      <div id="ownNow" hidden></div>
       <ol id="rows"></ol>
       <button id="planNow" type="button" class="act" hidden>Prévoir un changement</button>
+      <span id="openNow" hidden></span>
     </section>
     <section aria-label="Ensuite">
       <div class="head"><h2 id="nextHead" hidden>Ensuite</h2><button id="addPiece" type="button" class="act" hidden>Ajouter un morceau</button></div>
@@ -56,7 +58,7 @@
           <label data-kind="echo">Écho <select id="echo"><option value="0">Numérique, net</option><option value="1">Analogique, plus sourd</option><option value="2">À bande, qui ondule</option><option value="off">Enlever l'écho</option></select></label>
           <label data-kind="swap">Instrument <select id="instrument"></select></label>
           <label data-kind="swap">Joué par <select id="sound"></select></label>
-          <p data-kind="swap" class="soft">L'instrument reste changé dans les morceaux suivants, jusqu'à ce que quelqu'un le remette.</p>
+          <p data-kind="swap" class="soft">Le changement vaut pour ce morceau seulement.</p>
         </div>
         <label>À la mesure <input id="bar" type="number" inputmode="numeric" required></label>
         <label id="passageLine">Ou au début d'un passage <select id="passage"></select></label>
