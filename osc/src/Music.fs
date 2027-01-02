@@ -695,9 +695,10 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         let prets = Doctor.mouvementsDe racine |> List.filter (fun m -> m.Pret)
         // tout a été enlevé : mieux vaut les rejouer que se taire
         if prets |> List.forall (fun m -> enleve (cle m.Mid)) then enleves.Clear()
+        // un MIDI importé n'a pas de partition à graver : à lui seul, il ne dit pas que ce poste en montre
         match prets |> List.filter (fun m -> Player.estGrave m.Mid) with
-        | [] -> prets
-        | graves -> graves
+        | graves when graves |> List.exists (fun m -> MidiImport.hasScore m.Mid) -> graves
+        | _ -> prets
         |> melanger Random.Shared (fun m -> m.Oeuvre.Dossier) (fun m ->
             match lectures.TryGetValue(Path.GetFileName(joue m)) with
             | true, n -> n
