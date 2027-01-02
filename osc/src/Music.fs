@@ -1340,12 +1340,17 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                 arrangementsChanges ()
                 if attendait then Undo.Cancelled else Undo.TooLate)
 
-    /// Un morceau choisi sur la page de l'heure qui vient : comme un titre demandé dans le chat. None : il attend déjà son tour.
-    member this.AskPiece(movement: string, par: string) =
+    /// Un morceau choisi sur la page de l'heure qui vient : comme un titre demandé dans le chat ; `version` : l'arrangement voulu, 0 le morceau lui-même.
+    /// None : il attend déjà son tour dans cette version.
+    member this.AskPiece(movement: string, version: int, par: string) =
         let m: Doctor.Mouvement = this.Disponible movement
-        if lock verrou (fun () -> demandes |> List.exists (fun d -> d.Movement = cle m.Mid && d.Bars = "" && d.Arrangement = 0)) then None
+        let arr = arrangements.All() |> List.tryFind (fun a -> a.Id = version && a.Movement = cle m.Mid)
+        if version <> 0 && arr.IsNone then raise (Arrangements.Spectateur "Cette version n'existe plus.")
+        let attend = lock verrou (fun () -> demandes |> List.exists (fun d -> d.Movement = cle m.Mid && d.Bars = "" && d.Arrangement = version))
+        if attend || (version <> 0 && List.contains version arrangements.Queue) then None
         else
-            this.Inscrire(this.Fabriquer(m, None, "", par, ""), par)
+            let d: Asked = this.Fabriquer(m, None, "", par, "")
+            this.Inscrire((match arr with Some a -> { d with Arrangement = a.Id; Label = arrangements.Signature a } | None -> d), par)
             if not etat.Playing && go "play" then this.Passer() else arrangementsChanges ()
             Some m.Titre
 

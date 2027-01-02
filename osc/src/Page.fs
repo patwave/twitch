@@ -207,7 +207,7 @@ type Musique =
       Chief: User -> bool
       /// Le script : par quoi remplacer les instruments d'un morceau ; puis ses actions, qui refusent en français (Arrangements.Spectateur)
       Choices: string -> obj
-      AddPiece: string -> User -> unit
+      AddPiece: string -> int -> User -> unit
       /// Le morceau ("" : celui qu'on entend), la mesure, le changement (Music.plannedText)
       AddLine: string -> int -> string -> User -> unit
       MoveLine: int -> int -> User -> unit
@@ -432,7 +432,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                         do! repondre ctx 200 {| ok = true |}
                 })
         let vrai (e: JsonElement) (nom: string) = match e.TryGetProperty nom with | true, v -> v.ValueKind = JsonValueKind.True | _ -> false
-        script "piece" (fun e u -> musique.AddPiece (texte e "movement") u)
+        script "piece" (fun e u -> musique.AddPiece (texte e "movement") (match e.TryGetProperty "version" with | true, _ -> entier e "version" | _ -> 0) u)
         script "line" (fun e u -> musique.AddLine (texte e "movement") (entier e "bar") (texte e "what") u)
         script "line/move" (fun e u -> musique.MoveLine (entier e "id") (entier e "bar") u)
         script "line/remove" (fun e u -> musique.RemoveLine (entier e "id") u)

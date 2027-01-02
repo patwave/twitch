@@ -41,7 +41,7 @@ type Music =
       /// Remplace un instrument dans les morceaux à venir (auteur) ; sans son : rend le sien. Sans instrument : rend tous les leurs.
       Swap: string -> (string * string option) option -> unit
       /// Un morceau choisi sur la page de l'heure qui vient (auteur) ; None : il attend déjà
-      AskPiece: string -> string -> string option
+      AskPiece: string -> int -> string -> string option
       /// Annule la dernière chose comprise de cette personne.
       Cancel: string -> Undo.Outcome
       /// Un morceau demandé par son numéro vient de partir (auteur, titre).
@@ -276,12 +276,12 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                     $"@{a.Name} à suivre : {m.Title}.")
 
     /// Un morceau ajouté depuis la page de l'heure qui vient : aux mêmes conditions que « !play ».
-    member _.AjouterMorceau(auteur: Author, movement: string) : Result<string, string> =
+    member _.AjouterMorceau(auteur: Author, movement: string, version: int) : Result<string, string> =
         lock verrou (fun () ->
             let mutable fait = None
             let dit =
                 changer auteur (fun () ->
-                    match music.AskPiece movement auteur.Name with
+                    match music.AskPiece movement version auteur.Name with
                     | Some titre ->
                         dernierChangement <- maintenant ()
                         fait <- Some titre
@@ -333,7 +333,7 @@ let creer (service: Music.Service) (page: string) (stateDir: string) =
           Next = service.Next
           Theme = service.SetTheme
           Swap = (fun par demande -> (match demande with Some(i, son) -> service.Swap(i, son, false, par) | None -> service.SwapNone(false, par)) |> ignore)
-          AskPiece = (fun movement par -> service.AskPiece(movement, par))
+          AskPiece = (fun movement version par -> service.AskPiece(movement, version, par))
           Cancel = service.Cancel
           Started = (fun par titre -> service.Started(par, titre))
           Page = page

@@ -452,10 +452,10 @@ let main args =
                       Choices = fun mouvement ->
                         music.SwapChoices mouvement
                         |> List.map (fun (i, l) -> {| id = i.Id; name = i.Name; choices = l |> List.map (fun c -> {| sound = c.Sound; name = c.Name |}) |}) |> box
-                      AddPiece = fun mouvement qui ->
+                      AddPiece = fun mouvement version qui ->
                         match commandes with
                         | Some c ->
-                            match c.AjouterMorceau({ Name = qui.Login; Follower = true; Moderator = estChef qui; Broadcaster = estLaChaine qui }, mouvement) with
+                            match c.AjouterMorceau({ Name = qui.Login; Follower = true; Moderator = estChef qui; Broadcaster = estLaChaine qui }, mouvement, version) with
                             | Ok _ -> ()
                             | Error pourquoi -> refuserLigne pourquoi
                         | None -> refuserLigne "la musique n'est pas prête."

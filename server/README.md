@@ -99,6 +99,12 @@ Mise en service (le chat doit être connecté sur ce serveur, c'est lui qui conn
 
 Fermer la page sans toucher à la musique : `docker compose stop page`.
 
+### Choisir la version d'un morceau
+
+Sur « L'heure qui vient », « Ajouter un morceau » propose aussi les versions des spectateurs (les 30 dernières de chaque morceau) ; la recherche
+trouve leurs auteurs et leurs mots clés. Mêmes conditions et même délai que `!play`. Une version attend une seule fois ; retirée avant son tour,
+elle est sautée.
+
 ### Télécharger un arrangement
 
 `DOWNLOADS=true` dans `server/.env` : chaque arrangement joué en entier se télécharge en MP3 dans l'atelier pendant 7 jours, pour toute personne

@@ -170,13 +170,29 @@ $('plan').onclose = () => {
 
 // ---- ajouter un morceau
 let morceaux = null;
-function montrerChoix() {
-  const mots = plain($('search').value).split(/\s+/).filter(Boolean);
-  const l = (morceaux || []).filter(m => { const t = plain(m.composer + ' ' + m.title + ' ' + (m.styleWords || '')); return ofStyle($('style'), m) && mots.every(w => t.includes(w)); });
-  $('works').replaceChildren(...(l.length ? l.map(m => el('li', { className: 'piece' }, bouton(el('span', {}, m.title, el('small', {}, `${m.composer}, ${duree(m.seconds)}`)), () => {
+/// Un morceau, tel quel (`a` absent) ou dans la version d'un spectateur.
+function choix(m, titre, detail, a) {
+  return bouton(el('span', {}, titre, el('small', {}, detail)), () => {
     $('pick').close();
-    agir('piece', { movement: m.movement }, `C’est noté : ${m.title}.`)();
-  }))) : [ligne('li', morceaux ? 'Rien trouvé.' : 'Un instant…', 'soft')]));
+    agir('piece', { movement: m.movement, version: a ? a.id : 0 }, `C’est noté : ${m.title}${a ? `, version de ${a.authors.join(', ')}` : ''}.`)();
+  });
+}
+function montrerChoix() {
+  const mots = plain($('search').value).split(/\s+/).filter(Boolean), l = [];
+  for (const m of morceaux || []) {
+    if (!ofStyle($('style'), m)) continue;
+    const nom = plain(m.composer + ' ' + m.title + ' ' + (m.styleWords || '')), trouve = mots.every(w => nom.includes(w));
+    // trouvé par les auteurs ou les mots clés de ses versions : celles-là seules, tout de suite visibles
+    const versions = trouve ? m.versions : m.versions.filter(a => { const t = nom + ' ' + plain([...a.authors, ...a.keywords].join(' ')); return mots.every(w => t.includes(w)); });
+    if (!trouve && !versions.length) continue;
+    const de = `${m.composer}, ${duree(m.seconds)}`, li = el('li', { className: 'piece' });
+    li.append(trouve ? choix(m, m.title, versions.length ? `${de}, version d’origine` : de) : el('p', {}, m.title, el('small', {}, de)));
+    if (versions.length) li.append(el('details', { open: !trouve },
+      el('summary', {}, versions.length > 1 ? `${versions.length} versions de spectateurs` : '1 version de spectateur'),
+      el('ul', {}, ...versions.map(a => el('li', {}, choix(m, `Version de ${a.authors.join(', ')}`, [`n° ${a.id}`, ...a.keywords].join(' · '), a))))));
+    l.push(li);
+  }
+  $('works').replaceChildren(...(l.length ? l : [ligne('li', morceaux ? 'Rien trouvé.' : 'Un instant…', 'soft')]));
 }
 $('search').oninput = $('style').onchange = montrerChoix;
 $('search').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };

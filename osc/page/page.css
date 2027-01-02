@@ -64,6 +64,10 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 #works li.level0 .name { font-family: var(--musique); font-size: 1.2rem; }
 #works .piece button { width: 100%; text-align: left; border: 0; padding: 8px; }
 #works small { display: block; color: var(--doux); }
+#works .piece p { margin: 0; padding: 8px; }
+#works .piece details { margin: 0 0 8px 8px; }
+#works .piece summary { padding: 6px 0; color: var(--doux); font-size: .87rem; cursor: pointer; }
+#works .piece details ul { margin: 0; padding: 0 0 0 10px; list-style: none; border-left: 1px solid var(--trait); }
 .title { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 24px; align-items: start; }
 #pieceTitle { display: block; font: 400 clamp(1.7rem, 4.5vw, 2.5rem)/1.15 var(--musique); text-wrap: balance; }
 #pieceComposer { display: block; margin-top: 6px; font: italic 1.1rem var(--musique); color: var(--doux); }
