@@ -27,4 +27,4 @@ and server/ of this repository, except server/*.patch, which change other
 people's software and follow the license of that software.
 
 Not covered: obs/ and extension/ (see the LICENSE file in their folders),
-synths/ (built on Wright Instruments, MIT License), and emotes/.
+synths/ (MIT License, see synths/LICENSE), and emotes/.

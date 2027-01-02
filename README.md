@@ -35,4 +35,5 @@ Les releases 0.1.0 à 0.2.1 sont restées sur l'ancien dépôt
 
 Le bot et le serveur de musique (`osc/`, `bank/`, `pd/`, `relay/`, `server/`) sont gratuits et réutilisables, même sur une chaîne qui gagne de l'argent.
 Une condition : **aucun LLM ne lit le chat ni n'y répond**, et les versions modifiées gardent la même règle (texte complet : [`LICENSE`](LICENSE)).
-Une partie du code a été écrite avec une IA ; la règle porte sur l'usage dans le chat. Les plugins OBS, l'extension et les synthés ont leur propre licence.
+Une partie du code a été écrite avec une IA ; la règle porte sur l'usage dans le chat. Les plugins OBS et l'extension ont leur propre licence.
+La boîte à rythmes analogique ([`synths/`](synths/)) est sous licence MIT ([`synths/LICENSE`](synths/LICENSE)).
