@@ -58,6 +58,10 @@ let aide = """bank — the stream's music bank
                                 neither the background music nor the chat plays them
   bank release <what>           play them again; a movement is ready as soon as nothing is
                                 missing (played version, license, a sound for each voice)
+  bank orchestrate <what> [--dry-run]
+                                give a sound to each voice that has none, from orchestration.toml: the
+                                instrument named in the score, else the style and the role; says why.
+                                Sounds already in the description stay; --dry-run: write nothing
   bank dump <what> [--score]    MIDI probe: tracks, channels, programs, controllers, meta events
                                 <what>: as for play, or MIDI files
   bank markers <what> [--score] [--tempo]
@@ -335,6 +339,22 @@ let mettreDeCote racine (deCote: bool) (quoi: string list) =
         let etat = if la.Pret then vert "ready" else jaune la.Manque
         printfn "  %3d  %s: %s%s" m.Numero m.Titre (if List.contains m changes then "" else "already ") etat
 
+// ── orchestrate ──────────────────────────────────────────────────────────────────
+
+/// Donne un son aux voix qui n'en ont pas (orchestration.toml), et dit pourquoi celui-là. Rend le nombre de voix restées sans son.
+let orchestrer racine (ecrire: bool) (quoi: string list) =
+    if quoi.IsEmpty then failwith "what? numbers, works or keywords, as for play"
+    let catalogue = Instrumentation.lireCatalogue racine
+    let regles = Orchestration.load racine catalogue.ContainsKey
+    [ for m in designer racine quoi do
+        let choix = Orchestration.plan racine regles catalogue m
+        printfn "  %3d  %s%s" m.Numero m.Titre (if choix.IsEmpty then ": " + vert "every voice already has a sound" else "")
+        for c in choix do
+            printfn "         %-34s %s  %s" (if c.Voice.Instrument = "" then c.Voice.Track else c.Voice.Instrument) (if c.Sound = "" then jaune "no sound" else gras c.Sound) (gris ("(" + c.Why + ")"))
+        if ecrire then Orchestration.write racine m choix
+        choix |> List.filter (fun c -> c.Sound = "") |> List.length ]
+    |> List.sum
+
 // ── doctor ──────────────────────────────────────────────────────────────────────────────────────
 
 let objectif = 2.0 * 3600.0   // deux heures de musique prête avant le premier stream
@@ -482,6 +502,7 @@ let main argv =
                 | [ nom ] -> if Trame.verifier racine nom > 0 then 1 else 0
                 | _ -> eprintfn "bank program [<program>]"; 2
             | "hold" -> mettreDeCote racine true reste; 0
+            | "orchestrate" -> if orchestrer racine (not (List.contains "--dry-run" reste)) (reste |> List.filter ((<>) "--dry-run")) = 0 then 0 else 1
             | "release" -> mettreDeCote racine false reste; 0
             | _ -> eprintfn "unknown command: %s\n\n%s" cmd aide; 2
     with e ->

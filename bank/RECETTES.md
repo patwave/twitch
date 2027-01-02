@@ -131,8 +131,9 @@ En tête :
 `[[voices]]` : une par piste, `track` = le nom de la piste **avec ses deux-points** (`upper:`), `instrument`
 (en français), `sound` (une clé de `[sounds]` de `instrumentation.toml`), `role` (`melody`, `countermelody`,
 `harmony`, `bass`), `pedal = "auto"` et `voicing = "top"` pour un piano, `soloist = true` pour un soliste.
-Piano : `ravel`. Pas de son de guitare ni de voix : **rendre la main** pour le choix (déjà fait : guitare →
-`ravel`).
+Ne pas choisir les sons : `bank orchestrate <quoi>` remplit `sound` pour chaque voix qui n'en a pas, d'après l'instrument
+écrit, sinon le style et le rôle (règles : `orchestration.toml`, dans la banque), et dit pourquoi. Il lit le MIDI : le lancer
+quand les pistes sont nommées. Une voix de batterie reste sans son et le morceau n'est pas prêt : **rendre la main**.
 
 `[[passages]]` : `start`, `end`, `tags`, `intent`, et pour un texte chanté `sonnet` (le vers). Règles :
 - les mesures sont celles de la partition gravée (`events.tsv`, `form.fsx`), jamais calculées depuis des noires ;
