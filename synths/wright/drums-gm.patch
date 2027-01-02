@@ -1,0 +1,74 @@
+diff --git a/crates/drums/src/beat/mod.rs b/crates/drums/src/beat/mod.rs
+index 99cb2aa..3e912ab 100644
+--- a/crates/drums/src/beat/mod.rs
++++ b/crates/drums/src/beat/mod.rs
+@@ -198,9 +198,29 @@ pub const SPEC: Spec = Spec {
+     ..Spec::BASE
+ };
+ 
+-/// The pad that a key plays: 36 to 51 are the sixteen, all others repeat them.
+-pub fn pad_of(key: u8) -> usize {
+-    (key as usize + 12) % PADS
++/// The pad that a key plays, and its shift in semitones: the General MIDI drum map, with the nearest pad for what the kit lacks.
++pub fn pad_of(key: u8) -> (usize, f32) {
++    use beats::*;
++    match key {
++        35 | 36 => (KICK, 0.0),
++        37 | 75..=77 => (RIM, 0.0),
++        38 => (SNARE, 0.0),
++        39 => (CLAP, 0.0),
++        40 => (SNARE2, 0.0),
++        41 => (LOW, -2.0),
++        43 | 64 => (LOW, 0.0),
++        42 | 44 => (HAT, 0.0),
++        45 => (MID, -1.0),
++        47 | 61 | 63 | 66 => (MID, 1.0),
++        46 => (OPEN, 0.0),
++        48 | 62 | 65 => (HIGH, 0.0),
++        50 | 60 => (HIGH, 2.0),
++        49 | 52 | 55 | 57 => (CRASH, 0.0),
++        51 | 53 | 59 => (RIDE, 0.0),
++        56 | 67 | 68 | 80 | 81 => (BELL, 0.0),
++        54 | 58 | 69..=74 | 78 | 79 | 82.. => (SHAKE, 0.0),
++        _ => ((key as usize + 12) % PADS, 0.0),
++    }
+ }
+ 
+ struct Pad {
+@@ -425,8 +445,8 @@ impl Engine for Machine {
+                     }
+                     _ => {}
+                 }
+-                let p = pad_of(key);
+-                self.hit(p, vel, vel > 0.92, 0.0, [0; 4], 0, v);
++                let (p, shift) = pad_of(key);
++                self.hit(p, vel, vel > 0.92, shift, [0; 4], 0, v);
+                 if v.on(P::WRITE) && self.clock.running {
+                     // The window writes it into the pattern: the sound must not wait for tables.
+                     let set = self.set(v, ctx);
+diff --git a/crates/drums/src/drum/mod.rs b/crates/drums/src/drum/mod.rs
+index 3f1ae62..1754155 100644
+--- a/crates/drums/src/drum/mod.rs
++++ b/crates/drums/src/drum/mod.rs
+@@ -297,9 +297,18 @@ pub struct Hit {
+ pub fn map(key: u8, electronic: bool) -> Hit {
+     let h = |piece, art| Hit { piece, art, open: -1.0, soft: 1.0 };
+     let hat = |art, open| Hit { piece: HAT, art, open, soft: 1.0 };
+-    let key = if key >= 60 {
+-        36 + (key - 60) % 24
+-    } else if key < 22 {
++    // General MIDI hand percussion: the nearest piece of the kit.
++    match key {
++        60 | 62 | 65 => return h(TOM, Art::Hit),
++        61 | 63 | 66 => return h(TOM + 1, Art::Hit),
++        64 => return h(TOM + 2, Art::Hit),
++        67 | 68 => return h(COWBELL, Art::Hit),
++        75..=77 => return h(SNARE, Art::Cross),
++        80 | 81 => return h(RIDE, Art::Bell),
++        60.. => return h(TAMBOURINE, Art::Hit),
++        _ => {}
++    }
++    let key = if key < 22 {
+         36 + key % 12
+     } else {
+         key

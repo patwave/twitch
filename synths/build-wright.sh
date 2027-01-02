@@ -5,7 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/wright" && pwd)"
 DEST="${VST3_DIR:-$HOME/Library/Audio/Plug-Ins/VST3}"
-[ $# -gt 0 ] || set -- pipewright ensemblewright wheelwright hammerwright analogwright
+[ $# -gt 0 ] || set -- pipewright ensemblewright wheelwright hammerwright analogwright beatwright drumwright circuitdrums
 cd "$HERE"
 ./fetch.sh
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"

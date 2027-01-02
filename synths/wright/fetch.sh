@@ -3,6 +3,7 @@
 # Lancé par build-wright.sh et server/build-synth.sh ; ne refait rien tant que ni la version ni les correctifs n'ont changé.
 #   ensemble-envelope.patch   Ensemblewright : chute et tenue des cordes, nouvelle attaque des notes répétées. Au repos, les sons d'usine
 #                             sont identiques au bit près (vérifié le 2026-12-30).
+#   drums-gm.patch            Beatwright et Drumwright : les notes de batterie General MIDI, avec l’élément le plus proche pour ce qui manque au kit.
 set -euo pipefail
 cd "$(dirname "$0")"
 URL=https://github.com/diellirexhaj/wright-instruments

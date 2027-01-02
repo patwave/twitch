@@ -16,12 +16,16 @@ ensemblewright = []
 wheelwright = []
 hammerwright = []
 analogwright = []
+beatwright = []
+drumwright = []
+circuitdrums = []
 
 [dependencies]
 wright-core = { path = "source/crates/core" }
 wright-shell = { path = "source/crates/shell" }
 wright-keys = { path = "source/crates/keys" }
 wright-synths = { path = "source/crates/synths" }
+wright-drums = { path = "source/crates/drums" }
 nice-plug = { version = "=0.4.2", default-features = false, features = ["vst3", "editor"] }
 serde_json = "1"
 

@@ -2696,6 +2696,7 @@ dependencies = [
  "nice-plug",
  "serde_json",
  "wright-core",
+ "wright-drums",
  "wright-keys",
  "wright-shell",
  "wright-synths",
@@ -2709,6 +2710,14 @@ dependencies = [
  "hound",
  "rfd",
  "serde_json",
+ "wright-dsp",
+]
+
+[[package]]
+name = "wright-drums"
+version = "0.2.0"
+dependencies = [
+ "wright-core",
  "wright-dsp",
 ]
 

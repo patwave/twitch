@@ -431,3 +431,33 @@ analog-keys = { preset = "Corduroy", name_fr = "Analogique, clavier" }
 analog-clav = { preset = "Basement clav", name_fr = "Analogique, clavinet" }
 analog-pluck = { preset = "Bamboo", name_fr = "Analogique, bambou" }
 analog-bass = { preset = "Velvet hammer", name_fr = "Analogique, basse" }
+
+# ── Les kits de batterie ──
+# [[kit]] : comme [[synth]], sans réglages de son. Leurs rythmes et leur écho, réglés sur un autre tempo, sont éteints (wrightsounds.fsx).
+# Un élément par touche, comme le demande General MIDI (synths/wright/drums-gm.patch). Noms français : osc/page/page.js.
+
+[[kit]]
+id = "drum-machine"
+plugin = "beatwright.vst3"
+
+[kit.sounds]
+kit-round = { preset = "Round corners" }
+kit-house = { preset = "Deep and blue" }
+kit-hip-hop = { preset = "Head nod" }
+kit-chip = { preset = "One coin left" }
+
+[[kit]]
+id = "drum-set"
+plugin = "drumwright.vst3"
+
+[kit.sounds]
+kit-studio = { preset = "Studio kit" }
+kit-jazz = { preset = "Small jazz kit" }
+
+# Notre boîte à rythmes analogique, calculée d'après ses circuits (synths/wright/src/circuit).
+[[kit]]
+id = "circuit-drums"
+plugin = "circuitdrums.vst3"
+
+[kit.sounds]
+kit-analog = { preset = "Circuit kit" }

@@ -27,15 +27,16 @@ type Sound = { Name: string; Preset: string; Set: TomlTable option }
 
 let text (t: TomlTable) key = match t.TryGetValue key with | true, (:? string as s) -> s | _ -> ""
 let synths =
-    [ for t in (Toml.ToModel(File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "synths.toml")))).["synth"] :?> TomlTableArray do
+    let model = Toml.ToModel(File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "synths.toml")))
+    [ for drums, t in [ for key in [ "synth"; "kit" ] do for t in model[key] :?> TomlTableArray do yield key = "kit", t ] do
         let sounds =
             [ for KeyValue(name, s) in t["sounds"] :?> TomlTable do
                 let s = s :?> TomlTable
                 if text s "preset" <> "" then
                     { Name = name; Preset = text s "preset"; Set = (match s.TryGetValue "set" with | true, (:? TomlTable as x) -> Some x | _ -> None) } ]
-        let knobs = [ for k in t["knob"] :?> TomlTableArray do for p in k["params"] :?> TomlArray do (match p with :? TomlArray as p -> string p[0], int (p[1] :?> int64) | _ -> failwith "params") ]
+        let knobs = [ for k in (if drums then TomlTableArray() else t["knob"] :?> TomlTableArray) do for p in k["params"] :?> TomlArray do (match p with :? TomlArray as p -> string p[0], int (p[1] :?> int64) | _ -> failwith "params") ]
         if not sounds.IsEmpty && (only.IsEmpty || List.contains (text t "id") only) then
-            text t "id", text t "plugin", (match t.TryGetValue "lift" with | true, (:? int64 as n) -> float n | _ -> 0.0), sounds, knobs ]
+            text t "id", text t "plugin", (match t.TryGetValue "lift" with | true, (:? int64 as n) -> float n | _ -> 0.0), sounds, knobs, drums ]
 if synths.IsEmpty then failwithf "no such instrument: %s" (String.concat " " only)
 
 /// Paramètres et sons d'usine d'un instrument, tels que son code les donne.
@@ -52,13 +53,15 @@ let factory (plugin: string) =
 let quiet =
     [ "reverb", JsonNode.Parse """{"bool":false}"""; "delay", JsonNode.Parse """{"bool":false}"""
       "room", JsonNode.Parse """{"f32":0.0}"""; "spring", JsonNode.Parse """{"f32":0.0}""" ]
+/// Un kit ne joue que nos notes : ni son propre rythme, ni les notes qu'il enverrait, ni un écho au tempo d'un autre.
+let still = [ "runs", JsonNode.Parse "{\"i32\":0}"; "sends", JsonNode.Parse "{\"bool\":false}"; "echo_level", JsonNode.Parse "{\"f32\":0.0}" ]
 let polyphonic = [ "mode", JsonNode.Parse """{"i32":0}"""; "glide", JsonNode.Parse """{"f32":0.0}""" ]
 
 /// « volume », commun à tous les Wright, va de −60 à 12 dB, enregistré de 0 à 1.
 let setVolume (state: JsonObject) decibels = state["params"].["volume"] <- JsonNode.Parse(sprintf """{"f32":%s}""" (((Math.Clamp(decibels, -60.0, 12.0) + 60.0) / 72.0).ToString Globalization.CultureInfo.InvariantCulture))
 
 let run () =
-    for id, plugin, lift, sounds, knobs in synths do
+    for id, plugin, lift, sounds, knobs, drums in synths do
         let made = factory plugin
         let parameters = made["params"].AsArray() |> Seq.map (fun p -> p["id"].GetValue<string>(), p) |> Map.ofSeq
         for name, index in knobs do
@@ -86,6 +89,7 @@ let run () =
             for KeyValue(name, v) in source["values"].AsObject() do set name v
             for name, v in quiet do set name v
             if id = "analog" then for name, v in polyphonic do set name v
+            if drums then for name, v in still do set name v
             for t in Option.toList s.Set do
                 for KeyValue(name, v) in t do
                     if not (parameters.ContainsKey name) then failwithf "%s: no parameter %s" s.Name name
@@ -113,7 +117,8 @@ let run () =
                     let targets = group |> List.indexed |> List.filter (fun (_, s) -> (s.Name.EndsWith "-bass" || s.Name.EndsWith "-low") = bass) |> List.map fst
                     if not targets.IsEmpty then
                         // trois notes : chez un analogique, deux notes ne se ressemblent pas
-                        [ for note in (if bass then [ 43; 40; 46 ] else [ 60; 55; 64 ]) -> rig.Play targets note 1100 300 |> List.map (fun x -> 10.0 ** (loudest x / 10.0)) ]
+                        // un kit : sa grosse caisse et sa caisse claire
+                        [ for note in (if drums then [ 36; 38 ] elif bass then [ 43; 40; 46 ] else [ 60; 55; 64 ]) -> rig.Play targets note 1100 300 |> List.map (fun x -> 10.0 ** (loudest x / 10.0)) ]
                         |> List.transpose
                         |> List.iter2 (fun b powers ->
                             let heard = 10.0 * log10 (List.average powers)

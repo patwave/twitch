@@ -17,7 +17,7 @@ if [ "${1:-}" = wright ]; then
         apt-get update -qq
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $PACKAGES >/dev/null
         cd /src
-        for NAME in $(sed -n "s/^\([a-z]*wright\) = \[\]/\1/p" Cargo.toml); do
+        for NAME in $(sed -n "s/^\([a-z]*\) = \[\]/\1/p" Cargo.toml); do
             CARGO_TARGET_DIR=/w/target CARGO_HOME=/w/cargo cargo build --release --locked --lib --features "$NAME"
             mkdir -p "/w/out/$NAME.vst3/Contents/aarch64-linux"
             cp /w/target/release/libwright.so "/w/out/$NAME.vst3/Contents/aarch64-linux/$NAME.so"
