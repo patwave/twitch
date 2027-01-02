@@ -31,6 +31,7 @@ bank play 1 --marker A          # seulement la partie A (jusqu'au repère suivan
 bank status                     # à jour, périmé, retouché à la main
 bank run [œuvres] [--force]     # refait ce qui a changé, et seulement ça
 bank doctor                     # sons, événements, versions jouées, points à écouter, durée vers les 2 h
+bank import <fichier.mid> --title … --composer … --license … --source … --style …   # un MIDI libre devient un morceau prêt (bank import help)
 bank orchestrate canon --dry-run # les sons d'un nouveau morceau (orchestration.toml) et pourquoi ; sans --dry-run, les écrit ; un son déjà choisi reste
 bank hold 12                    # met un mouvement de côté : ni la musique de fond ni le chat ne le jouent ; bank release 12 le reprend
                                 # sinon, il est prêt dès qu'il a une version jouée, une licence notée et un son par voix (bank doctor dit ce qui manque)

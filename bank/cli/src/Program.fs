@@ -58,6 +58,13 @@ let aide = """bank — the stream's music bank
                                 neither the background music nor the chat plays them
   bank release <what>           play them again; a movement is ready as soon as nothing is
                                 missing (played version, license, a sound for each voice)
+  bank import <file.mid> --title <t> --composer <c> --license <l> --source <s> --style <name[,name]>
+                                a free MIDI file becomes a piece, ready to play: voices, description
+                                and sounds are made for it. Drums stay in the file, unplayed; no score
+                                is shown. License: CC0, CC BY, CC BY-SA, public domain, or own; it must
+                                cover both the music and the file. --source: the page it comes from
+                                --dry-run    show the voices and their sounds, write nothing
+                                --interpret  play it with our rules instead of the file's own playing
   bank orchestrate <what> [--dry-run]
                                 give a sound to each voice that has none, from orchestration.toml: the
                                 instrument named in the score, else the style and the role; says why.
@@ -339,6 +346,36 @@ let mettreDeCote racine (deCote: bool) (quoi: string list) =
         let etat = if la.Pret then vert "ready" else jaune la.Manque
         printfn "  %3d  %s: %s%s" m.Numero m.Titre (if List.contains m changes then "" else "already ") etat
 
+// ── import ───────────────────────────────────────────────────────────────────────
+
+let private montrerChoix (choix: Orchestration.Choice list) =
+    for c in choix do
+        printfn "         %-34s %s  %s" (if c.Voice.Instrument = "" then c.Voice.Track else c.Voice.Instrument) (if c.Sound = "" then jaune "no sound" else gras c.Sound) (gris ("(" + c.Why + ")"))
+
+/// Importe un fichier MIDI et montre ce qui en a été fait.
+let importer racine (args: string list) =
+    let rec lire (r: Import.Request) = function
+        | "--title" :: v :: s -> lire { r with Title = v } s
+        | "--composer" :: v :: s -> lire { r with Composer = v } s
+        | "--license" :: v :: s -> lire { r with License = v } s
+        | "--source" :: v :: s -> lire { r with Source = v } s
+        | "--style" :: v :: s -> lire { r with Styles = r.Styles @ (v.Split(',', StringSplitOptions.RemoveEmptyEntries ||| StringSplitOptions.TrimEntries) |> List.ofArray) } s
+        | "--interpret" :: s -> lire { r with Interpret = true } s
+        | "--dry-run" :: s -> lire { r with DryRun = true } s
+        | o :: _ when o.StartsWith "--" -> failwithf "unknown option, or value missing: %s" o
+        | f :: s when r.File = "" -> lire { r with File = Path.GetFullPath f } s
+        | f :: _ -> failwithf "one file at a time: %s" f
+        | [] -> r
+    let demande = lire { File = ""; Title = ""; Composer = ""; License = ""; Source = ""; Styles = []; Interpret = false; DryRun = false } args
+    if demande.File = "" then failwith "which MIDI file? (bank import help)"
+    let contenu, choix, m, dossier = Import.run racine demande
+    printfn "\n%s, %s: %d voice(s), %d bars, %s" (gras m.Titre) m.Compositeur contenu.Parts.Length contenu.Bars.Length (Etapes.formatDuree m.Duree)
+    montrerChoix choix
+    if contenu.Drums > 0 then printfn "  %s" (jaune (sprintf "drums: %d hit(s) left out, still in the source file" contenu.Drums))
+    if contenu.Lost > 0 then printfn "  %s" (jaune (sprintf "%d note(s) never released in the file: left out" contenu.Lost))
+    if demande.DryRun then printfn "  dry run: nothing written"
+    else printfn "  %s %s" (if m.Pret then vert "ready:" else jaune ("not ready, " + m.Manque + ":")) (Path.GetRelativePath(racine, dossier))
+
 // ── orchestrate ──────────────────────────────────────────────────────────────────
 
 /// Donne un son aux voix qui n'en ont pas (orchestration.toml), et dit pourquoi celui-là. Rend le nombre de voix restées sans son.
@@ -349,8 +386,7 @@ let orchestrer racine (ecrire: bool) (quoi: string list) =
     [ for m in designer racine quoi do
         let choix = Orchestration.plan racine regles catalogue m
         printfn "  %3d  %s%s" m.Numero m.Titre (if choix.IsEmpty then ": " + vert "every voice already has a sound" else "")
-        for c in choix do
-            printfn "         %-34s %s  %s" (if c.Voice.Instrument = "" then c.Voice.Track else c.Voice.Instrument) (if c.Sound = "" then jaune "no sound" else gras c.Sound) (gris ("(" + c.Why + ")"))
+        montrerChoix choix
         if ecrire then Orchestration.write racine m choix
         choix |> List.filter (fun c -> c.Sound = "") |> List.length ]
     |> List.sum
@@ -377,7 +413,7 @@ let doctor racine =
 
 /// bank scores : les partitions gravées, une version par mouvement, dans un dossier à copier sur le serveur.
 let exporterPartitions racine graver (cible: string) (quoi: string list) =
-    let mouvements = if quoi.IsEmpty then Doctor.mouvementsDe racine else designer racine quoi
+    let mouvements = (if quoi.IsEmpty then Doctor.mouvementsDe racine else designer racine quoi) |> List.filter (fun m -> MidiImport.hasScore m.Mid)
     Directory.CreateDirectory cible |> ignore
     let faits = mouvements |> List.map (fun m -> m, Player.exporterPartition graver cible m.Mid)
     let combien e = faits |> List.filter (fun (_, (_, x)) -> x = e) |> List.length
@@ -460,6 +496,7 @@ let main argv =
             designer (racine banqueOpt) quoi
             |> List.map (fun m ->
                 printfn "  %3d  %s" m.Numero m.Titre
+                if not (MidiImport.hasScore m.Mid) then failwith "imported from a MIDI file: no score to engrave"
                 Etapes.lancer ([ script "score.fsx"; m.Oeuvre.Dossier; Path.GetFileName m.Mid ] @ opts))
             |> List.fold max 0
         | [ "scores" ] -> aideDe "scores" |> ignore; 2
@@ -502,6 +539,7 @@ let main argv =
                 | [ nom ] -> if Trame.verifier racine nom > 0 then 1 else 0
                 | _ -> eprintfn "bank program [<program>]"; 2
             | "hold" -> mettreDeCote racine true reste; 0
+            | "import" -> importer racine reste; 0
             | "orchestrate" -> if orchestrer racine (not (List.contains "--dry-run" reste)) (reste |> List.filter ((<>) "--dry-run")) = 0 then 0 else 1
             | "release" -> mettreDeCote racine false reste; 0
             | _ -> eprintfn "unknown command: %s\n\n%s" cmd aide; 2

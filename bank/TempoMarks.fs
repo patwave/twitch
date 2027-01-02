@@ -29,6 +29,12 @@ let private corrections (toml: TomlTable) =
                 yield int (Interpretation.nombre c "bar"), (if c.ContainsKey "beat" then Interpretation.nombre c "beat" else 1.0) ]
     | _ -> []
 
+/// as_played = true : un MIDI importé, dont le jeu reste celui du fichier.
+let telQueJoue (mid: string) =
+    File.Exists(descriptif mid) && (match Tomlyn.Toml.ToModel(File.ReadAllText(descriptif mid)).TryGetValue "as_played" with | true, (:? bool as b) -> b | _ -> false)
+/// … et ses tempos aussi : trop nombreux pour être écrits dans le descriptif.
+let gardeCeuxDuFichier (mid: string) = telQueJoue mid && (corrections (Tomlyn.Toml.ToModel(File.ReadAllText(descriptif mid)))).IsEmpty
+
 let private proche (a: float) (b: float) = abs (a - b) < 0.01
 
 /// Chiffrage écrit et battue à un tick : la battue d'une mesure de cadence reste celle de la partition (tempo.fsx).
@@ -180,6 +186,7 @@ let ecrire (texte: string) (changements: (int * float * float option) list) =
 /// Enregistre ces tempos dans le mouvement, puis refait sa version jouée (coups d'archet compris). Relu ensuite : au moindre écart, rien n'a changé.
 let enregistrer (racine: string) (mid: string) (changements: (int * float * float option) list) (rejouer: unit -> unit) =
     if changements.IsEmpty then failwith "no tempo to keep"
+    if gardeCeuxDuFichier mid then failwith "this piece keeps the tempo played in its MIDI file: only its overall speed can change"
     let derniere = derniereMesure mid
     let f = Midi.lire (jouee mid)
     let debuts = Excerpt.barStarts (jouee mid) f

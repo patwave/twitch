@@ -69,6 +69,23 @@ une fois (ou `count` fois, pour un passage recopié tel quel à la reprise). Une
 Pour écrire un `before` sur plusieurs lignes, générer le JSON par un petit script F# (`System.Text.Json`) plutôt
 qu'à la main : un `\n` tapé dans le shell se confond avec le `\n` de `\new`.
 
+## 3 bis. Importer un simple fichier MIDI
+
+Pour la musique récente, sans partition LilyPond. D'abord **lire la page d'origine** : la licence doit couvrir la musique et le fichier
+(une reprise d'un tube, d'un thème de jeu ou de film n'est jamais libre, même si la page l'affirme). Dans le doute, **rendre la main**.
+
+```sh
+bank import <fichier.mid> --title "…" --composer "…" --license "CC BY 4.0" --source "<adresse de la page>" --style synthwave --dry-run
+```
+
+`--dry-run` montre les voix, leurs rôles et leurs sons ; sans lui, le morceau est écrit dans `pieces/<Auteur>/<Titre>/`, prêt à jouer.
+Le fichier d'origine reste dans `source/` ; `bank run` refait le reste à partir de lui et du descriptif.
+
+- Le jeu du fichier (nuances, longueurs, pédale, pitch bend) est gardé : `as_played = true`. `--interpret` applique nos règles à la place, pour
+  un fichier tout plat. Jusqu'à douze tempos, écrits sur un temps, vont en `[[tempo]]` et se changent au dock ; au-delà, ceux du fichier restent.
+- La batterie (canal 10) n'est pas jouée. Les mesures vides du début sont retirées. Quinze voix au plus.
+- Pas de partition à l'écran. Description, tags, humeur et passages restent à écrire (section 6).
+
 ## 4. Écart avec la référence Mutopia
 
 On classe d'abord :

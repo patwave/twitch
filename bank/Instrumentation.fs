@@ -762,7 +762,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
         let tableSolo (v: TomlTable) (s: TomlTable) =
             let t = TomlTable()
             t["track"] <- v["track"]
-            t["instrument"] <- v["instrument"]
+            match v.TryGetValue "instrument" with | true, x -> t["instrument"] <- x | _ -> ()
             for k in [ "sound"; "volume"; "level"; "synth"; "place"; "hall"; "echo"; "echo_type"; "echo_time"; "echo_feedback"; "echo_mix"; "play" ] do match s.TryGetValue k with | true, x -> t[k] <- x | _ -> ()
             t
         let lireVoix (v: TomlTable) =
@@ -982,7 +982,7 @@ let voixAvecParties (sons: Map<string, string>) (reglees: string list) (racineBa
                 | true, x -> failwithf "%s: voice %s: synth %O, expected { %s } on a plugin sound" (Path.GetFileName descriptif) piste x (String.concat "?, " connues + "?")
                 | _ -> None
             let jumeau = canaux.TryFind piste |> Option.bind snd |> Option.map ((+) 1)
-            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = string v["instrument"]; Son = son; Rendu = rendu; Volume = volume; Place = place; Gain = gain; Tone = tone; Echo = echo; EchoType = typeEcho; EchoTime = dureeEcho; EchoFeedback = pourcent "echo_feedback" echoFeedbackMax echoFeedbackDefaut; EchoMix = pourcent "echo_mix" 100 echoMixDefaut; Solo = None; Partie = None }
+            { Piste = piste; Canal = canal; Jumeau = jumeau; Nom = (match v.TryGetValue "instrument" with | true, x -> string x | _ -> piste.TrimEnd ':'); Son = son; Rendu = rendu; Volume = volume; Place = place; Gain = gain; Tone = tone; Echo = echo; EchoType = typeEcho; EchoTime = dureeEcho; EchoFeedback = pourcent "echo_feedback" echoFeedbackMax echoFeedbackDefaut; EchoMix = pourcent "echo_mix" 100 echoMixDefaut; Solo = None; Partie = None }
         [ for v in voix -> lireVoix v ]
         |> fun base' ->
             // une voix de plus par pupitre qui a des solos, sur un canal libre (le 10 reste aux percussions), après les autres

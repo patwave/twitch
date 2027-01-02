@@ -18,6 +18,9 @@ let lancer (arguments: string list) =
 // ── Entrées et sorties ──────────────────────────────────────────────────────────────────────────
 
 let entreesConstruire (racine: string) (o: Oeuvre) =
+    match MidiImport.source o.Dossier with
+    | Some(fichier, _) -> [ fichier; Path.Combine(o.Dossier, "build.json") ]   // importée d'un MIDI : pas de partition
+    | None ->
     [ yield! Directory.GetFiles(Path.Combine(o.Dossier, "source"))
       yield Path.Combine(o.Dossier, "corrections.patch")
       yield Path.Combine(o.Dossier, "build.json")
@@ -50,8 +53,10 @@ let etatInterpreter racine mid traces =
 
 /// Reconstruit une œuvre (MIDI et événements écrits dans la banque) et note ses empreintes.
 let construire racine (o: Oeuvre) =
-    let code = lancer [ script "build.fsx"; o.Dossier; "--write" ]
-    if code <> 0 then failwithf "%s: build failed" o.Nom
+    if (MidiImport.source o.Dossier).IsSome then MidiImport.build o.Dossier
+    else
+        let code = lancer [ script "build.fsx"; o.Dossier; "--write" ]
+        if code <> 0 then failwithf "%s: build failed" o.Nom
     Empreintes.lire o.Dossier
     |> fun t -> Empreintes.tracer t "build" (entreesConstruire racine o) (sortiesConstruire o)
     |> Empreintes.ecrire o.Dossier
@@ -129,10 +134,23 @@ let private interpreterAvecReglages racine (mid: string) =
         finally
             Directory.Delete(tmp, true)
 
+/// Le jeu du fichier importé (as_played = true) : seuls les tempos du descriptif s'appliquent. Sans [[tempo]], ceux du fichier restent, au
+/// tempo_scale près.
+let private garderLeJeu (mid: string) =
+    if TempoMarks.gardeCeuxDuFichier mid then
+        let echelle = Instrumentation.lireEchelleTempo mid
+        let f = Midi.lire mid
+        let allure (h: Midi.Horodate) =
+            match h.Ev with
+            | Midi.Meta(0x51, d) -> { h with Ev = Midi.tempoMeta (6e7 / float ((int d[0] <<< 16) ||| (int d[1] <<< 8) ||| int d[2]) * echelle) }
+            | _ -> h
+        Midi.ecrire (joue mid) { f with Pistes = f.Pistes |> List.map (fun p -> { p with Evenements = p.Evenements |> List.map allure }) }
+    else Interpret.run [| mid; "--skip"; "dynamics,phrase,ornaments,pedal" |]
+
 /// Interprète un mouvement et note ses empreintes.
 let interpreter racine (o: Oeuvre) (mid: string) =
     // dans le processus de la CLI (Interpret.fs compilé) : plus de dotnet fsi par étape
-    try interpreterAvecReglages racine mid
+    try (if TempoMarks.telQueJoue mid then garderLeJeu mid else interpreterAvecReglages racine mid)
     with e -> failwithf "%s: interpretation failed: %s" (Path.GetFileName mid) e.Message
     // tempo_scale lu au moment où la version jouée est faite, noté avec ses empreintes (voir bank play)
     let echelle = try Instrumentation.lireEchelleTempo mid with _ -> 1.0

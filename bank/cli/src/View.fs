@@ -529,7 +529,7 @@ let private enCours = Collections.Generic.HashSet<string>()   // dossiers en cou
 
 /// Grave un mouvement s'il ne l'est pas déjà et que personne ne le grave ; puis le montre si la page l'attendait.
 let private graverUne (scoreFsx: string) (partition: string) (dossier: string) =
-    if (pagesDe dossier).IsEmpty && lock enCours (fun () -> enCours.Add dossier) then
+    if Banque.MidiImport.hasScore partition && (pagesDe dossier).IsEmpty && lock enCours (fun () -> enCours.Add dossier) then
         try
             printfn "engraving the score of %s…" (Path.GetFileNameWithoutExtension partition)
             try graver scoreFsx partition dossier with e -> eprintfn "score view: %s" e.Message
@@ -555,9 +555,9 @@ let private graveurDeFond =
 /// OBS pendant un stream).
 let mutable gravure = true
 
-/// La partition de ce mouvement est-elle déjà gravée ?
+/// La partition de ce mouvement est-elle déjà gravée ? Un MIDI importé n'en a pas : rien à attendre.
 let estGrave (scoreFsx: string) (outils: string list) (partition: string) =
-    not (pagesDe (dossierDe scoreFsx outils partition)).IsEmpty
+    not (Banque.MidiImport.hasScore partition) || not (pagesDe (dossierDe scoreFsx outils partition)).IsEmpty
 
 /// Une partition copiée par exporter : faite, déjà à jour, ou pas gravée.
 type Export = Copiee | DejaLa | Manquante
@@ -587,7 +587,7 @@ let graverDavance (scoreFsx: string) (outils: string list) (partitions: string l
         graveurDeFond.Force()
         for p in partitions do
             let dossier = dossierDe scoreFsx outils p
-            if (pagesDe dossier).IsEmpty then fond.Add((scoreFsx, p, dossier))
+            if Banque.MidiImport.hasScore p && (pagesDe dossier).IsEmpty then fond.Add((scoreFsx, p, dossier))
 
 /// Affiche un mouvement sans attendre sa gravure : pages en cache, sinon gravure lancée tout de suite à côté et
 /// page « en cours de gravure » jusqu'à ce qu'elle soit faite (la lecture, elle, part tout de suite).
@@ -595,12 +595,13 @@ let afficherSansAttendre (scoreFsx: string) (outils: string list) (partition: st
     let dossier = dossierDe scoreFsx outils partition
     let pages = pagesDe dossier
     let titre = Banque.Doctor.enTete partition
+    let aGraver = pages.IsEmpty && gravure && Banque.MidiImport.hasScore partition
     lock verrou (fun () ->
         etat <- { etat with
                     Id = Path.GetFileName dossier + (if pages.IsEmpty then "-pending" else "")
-                    Titre = titre; Dossier = dossier; Pages = pages; Attente = pages.IsEmpty && gravure
+                    Titre = titre; Dossier = dossier; Pages = pages; Attente = aGraver
                     Mesure = -1; Fraction = 0.0; Pause = false })
-    if pages.IsEmpty && gravure then
+    if aGraver then
         Threading.Thread((fun () -> graverUne scoreFsx partition dossier), IsBackground = true).Start()
 
 /// Le mouvement affiché.
@@ -636,11 +637,12 @@ let private aLire (fichier: string) =
             | Some(scoreFsx, outils, partition) ->
                 let dossier = dossierDe scoreFsx outils partition
                 let pages = pagesDe dossier
-                if pages.IsEmpty && gravure && gravuresDemandees.TryAdd(dossier, true) then
+                let aGraver = pages.IsEmpty && gravure && Banque.MidiImport.hasScore partition
+                if aGraver && gravuresDemandees.TryAdd(dossier, true) then
                     Threading.Thread((fun () ->
                         graverUne scoreFsx partition dossier
                         gravuresDemandees[dossier] <- false), IsBackground = true).Start()
-                let attente = pages.IsEmpty && gravure && gravuresDemandees[dossier]
+                let attente = aGraver && gravuresDemandees[dossier]
                 let e = { vide with Id = Path.GetFileName dossier + (if attente then "-pending" elif pages.IsEmpty then "-none" else "")
                                     Titre = Banque.Doctor.enTete partition; Dossier = dossier; Pages = pages; Attente = attente }
                 lus[fichier] <- (DateTime.Now, e)
