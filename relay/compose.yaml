@@ -16,6 +16,8 @@ services:
       SCORE_DIR: /score
       # la position vient du serveur de musique (server/), sur son port déjà réservé à cette machine
       SCORE_URL: http://127.0.0.1:3000/api/music/score
+      # le son arrive au relais après la position : la réserve d'une seconde de Pd (-audiobuf 1000, server/music.sh), mesuré le 2027-01-02
+      SCORE_DELAY_MS: 950
     volumes:
       - ./score:/score:ro
       - ./loop:/loop:ro

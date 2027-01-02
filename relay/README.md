@@ -252,7 +252,7 @@ Variables de `.env` (valeurs par défaut entre parenthèses) :
 | `MUSIC_DELAY_MS` | retard du son de Pd du serveur, en plus du décalage du direct : encodage d’OBS et transport SRT, pour qu’il tombe à la même mesure que le son du Mac ; à peu près la latence SRT d’OBS (2000 pour `latency=2000000`) ; valeur de départ, voir `MUSIC_DELAY_FILE` (0) |
 | `SCORE_DIR` | dossier des images préparées par `bank/scoreframes.fsx` ; vide = la boucle seule (vide) |
 | `SCORE_URL`, `MUSIC_URL` | page de la partition et serveur de musique (`http://127.0.0.1:9180`, `http://127.0.0.1:3000`) |
-| `SCORE_DELAY_MS` | temps que met le son de Pd à arriver au relais (150) |
+| `SCORE_DELAY_MS` | temps que met le son de Pd à arriver au relais (150 ; 950 dans `compose.yaml`, à cause de la réserve d'une seconde de Pd, `-audiobuf` dans `server/music.sh` : changer l'une demande de remesurer l'autre) |
 | `MUSIC_DELAY_FILE` | fichier relu chaque seconde qui remplace `MUSIC_DELAY_MS` en marche, sans redémarrer (défaut `/state/music-delay-ms`, monté depuis `./state` ; écrit par le dock du Mac par SSH). En direct, la valeur est posée tout de suite (son de Pd muet) ; pendant le secours, au retour suivant au direct |
 
 ## Points à surveiller

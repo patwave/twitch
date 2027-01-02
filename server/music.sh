@@ -40,9 +40,10 @@ done
 jack_connect pd:output_1 relay:input_1
 jack_connect pd:output_2 relay:input_2
 
-# le fil principal de Pd (celui qui calcule le son) en temps réel, sous JACK (70) et ses clients (65) : Pd ne
-# le fait pas lui-même sans pd-watchdog, absent du paquet ; le noyau garde 5 % du temps aux autres tâches
-chrt -f -p 60 "$PD" || echo "music: no real-time priority for Pd" >&2
+# le fil principal de Pd (celui qui calcule le son) en temps réel : Pd ne le fait pas lui-même sans pd-watchdog, absent du
+# paquet ; le noyau garde 5 % du temps aux autres tâches. À 92, comme les fils de calcul de vstplugin~ : ils partagent un verrou à
+# attente active, et plus bas qu'eux, Pd interrompu en le tenant ne repartait jamais (ils occupaient les deux cœurs à l'attendre)
+chrt -f -p 92 "$PD" || echo "music: no real-time priority for Pd" >&2
 
 cd /srv/brain && ./TwitchOsc &
 
