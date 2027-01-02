@@ -87,7 +87,11 @@ type ArrangementView =
       Plays: int
       /// Tempo gardé avec lui, en %
       Speed: int
-      Queued: bool }
+      Queued: bool
+      /// L'orchestration par défaut d'avant (Arrangements.Before)
+      Before: bool
+      /// Envoyé par un spectateur : il reste à lui
+      Viewer: bool }
 
 /// Intentions de jeu d'une voix (`play` du descriptif), en % de la note, telles que le son choisi les joue sans réglage ; leurs limites en ms.
 type Playing = { SlurOnset: int; SlurGap: int; RepeatGap: int; RiseMs: int; FallMs: int; Max: int }
@@ -1488,10 +1492,10 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         let noms = Doctor.mouvementsDe racine |> List.map (fun m -> cle m.Mid, m.Titre) |> Map.ofList
         let file = arrangements.Queue
         let vues =
-            arrangements.All() |> List.choose (fun a ->
+            arrangements.Listed() |> List.choose (fun a ->
                 noms.TryFind a.Movement |> Option.map (fun titre ->
                     { Id = a.Id; Movement = a.Movement; Title = titre; Signature = arrangements.Signature a; Credits = arrangements.Credits a; Authors = a.Authors
-                      From = a.From; Changes = a.Changes; Keywords = a.Keywords; Created = a.Created; Plays = a.Plays; Speed = a.Speed; Queued = List.contains a.Id file }))
+                      From = a.From; Changes = a.Changes; Keywords = a.Keywords; Created = a.Created; Plays = a.Plays; Speed = a.Speed; Queued = List.contains a.Id file; Before = a.Before; Viewer = a.Owner <> "" }))
         {| items = vues
            // l'essai en cours, à part : null s'il n'y en a pas
            trial = (arrangements.Trial |> Option.map (fun e -> box {| id = e.Id; movement = e.Movement; from = e.From |}) |> Option.toObj)
@@ -1710,7 +1714,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                       Group = (if synthe then (nomsPlugins.TryFind r.Vst |> Option.defaultWith (fun () -> IO.Path.GetFileNameWithoutExtension r.Vst)) + (if categorie = "" then "" else " · " + categorie) else r.Famille)
                       Tags = tags; Mono = SynthTone.monophonique r; Synth = SynthTone.modele r; Lowest = bas; Highest = haut })
             let passages = Instrumentation.passagesDe fichier |> List.map (fun (mesures, repere) -> {| bars = mesures; mark = repere |})
-            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); canMakeDefault = this.BanqueDeTravail; orchestratedBy = m.Orchestrateurs; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous
+            {| movement = mvt; title = m.Titre; arrangement = (match version with Some a -> a.Id | None -> 0); orchestratedBy = m.Orchestrateurs; voices = voix; sounds = sons; families = Instrumentation.familles; passages = passages; synths = SynthKnobs.tous
                copied = (match orchestrationCopiee with Some(titre, _) -> titre | None -> "") |}
 
     /// Retient l'orchestration de cette version : pour chaque voix, son son et ses réglages tels qu'on les entend, sans les passages réglés à part.
@@ -2635,7 +2639,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     /// pour garder les sons et le mixage qu'elles avaient.
     member private this.EcrireDansLeMorceau(m: Doctor.Mouvement, version: Arrangements.Arrangement) =
         let autres =
-            (arrangements.All() @ Option.toList arrangements.Trial)
+            (arrangements.Listed() @ Option.toList arrangements.Trial)
             |> List.filter (fun a -> a.Movement = version.Movement && (a.Id <> version.Id || a.Owner <> ""))
         let avant = autres |> List.map (fun a -> a.Id, this.Voices(a.Movement, a.Id).voices)
         if (autres |> List.exists (fun a -> a.Id <> version.Id)) && this.Voices(version.Movement, version.Id).voices |> List.exists (fun v -> v.Removable) then
@@ -2662,18 +2666,41 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         entendu <- relire entendu
         prepare <- relire prepare
 
+    member private _.PeutEtreParDefaut(version: Arrangements.Arrangement) =
+        if version.Speed <> 100 then failwith "this version changes the tempo: a tempo is set in the piece itself, in Practice"
+    /// Une orchestration d'avant qui revient retrouve ses seuls auteurs.
+    member private _.AuteursParDefaut(version: Arrangements.Arrangement, m: Doctor.Mouvement) =
+        if version.Before then version.Authors else Arrangements.auteursDuDefaut (arrangements.Credits version) m.Orchestrateurs
+
+    /// Ce qu'il faut à un autre poste pour écrire cette version dans sa copie de la banque (Bank.fs).
+    member this.DefaultDraft(id: int) : Arrangements.Draft =
+        let version = match arrangements.Find id with Some a -> a | None -> failwith "this version no longer exists"
+        this.PeutEtreParDefaut version
+        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = version.Movement) with
+        | Some m -> { Movement = version.Movement; Sounds = version.Sounds; Mix = version.Mix; Authors = this.AuteursParDefaut(version, m); Sheet = Hold.trace m }
+        | None -> failwithf "no movement %s in the bank" version.Movement
+    member _.Sheet(movement: string) =
+        match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = movement) with
+        | Some m -> {| sheet = Hold.trace m |}
+        | None -> failwithf "no movement %s in the bank" movement
+
     /// Cette version (ou cet essai) devient l'orchestration par défaut du morceau ; ses auteurs restent cités. Faite au dock, elle n'a plus
-    /// lieu d'être et s'en va ; celle d'un spectateur reste à lui.
-    member this.MakeDefault(id: int) =
+    /// lieu d'être et s'en va ; celle d'un spectateur reste à lui. L'orchestration d'avant reste au dock, pour y revenir.
+    /// `attendu` : la trace du morceau sur le poste où l'on travaille (Bank.fs), qui vient d'écrire la même chose dans sa banque ; "" : c'est ici.
+    member this.MakeDefault(id: int, attendu: string) =
         let version = match arrangements.Find id with Some a -> a | None -> failwith "this version no longer exists"
         match Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = version.Movement) with
-        | Some m when this.BanqueDeTravail ->
-            if version.Speed <> 100 then failwith "this version changes the tempo: a tempo is set in the piece itself, in Practice"
+        | Some m when attendu <> "" && attendu <> Hold.trace m -> failwith "this piece has just changed on the server: try again"
+        | Some m when attendu <> "" || this.BanqueDeTravail ->
+            this.PeutEtreParDefaut version
             let ici = etat.Playing && (mouvementJoue |> Option.exists (fun x -> cle x.Mid = version.Movement))
             let sonnait = entendu |> Option.exists (fun a -> a.Id = id)
             let original = ici && entendu.IsNone
-            let auteurs = Arrangements.auteursDuDefaut (arrangements.Credits version) m.Orchestrateurs
-            this.EcrireDansLeMorceau(m, version)
+            let auteurs = this.AuteursParDefaut(version, m)
+            // des passages réglés à part vaudraient aussi pour elle : elle ne peut pas être gardée telle quelle
+            let avant = if this.Voices(version.Movement, id).voices |> List.exists (fun v -> v.Removable) then None else Some(arrangements.KeepBefore(version.Movement, m.Orchestrateurs))
+            (try this.EcrireDansLeMorceau(m, version)
+             with _ -> avant |> Option.iter arrangements.Remove; reraise ())
             Hold.signer m auteurs
             if sonnait || original then mouvementJoue <- Doctor.mouvementsDe racine |> List.tryFind (fun x -> x.Mid = m.Mid) |> Option.orElse mouvementJoue
             if version.Owner = "" then
@@ -2686,6 +2713,13 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             arrangementsChanges ()
             // ce qui joue relit le morceau
             if (original || sonnait && version.Owner = "") && not etat.Paused && not etat.Mixing then this.SwitchArrangement 0
+            printfn "music: A%d is now the default of %s" id version.Movement
+            annoncer (
+                if version.Before then $"{m.Titre} retrouve son orchestration d'avant."
+                else
+                    match List.truncate 2 (List.rev version.Authors) with
+                    | [] -> $"Nouvelle orchestration de départ : {m.Titre}."
+                    | noms -> let noms = String.Join(" et ", List.rev noms) in $"La version de {noms} devient celle du morceau : {m.Titre}.")
             this.Voices(version.Movement, 0)
         | Some _ -> failwith "the bank is not on this machine: the default orchestration cannot be changed here"
         | None -> failwithf "no movement %s in the bank" version.Movement

@@ -33,7 +33,11 @@ type Arrangement =
       Plays: int
       LastPlayed: DateTime
       Removed: bool
-      Owner: string }               // compte Twitch qui l'a envoyé depuis la page (Page.fs) : il passe devant les autres ; "" : fait au dock
+      Owner: string                 // compte Twitch qui l'a envoyé depuis la page (Page.fs) : il passe devant les autres ; "" : fait au dock
+      Before: bool }                // l'orchestration par défaut d'avant, gardée pour y revenir : au dock seulement, ni jouée d'elle-même ni proposée
+
+/// Une version à écrire dans un morceau, telle que le cerveau la donne. Authors : ceux que citera le morceau ; Sheet : sa trace là-bas (Hold.trace).
+type Draft = { Movement: string; Sounds: Map<string, string>; Mix: Map<string, Dosage>; Authors: string list; Sheet: string }
 
 /// Ce qu'on change d'une voix.
 type Quoi =
@@ -112,8 +116,10 @@ type Registre(chemin: string) =
             let envoyes = queue |> List.takeWhile (fun x -> de x <> "")
             envoyes @ [ id ] @ List.skip envoyes.Length queue, false
 
-    /// Tous ceux qu'on peut jouer, le plus récent d'abord.
-    member _.All() = f.Items |> List.filter (fun a -> not a.Removed) |> List.sortByDescending (fun a -> a.Id)
+    /// Ceux que montre le dock, orchestrations d'avant comprises, le plus récent d'abord.
+    member _.Listed() = f.Items |> List.filter (fun a -> not a.Removed) |> List.sortByDescending (fun a -> a.Id)
+    /// Tous ceux qu'on peut demander ou jouer de soi-même, le plus récent d'abord.
+    member this.All() = this.Listed() |> List.filter (fun a -> not a.Before)
     /// Essai compris.
     member _.Find id = if estEssai id then essai |> Option.filter (fun a -> a.Id = id) else trouver id |> Option.filter (fun a -> not a.Removed)
     member _.Trial = essai
@@ -128,7 +134,9 @@ type Registre(chemin: string) =
     /// Signature courte, de taille à peu près fixe : ses auteurs (deux au plus), l'auteur de l'origine, et combien d'autres.
     /// Vide pour un essai : il n'est pas signé.
     member this.Signature(a: Arrangement) =
-        if estEssai a.Id then "" else
+        if estEssai a.Id then ""
+        elif a.Before then signatureDe a.Authors
+        else
         let ici = List.rev a.Authors |> List.truncate 2 |> List.rev
         let origine =
             trouver a.From |> Option.bind (fun o -> List.tryLast o.Authors)
@@ -178,7 +186,7 @@ type Registre(chemin: string) =
                     essaiAttend <- false
                     essai <-
                         Some { Id = essais; Movement = movement; Sounds = fst apres; Mix = snd apres; Speed = (match origine with Some o -> o.Speed | None -> 100); Authors = []; From = base'; Changes = [ changement ]
-                               Keywords = (match origine with Some o -> o.Keywords | None -> []); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = "" }
+                               Keywords = (match origine with Some o -> o.Keywords | None -> []); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = ""; Before = false }
                     essai)
 
     /// Garde l'essai : un arrangement signé, enregistré, qui entre dans la playlist (sauf si on l'entend ou s'il se prépare déjà, `playing`).
@@ -195,6 +203,16 @@ type Registre(chemin: string) =
                 essaiAttend <- false
                 a
             | _ -> failwith "nothing to keep: this trial no longer exists")
+
+    /// Garde l'orchestration par défaut qu'on va remplacer, avec ses auteurs. Vide pour l'instant, comme le morceau : ses sons lui viennent quand le
+    /// descriptif change (Rebase).
+    member _.KeepBefore(movement: string, auteurs: string list) =
+        lock verrou (fun () ->
+            let a =
+                { Id = f.Next; Movement = movement; Sounds = Map.empty; Mix = Map.empty; Speed = 100; Authors = auteurs; From = 0; Changes = []; Keywords = []
+                  Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = ""; Before = true }
+            ecrire { f with Next = f.Next + 1; Items = f.Items @ [ a ] }
+            a.Id)
 
     /// L'essai est devenu le morceau lui-même (écrit dans son descriptif) : il n'y a plus rien à garder.
     member _.DropTrial(id: int) =
@@ -225,7 +243,7 @@ type Registre(chemin: string) =
                 @ (ote (snd depart) mix |> List.map (fun v -> changement v "" (Some(mix.TryFind v |> Option.defaultValue dosageNeutre))))
             let a =
                 { Id = f.Next; Movement = movement; Sounds = sounds; Mix = mix; Speed = speed; Authors = [ author ]; From = base'; Changes = changements
-                  Keywords = (match origine with Some o when keywords.IsEmpty -> o.Keywords | _ -> keywords); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = owner }
+                  Keywords = (match origine with Some o when keywords.IsEmpty -> o.Keywords | _ -> keywords); Created = DateTime.UtcNow; Plays = 0; LastPlayed = DateTime.MinValue; Removed = false; Owner = owner; Before = false }
             let file, avant =
                 if queued then enFile a.Id owner (if swap && (match trouver base' with Some o -> o.Owner <> owner | None -> true) then f.Queue |> List.filter ((<>) base') else f.Queue)
                 else (f.Queue |> List.map (fun x -> if swap && x = base' then a.Id else x)), false

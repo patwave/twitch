@@ -41,3 +41,9 @@ let appliquer (deCote: bool) (choisis: Doctor.Mouvement list) =
 let signer (m: Doctor.Mouvement) (auteurs: string list) =
     let citer (s: string) = "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
     ecrireCle (descriptif m.Mid) "orchestrated_by" (if auteurs.IsEmpty then None else Some("[" + String.Join(", ", auteurs |> List.map citer) + "]"))
+
+/// Ce qui fait entendre ce mouvement, sur ce poste : son descriptif et sa version jouée, à l'octet près. Deux copies de la banque se comparent ainsi.
+let trace (m: Doctor.Mouvement) =
+    use h = Security.Cryptography.IncrementalHash.CreateHash Security.Cryptography.HashAlgorithmName.SHA256
+    for f in [ descriptif m.Mid; joue m.Mid ] do h.AppendData(if File.Exists f then File.ReadAllBytes f else [||])
+    Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant()

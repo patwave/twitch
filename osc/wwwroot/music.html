@@ -509,6 +509,8 @@ const arrangement = id => arrangements.find(a => a.id === id);
 const shortTitle = t => t.split(' — ').pop();
 
 // Toutes les versions gardées, rangées par morceau.
+// une orchestration par défaut d'avant se reconnaît à l'heure où elle a été remplacée
+const versionName = a => !a.before ? a.signature : ['Before ' + new Date(a.created).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), a.signature].filter(Boolean).join(' · ');
 let versionsKey = '';
 function renderVersions() {
   $('versions').hidden = !arrangements.length;
@@ -519,7 +521,7 @@ function renderVersions() {
   for (const a of arrangements) { if (!pieces.has(a.movement)) pieces.set(a.movement, []); pieces.get(a.movement).push(a); }
   $('versioncount').textContent = `${arrangements.length} in ${pieces.size} piece${pieces.size > 1 ? 's' : ''}`;
   $('versionlist').innerHTML = [...pieces.values()].sort((a, b) => a[0].title.localeCompare(b[0].title)).map(own => `<div class="piece">${esc(own[0].title)}</div>` +
-    own.sort((a, b) => a.id - b.id).map(a => `<div class="line${a.id === shown ? ' shown' : ''}" data-version="${a.id}"><span>A${a.id} <span class="signature">${esc(a.signature)}</span><br>` +
+    own.sort((a, b) => a.id - b.id).map(a => `<div class="line${a.id === shown ? ' shown' : ''}" data-version="${a.id}"><span>A${a.id} <span class="signature">${esc(versionName(a))}</span><br>` +
       `<span class="tags">${a.plays ? `played ${a.plays} time${a.plays > 1 ? 's' : ''}` : 'not played yet'}${arrangement(a.from) ? ` · made from A${a.from}` : ''}${a.queued ? ' · in the playlist' : ''}</span></span>` +
       `<button data-do="open" title="Show its sounds and settings below">Open</button><button data-do="play" title="Play it now">▶</button>` +
       `<button data-do="queue" title="Plays once, between two movements" ${a.queued ? 'disabled' : ''}>+ Playlist</button><button data-do="remove" title="Deletes this version">✕</button></div>`).join('')).join('');
@@ -675,7 +677,7 @@ function renderVoices() {
   $('discardsounds').disabled = discarding;
   $('keepsounds').textContent = away ? `✓ Keep the trial of ${titleOf(kept.movement)}` : '✓ Keep this version';
   $('keepsounds').title = !kept ? 'Change a sound or a setting first: there is nothing to keep yet' : 'Saves this trial as a signed version and adds it to the playlist';
-  $('makedefault').hidden = !voices.canMakeDefault || !voices.arrangement;
+  $('makedefault').hidden = !canHold || !voices.arrangement;
   if (shown && document.activeElement !== $('keywords')) $('keywords').value = shown.keywords.join(', ');
   // le morceau montré est celui qui joue, dans une autre version ou avec des changements pas encore entendus : on y passe sans l'arrêter
   const here = !!(state && state.playing && state.movement.replace('.played.mid', '.mid') === voices.movement);
@@ -691,7 +693,7 @@ function renderVoices() {
   const { knob: held, tone: heldTone, of: heldVoice } = document.activeElement.dataset;
   $('version').innerHTML = `<option value="0">Original</option>` +
     (trial && trial.movement === voices.movement ? `<option value="${trial.id}" ${trial.id === voices.arrangement ? 'selected' : ''}>Trial, not saved</option>` : '') + arrangements.filter(a => a.movement === voices.movement).map(a =>
-    `<option value="${a.id}" ${a.id === voices.arrangement ? 'selected' : ''}>A${a.id} · ${esc(a.signature)}</option>`).join('');
+    `<option value="${a.id}" ${a.id === voices.arrangement ? 'selected' : ''}>A${a.id} · ${esc(versionName(a))}</option>`).join('');
   // un passage réglé à part juste sous sa voix
   const together = handsTogether(), hands = handsOf(mainVoices());
   $('allreverb').children[1].value = reverbNow(); showAllReverb();
@@ -1088,7 +1090,7 @@ $('makedefault').onclick = () => {
   if (!voices || !voices.arrangement) return;
   const a = arrangement(voices.arrangement), movement = voices.movement;
   const name = a ? `A${a.id}` : 'this trial';
-  if (!confirm(`Make ${name} the default of "${shortTitle(voices.title)}"? It replaces the sounds the piece has now.` + (a && a.viewer ? '' : ` ${a ? name : 'The trial'} then leaves the list: it is the default.`))) return;
+  if (!confirm(`Make ${name} the default of "${shortTitle(voices.title)}"? The sounds it has now stay in the list, as “Before”.` + (a && a.viewer ? '' : ` ${a ? name : 'The trial'} then leaves the list: it is the default.`))) return;
   keepResult = null; renderKeep();
   post('arrangements/make-default', { id: voices.arrangement }).then(v => {
     if (!v || !v.voices) {
@@ -1145,7 +1147,7 @@ function renderBank() {
 let canHold = false, saving = 0, refused = null;   // refused : le refus, montré sous le morceau ; en haut du dock il ne se verrait pas
 const loadBank = () => fetch('/api/music/bank').then(r => r.json()).then(b => { bank = b; fillStyles($('style'), 'All styles', bank); renderBank(); });
 $('style').onchange = renderBank;
-fetch('/api/bank/state').then(r => r.json()).then(s => { canHold = s.canHold; renderBank(); }).catch(() => {});
+fetch('/api/bank/state').then(r => r.json()).then(s => { canHold = s.canHold; renderBank(); renderVoices(); }).catch(() => {});
 function setHeld(m, held) {
   if (saving || (held && !confirm(`Put "${m.title}" on hold? The chat and the background music stop playing it.`))) return;
   saving = m.number; refused = null; renderBank();

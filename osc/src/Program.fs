@@ -364,6 +364,22 @@ let main args =
                     do! ctx.Response.WriteAsJsonAsync {| error = sprintf "music brain unreachable (%s)" (e.GetBaseException().Message) |}
                 | _ -> ()
             }
+        // écrit dans la banque de ce poste avant de passer au cerveau : la route exacte l'emporte sur celles qui relaient tout
+        app.MapPost("/api/music/arrangements/make-default", route (fun ctx ->
+            task {
+                try
+                    use! doc = JsonDocument.ParseAsync ctx.Request.Body
+                    let id = doc.RootElement.GetProperty("id").GetInt32()
+                    match banque with
+                    | None -> failwith "no bank to write in on this machine (it must be a git repository)"
+                    | Some b ->
+                        let! reponse = Task.Run(fun () -> b.MakeDefault(client, id))
+                        ctx.Response.ContentType <- "application/json; charset=utf-8"
+                        do! ctx.Response.WriteAsync reponse
+                with ex ->
+                    ctx.Response.StatusCode <- 400
+                    do! ctx.Response.WriteAsJsonAsync {| error = ex.Message |}
+            })) |> ignore
         for chemin in [ "/api/music/{**rest}"; "/api/applause/{**rest}"; "/api/radio/{**rest}" ] do app.Map(chemin, route relayer) |> ignore
         if chatDistant then
             for chemin in [ "/api/chat/{**rest}"; "/api/followers"; "/api/refresh-followers" ] do
@@ -685,8 +701,12 @@ let main args =
             app.MapPost("/api/music/arrangements/make-default", route (fun ctx ->
                 task {
                     use! doc = corps ctx
-                    do! voix ctx (fun () -> box (music.MakeDefault(entier doc "id" 0)))
+                    let trop = match doc.RootElement.TryGetProperty "until" with | true, v -> DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > v.GetInt64() | _ -> false
+                    do! voix ctx (fun () -> if trop then failwith "this request arrived too late: try again" else box (music.MakeDefault(entier doc "id" 0, texte doc "sheet")))
                 })) |> ignore
+            app.MapGet("/api/music/arrangements/default-draft", route (fun ctx ->
+                voix ctx (fun () -> box (music.DefaultDraft(match Int32.TryParse(string ctx.Request.Query["id"]) with | true, n -> n | _ -> 0))))) |> ignore
+            app.MapGet("/api/music/arrangements/sheet", route (fun ctx -> voix ctx (fun () -> box (music.Sheet(string ctx.Request.Query["movement"]))))) |> ignore
             app.MapGet("/api/music/arrangements", route (fun ctx -> voix ctx (fun () -> box (music.Arrangements())))) |> ignore
             app.MapGet("/api/music/schedule", route (fun ctx -> voix ctx (fun () -> box (music.Schedule())))) |> ignore
             app.MapGet("/api/music/passages", route (fun ctx -> voix ctx (fun () -> box (music.Passages(string ctx.Request.Query["movement"]))))) |> ignore

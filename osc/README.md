@@ -68,8 +68,11 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
   attendait déjà son tour ; « Release » le reprend. Le dock, lui, peut toujours le jouer. Comme `bank hold` : écrit dans la banque de ce poste, puis
   recopié chez le cerveau. Le commit dans la banque reste à faire. Le bouton n'apparaît que si la banque est un dépôt git.
 - **Orchestration par défaut** : « Make default », sous une version ou un essai, en fait celle que le morceau joue quand personne n'en a
-  choisi d'autre. Ses auteurs restent cités, au dock et sur le stream (`orchestrated_by` dans le descriptif). Seulement sur le poste qui a
-  le dépôt de la banque, quand son serveur joue cette banque (pas en suiveur).
+  choisi d'autre. Ses auteurs restent cités, au dock et sur le stream (`orchestrated_by` dans le descriptif). L'orchestration d'avant reste
+  dans la liste sous « Before », avec la date : la choisir et cliquer de nouveau la remet. Seul le dock la voit, pas le chat ni la page des
+  spectateurs. Le bot annonce le changement. Le bouton n'apparaît que si la banque du poste est un dépôt git. En suiveur, le changement s'écrit ici puis
+  chez le cerveau ; si le morceau n'est pas le même des deux côtés, ou si le cerveau ne répond pas, rien ne change. S'il l'a fait juste avant une
+  coupure, ce poste se remet d'accord avec lui à son retour. Le commit dans la banque reste à faire.
 - **Relais** : le dock montre si le relais du serveur diffuse, et l'arrête ou le relance (Stop demande une
   confirmation : la chaîne passe hors ligne). Par SSH, avec `-x` (sans renvoi X11 : sinon `xauth` de
   XQuartz bloque la session et aucune commande ne part).
@@ -91,7 +94,9 @@ le dépôt voisin `stream-midi`) ; sans banque, le reste du pont marche sans mus
 | `GET /api/music/tempos?movement=spring-1-allegro.mid` | indications de tempo telles qu'on les entend : mesure, temps, texte, valeur dans la battue de la mesure, écrite ou non dans le descriptif (`own`) |
 | `POST /api/music/tempos` | `{ "movement", "marks": [{ "bar": 28, "beat": 1, "bpm": 106 }] }` : écrit ces `[[tempo]]` dans un morceau et refait sa version jouée ; `bpm` `null` rend la mesure à la partition. En cas d'écart à la relecture, rien n'est changé |
 | `POST /api/music/arrangements/keep` | `{ "id", "author" }` : garde l'essai : il devient un arrangement signé et entre dans la playlist (sauf s'il joue déjà) |
-| `POST /api/music/arrangements/make-default` | `{ "id" }` : cette version, ou cet essai, devient l'orchestration par défaut du morceau ; ses auteurs restent cités (poste où est le dépôt de la banque, tempo inchangé). Les autres versions du morceau gardent leurs sons et leur mixage ; celle-ci s'en va si elle vient du dock, reste si elle est à un spectateur |
+| `POST /api/music/arrangements/make-default` | `{ "id" }` : cette version, ou cet essai, devient l'orchestration par défaut du morceau ; ses auteurs restent cités (poste où est le dépôt de la banque, tempo inchangé). L'ancienne devient une version « Before » (`before` dans la liste). Un suiveur ajoute `sheet`, la trace du morceau chez lui (refusé si elle diffère), et `until`, l'heure après laquelle il a renoncé. Les autres versions du morceau gardent leurs sons et leur mixage ; celle-ci s'en va si elle vient du dock, reste si elle est à un spectateur |
+| `GET /api/music/arrangements/default-draft?id=12` | ce que « Make default » écrirait pour cette version : sons, mixage, auteurs, trace du morceau ; lu par le suiveur |
+| `GET /api/music/arrangements/sheet?movement=<fichier>` | trace du morceau (descriptif et version jouée), pour comparer deux copies de la banque |
 | `POST /api/music/reverb` | `{ "movement", "arrangement", "change", "author", "preview" }` : la réverbération de toutes les voix, de `change` en plus ou en moins (sur 127) ; les écarts entre les voix restent |
 | `POST /api/music/echo` | `{ "movement", "arrangement", "type", "time", "feedback", "mix", "author" }` : l'écho de toutes les voix qui en ont, chaque champ facultatif : type (0 digital, 1 analogique, 2 à bande), durée (`"1/8d"` : une division, d pointée, t triolet ; `"350"` : des ms, de 30 à 3000), feedback (0 à 90 %), niveau (0 à 100 %) |
 | `GET /api/music/arrangements` | arrangements signés (auteurs, origine, crédits, nombre de lectures), playlist, et l'essai en cours (`trial`, `null` s'il n'y en a pas) |
