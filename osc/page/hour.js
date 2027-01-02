@@ -229,9 +229,9 @@ async function lire() {
     lire.fait = true;
     $('state').textContent = lu.playing ? '' : 'La musique est arrêtée.';
     montrerMorceau(); montrerSuite(); avancer();
-  } catch (e) { $('state').textContent = e.message; }
+  } catch (e) { $('state').textContent = panne(e); }
   enCours = false;
-  attente = setTimeout(lire, document.hidden ? 60000 : 5000);
+  attente = setTimeout(lire, document.hidden ? 60000 : relance ? 3000 : 5000);
 }
 $('reload').onclick = () => location.reload();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) lire(); });

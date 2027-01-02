@@ -548,10 +548,10 @@ async function relire(revenu) {
     montrerFichiers(await api('downloads'));
     const n = await api('now');
     $('now').textContent = n.playing ? `En ce moment : ${n.title} — ${n.composer}` + (n.authors.length ? `, version de ${n.authors.join(', ')}` : '') : 'La musique est arrêtée.';
-  } catch (e) { $('now').textContent = e.message; }
+  } catch (e) { $('now').textContent = panne(e); }
   enCours = false;
   // pendant la connexion, l'onglet est caché par celui de Twitch : on ne ralentit pas
-  attente = setTimeout(relire, document.hidden && !moi.code ? 60000 : encore);
+  attente = setTimeout(relire, document.hidden && !moi.code ? 60000 : relance ? 3000 : encore);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) relire(true); });
 window.addEventListener('focus', () => relire(true));

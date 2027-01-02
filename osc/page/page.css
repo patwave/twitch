@@ -176,9 +176,9 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 }
 
 /* page restée ouverte pendant une installation */
-#updated { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 24px; padding: 10px 16px; border: 1px solid var(--action); border-radius: 4px; background: var(--creux); }
-#updated[hidden] { display: none; }
-#updated p { flex: 1 1 260px; margin: 0; }
+#updated, #restarting { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 24px; padding: 10px 16px; border: 1px solid var(--action); border-radius: 4px; background: var(--creux); }
+#updated[hidden], #restarting[hidden] { display: none; }
+#updated p, #restarting p { flex: 1 1 260px; margin: 0; }
 
 /* ---- l'heure qui vient (hour.html) : une liste de haut en bas, le laiton pour la musique, un trait clair pour ce qu'on entend */
 .hour main { gap: 32px; max-width: 720px; }

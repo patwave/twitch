@@ -4,7 +4,8 @@
 ///
 /// Sécurité :
 /// - connexion par code chez Twitch (device code), sans demander aucun droit ; le token est révoqué dès qu'on connaît le compte ;
-/// - séance : 256 bits au hasard dans un cookie HttpOnly, SameSite=Strict, Secure ; le serveur n'en garde que l'empreinte ;
+/// - séance : 256 bits au hasard dans un cookie HttpOnly, SameSite=Strict, Secure ; le serveur n'en garde que l'empreinte,
+///   dans state/sessions.json aussi, pour qu'un redémarrage ne déconnecte personne ;
 /// - une action exige du JSON venu de la page elle-même (Sec-Fetch-Site) : un autre site ne peut pas agir à la place de quelqu'un ;
 /// - le spectateur choisit des voix et des sons connus, vérifiés par Music.Submit ; il n'écrit que des mots clés, réduits à des mots simples
 ///   (Arrangements.motsSurs), affichés seulement pour lui et au dock ; la recherche de la page s'en sert ;
@@ -56,16 +57,26 @@ type User = { Id: string; Login: string }
 
 type private Attente = { Code: string; Url: string; Fin: DateTime; mutable Qui: User option; mutable Erreur: string }
 
-type private Seance = { Qui: User; Expire: DateTime }
+type Seance = { Qui: User; Expire: DateTime }
 
 let private empreinte (jeton: string) = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes jeton))
 let private nouveauJeton () = Convert.ToHexString(RandomNumberGenerator.GetBytes 32)
 
-/// Connexions et séances, en mémoire : un redémarrage du serveur demande de se reconnecter.
-type Comptes(twitch: TwitchConfig, maintenant: unit -> DateTime) =
+/// Connexions en cours, en mémoire, et séances, gardées dans `fichier` par l'empreinte de leur jeton : elles survivent à un redémarrage.
+type Comptes(twitch: TwitchConfig, maintenant: unit -> DateTime, fichier: string) =
     let http = new HttpClient(BaseAddress = Uri twitch.IdUrl, Timeout = TimeSpan.FromSeconds 10.0, MaxResponseContentBufferSize = 65536L)
     let attentes = ConcurrentDictionary<string, Attente>()
-    let seances = ConcurrentDictionary<string, Seance>()
+    let seances =
+        try
+            let lues = JsonSerializer.Deserialize<Dictionary<string, Seance>>(File.ReadAllText fichier)
+            ConcurrentDictionary(lues |> Seq.filter (fun e -> not (isNull (box e.Value)) && not (isNull (box e.Value.Qui)) && maintenant () < e.Value.Expire))
+        with
+        | :? FileNotFoundException | :? DirectoryNotFoundException -> ConcurrentDictionary()
+        | e -> eprintfn "page: sessions not read, everyone signs in again: %s" e.Message; ConcurrentDictionary()
+    let garder () =
+        lock seances (fun () ->
+            Rotation.writeJson fichier (Dictionary seances)
+            try File.SetUnixFileMode(fichier, UnixFileMode.UserRead ||| UnixFileMode.UserWrite) with _ -> ())
     let duree = TimeSpan.FromHours 12.0
 
     let poster (chemin: string) (champs: (string * string) list) =
@@ -167,6 +178,7 @@ type Comptes(twitch: TwitchConfig, maintenant: unit -> DateTime) =
             if fst (attentes.TryRemove k) then
                 let neuf = nouveauJeton ()
                 seances[empreinte neuf] <- { Qui = a.Qui.Value; Expire = maintenant () + duree }
+                garder ()
                 Choice1Of3(neuf, a.Qui.Value)
             else Choice3Of3 ""
         | true, a when a.Erreur = "" -> Choice2Of3(a.Code, a.Url)
@@ -177,7 +189,7 @@ type Comptes(twitch: TwitchConfig, maintenant: unit -> DateTime) =
 
     member _.Quitter(jeton: string) =
         let k = empreinte jeton
-        seances.TryRemove k |> ignore
+        if fst (seances.TryRemove k) then garder ()
         attentes.TryRemove k |> ignore
 
 /// Ce que la page peut faire du serveur de musique.
@@ -185,6 +197,8 @@ type Musique =
     { Works: unit -> obj
       Voices: string -> int -> obj
       Now: unit -> obj
+      /// Un redémarrage prévu attend la fin du morceau (server/restart.sh)
+      Restarting: unit -> bool
       /// L'heure qui vient (Schedule.fs)
       Schedule: unit -> obj
       /// Le retard du stream chez ce compte (s), sinon celui de tous ; None : jamais mesuré (Latency.fs)
@@ -229,7 +243,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
         let socket = if page.Listen.StartsWith "unix:" then page.Listen.Substring 5 else ""
         let https = page.Host <> ""
         let maintenant () = DateTime.UtcNow
-        let comptes = Comptes(config.Twitch, maintenant)
+        let comptes = Comptes(config.Twitch, maintenant, Path.Combine(config.StateDir, "sessions.json"))
         let builder = WebApplication.CreateSlimBuilder()
         builder.Logging.AddFilter("Microsoft", LogLevel.Warning) |> ignore
         builder.WebHost.ConfigureKestrel(fun (o: KestrelServerOptions) ->
@@ -305,6 +319,7 @@ let start (config: Config) (musique: Musique) (suiveur: User -> bool) (don: stri
                 if https then h["Strict-Transport-Security"] <- "max-age=31536000"
                 h.CacheControl <- "no-store"
                 h["X-Page"] <- versionPage
+                if musique.Restarting() then h["X-Restart"] <- "1"   // la page prévient (api.js)
                 let hote = ctx.Request.Host.Host
                 let bonHote = if https then String.Equals(hote, page.Host, StringComparison.OrdinalIgnoreCase) else hote = "localhost" || hote = "127.0.0.1"
                 let site = string ctx.Request.Headers["Sec-Fetch-Site"]

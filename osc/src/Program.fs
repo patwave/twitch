@@ -436,6 +436,7 @@ let main args =
             let pagePublique =
                 Page.start config
                     { Works = fun () -> box (music.PageWorks())
+                      Restarting = fun () -> music.RestartState.asked
                       Voices = fun mouvement version ->
                         match voixLues.TryGetValue((mouvement, version)) with
                         | true, (quand, v) when DateTime.UtcNow - quand < TimeSpan.FromMinutes 1.0 -> v
