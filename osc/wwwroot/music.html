@@ -150,9 +150,9 @@
   <div class="load" id="clock" hidden></div>
   <div id="playlist" hidden></div>
   <div id="conversation">
-    <label class="switch"><input type="checkbox" id="conversationOn"> <b>Follow the chat</b></label>
+    <label class="switch" title="Only sentences with the word “bot” count as requests: “bot, du Vivaldi”"><input type="checkbox" id="conversationOn"> <b>Answer “bot” in the chat</b></label>
     <div id="prepared"></div>
-    <form id="say"><input type="text" id="sayText" placeholder="try a chat message" maxlength="300"><button>Try</button></form>
+    <form id="say"><input type="text" id="sayText" placeholder="try: bot, du Vivaldi" maxlength="300"><button>Try</button></form>
   </div>
   <div class="row relay" id="themerow" title="Colours of the stage page (stage.html); !theme in the chat does the same" hidden><span>Theme</span><select id="theme" style="flex:none"><option value="dark">Dark</option><option value="light">Light</option></select></div>
   <div class="row relay" id="liverow" title="From the workshop page, viewers can adjust their own arrangement while it plays (levels, synths, tempo). Unticking puts the piece back as it was saved. Moving a slider here also takes over, until the next piece" hidden><label class="switch"><input type="checkbox" id="livetuning"> <b>Live tuning by authors</b></label><span id="liveauthor"></span></div>

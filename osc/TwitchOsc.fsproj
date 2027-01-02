@@ -36,8 +36,8 @@
     <Compile Include="src/Arrangements.fs" />
     <Compile Include="src/Conversation.fs" />
     <Compile Include="src/Swaps.fs" />
-    <Compile Include="src/Undo.fs" />
     <Compile Include="src/Rotation.fs" />
+    <Compile Include="src/Undo.fs" />
     <Compile Include="src/Schedule.fs" />
     <Compile Include="src/Moderators.fs" />
     <Compile Include="src/Music.fs" />

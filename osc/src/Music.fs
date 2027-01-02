@@ -493,7 +493,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     // ce dont parle le chat : passe après les demandes et la playlist, quand joue la musique de fond
     let conversation = Conversation.Suivi(Path.Combine(config.StateDir, "conversation.json"), fun () -> DateTime.UtcNow)
     // ce que le bot a compris de chacun, à annuler par !annule
-    let annulations = Undo.Journal(fun () -> DateTime.UtcNow)
+    let annulations = Undo.Journal(Path.Combine(config.StateDir, "undo.json"), fun () -> DateTime.UtcNow)
     let mutable vocabulaire: (DateTime * Listening.Vocabulaire * Listening.Vocabulaire) option = None   // relu chaque minute, la banque peut changer
     /// Les derniers morceaux joués (fichiers de partition).
     let derniersJoues () =
@@ -1452,20 +1452,48 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             if not etat.Playing && go "play" then this.Passer() else arrangementsChanges ()
             Some(premier.Title, premier.Label, (if premier.Words = demande then "" else premier.Words))
 
+    /// Retire cette demande de la file, si elle est bien de cette personne.
+    member private _.RetirerDemande(id: int, mots: string, par: string) =
+        let attendait =
+            lock verrou (fun () ->
+                let l = demandes |> List.filter (fun d -> not (d.Id = id && d.By = par))
+                let attendait = l.Length < demandes.Length
+                demandes <- l
+                // déjà partie : ses autres choix, au moins, ne suivent plus
+                if not attendait && fil |> List.exists (fun d -> d.By = par && d.Words = mots) then fil <- []
+                attendait)
+        arrangementsChanges ()
+        if attendait then Undo.Cancelled else Undo.TooLate
+    /// Retire un changement prévu, s'il est bien de cette personne.
+    member private this.RetirerLigneDe(id: int, par: string) =
+        if lock verrou (fun () -> lignes |> List.exists (fun l -> l.Id = id && String.Equals(l.By, par, StringComparison.OrdinalIgnoreCase))) then
+            match this.PrendreLigne id with
+            | Some l -> fun _ -> Undo.Cancelled(sprintf "%s à la mesure %d" l.Label l.Bar)
+            | None -> fun _ -> Undo.Nothing
+        else fun _ -> Undo.Nothing
+    /// Retire un envoi de la file des arrangements, sans l'effacer. `owner` : le compte qui l'a envoyé.
+    member private _.RetirerEnvoi(id: int, owner: string) =
+        match arrangements.Withdraw(id, owner) with
+        | Some _ ->
+            arrangementsChanges ()
+            Undo.Cancelled
+        | None ->
+            let titre = arrangements.Find id |> Option.bind (fun a -> Doctor.mouvementsDe racine |> List.tryFind (fun m -> cle m.Mid = a.Movement)) |> Option.map (fun m -> m.Titre)
+            let est (a: Arrangements.Arrangement option) = a |> Option.exists (fun a -> a.Id = id)
+            if est prepare || est entendu then (fun quoi -> Undo.TooLate(defaultArg titre quoi)) else (fun _ -> Undo.Nothing)
+    /// Annule ce qui a été demandé avant une relance du serveur.
+    member private this.Reprendre(qui: string, garde: Undo.Kept) =
+        match garde.Kind with
+        | "asked" -> this.RetirerDemande(garde.Id, garde.Extra, qui)
+        | "line" -> this.RetirerLigneDe(garde.Id, qui)
+        | "sent" -> this.RetirerEnvoi(garde.Id, garde.Extra)
+        | _ -> fun _ -> Undo.Nothing
+
     /// À la fin de la file, et « !annule » l'en retire.
     member private this.Inscrire(premier: Asked, par: string) =
             this.Ajouter(premier, false)
-            annulations.Add(par, premier.Title, sprintf "asked:%d" premier.Id, fun () ->
-                let attendait =
-                    lock verrou (fun () ->
-                        let l = demandes |> List.filter (fun d -> d.Id <> premier.Id)
-                        let attendait = l.Length < demandes.Length
-                        demandes <- l
-                        // déjà partie : ses autres choix, au moins, ne suivent plus
-                        if not attendait && fil |> List.exists (fun d -> d.By = par && d.Words = premier.Words) then fil <- []
-                        attendait)
-                arrangementsChanges ()
-                if attendait then Undo.Cancelled else Undo.TooLate)
+            annulations.Add(par, premier.Title, sprintf "asked:%d" premier.Id, Some { Kind = "asked"; Id = premier.Id; Extra = premier.Words },
+                            fun () -> this.RetirerDemande(premier.Id, premier.Words, par))
 
     /// Un morceau choisi sur la page de l'heure qui vient : comme un titre demandé dans le chat ; `version` : l'arrangement voulu, 0 le morceau lui-même.
     /// None : il attend déjà son tour dans cette version.
@@ -1511,7 +1539,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         let nouvelles = dues |> List.filter (fun (l, _) -> lignesFaites |> List.forall (fun (id, _) -> id <> l.Id))
         lignesFaites <- lignesFaites @ (nouvelles |> List.map (fun (l, change) -> l.Id, change))
         for l, _ in dues do
-            annulations.Add(l.By, l.Label, sprintf "line:%d" l.Id, fun () ->
+            annulations.Add(l.By, l.Label, sprintf "line:%d" l.Id, None, fun () ->
                 if morceauxPartis <> morceau then fun _ -> Undo.Nothing
                 else
                     lignesFaites <- lignesFaites |> List.filter (fun (id, _) -> id <> l.Id)
@@ -1525,7 +1553,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         if remplacements.TryFind instrument <> son then avantRemplacement <- avantRemplacement.Add(instrument, remplacements.TryFind instrument)
         let avant = avantRemplacement.TryFind instrument |> Option.flatten
         let nom = Swaps.instruments |> List.tryFind (fun i -> i.Id = instrument) |> Option.map (fun i -> i.Name) |> Option.defaultValue instrument
-        annulations.Add(par, "le changement de " + nom, "swap:" + instrument, fun () ->
+        annulations.Add(par, "le changement de " + nom, "swap:" + instrument, None, fun () ->
             // quelqu'un l'a changé depuis : son choix reste
             if remplacements.TryFind instrument <> son then fun _ -> Undo.Nothing
             else
@@ -1536,7 +1564,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     member _.SwapNone(par: string) =
         if not remplacements.IsEmpty then avantTout <- remplacements
         let avant = avantTout
-        annulations.Add(par, "le retour aux instruments d'origine", "swap:all", fun () ->
+        annulations.Add(par, "le retour aux instruments d'origine", "swap:all", None, fun () ->
             remplacements <- (avant, remplacements) ||> Map.fold (fun m i s -> m.Add(i, s))   // un choix fait depuis l'emporte
             Undo.Cancelled)
         remplacements <- Map.empty
@@ -1669,14 +1697,14 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
     member private _.Refuser(qui: string, r: Listening.Refus) =
         let mots = String.Join(" ", r.Dits)
         if not (conversation.Refused |> List.exists (fun e -> e.Words = mots)) then
-            annulations.Add(qui, "sans " + String.Join(", ", r.Dits), "refusal:" + mots, fun () ->
+            annulations.Add(qui, "sans " + String.Join(", ", r.Dits), "refusal:" + mots, None, fun () ->
                 if conversation.LeverDe(qui, mots) then (arrangementsChanges (); Undo.Cancelled) else fun _ -> Undo.Nothing)
         conversation.Refuser(qui, r)
 
     /// Annule la dernière chose que le bot a comprise de cette personne.
-    member _.Cancel(qui: string) = annulations.Cancel qui
+    member this.Cancel(qui: string) = annulations.Cancel(qui, fun garde -> this.Reprendre(qui, garde))
     /// Un morceau demandé par son numéro part tout de suite : l'annuler, c'est le passer (!next).
-    member _.Started(qui: string, titre: string) = annulations.Add(qui, titre, "number:" + titre, fun () -> Undo.TooLate)
+    member _.Started(qui: string, titre: string) = annulations.Add(qui, titre, "number:" + titre, None, fun () -> Undo.TooLate)
 
     member private this.Ecarter(qui: string, r: Listening.Refus) =
         let mots, dits = String.Join(" ", r.Dits), String.Join(", ", r.Dits)
@@ -1692,11 +1720,14 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         | c :: _ when c.Words = mots -> $"« {mots} », c'est noté pour la suite : {c.Title}."
         | _ -> $"« {mots} », c'est noté pour la suite."
 
-    /// Un message du chat, hors commande : ce qu'il évoque prépare la suite. Morceaux prêts seulement. Rend la réponse du bot, sans le nom ;
-    /// "" : rien à dire (rien compris, ou on en parlait déjà).
+    /// Un message du chat, hors commande : s'il s'adresse au bot (Listening.adresse), ce qu'il évoque prépare la suite. Morceaux prêts seulement.
+    /// Rend la réponse du bot, sans le nom ; "" : rien à dire (on bavarde, rien compris, ou on en parlait déjà).
     member this.Listen(qui: string, message: string) : string =
-        if not conversation.On then ""
-        else
+        match Listening.adresse message with
+        | Some demande when conversation.On && demande <> "" -> this.Suivre(qui, demande)
+        | _ -> ""
+
+    member private this.Suivre(qui: string, message: string) : string =
             let v = this.Vocabulaire()
             let arranges = arrangements.All()
             let refuse = snd (this.Separer message)
@@ -1749,7 +1780,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
                 if not (conversation.Entendre(qui, s, candidats)) then ""
                 else
                     let sujet = conversation.KeyOf s
-                    annulations.Add(qui, "« " + String.Join(" ", s.Mots) + " »", sujet, fun () ->
+                    annulations.Add(qui, "« " + String.Join(" ", s.Mots) + " »", sujet, None, fun () ->
                         let retire = conversation.Retirer(qui, sujet)
                         arrangementsChanges ()
                         match retire with
@@ -2220,10 +2251,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             | Error pourquoi -> pourquoi
             | Ok l ->
                 arrangementsChanges ()   // la présentation relit ce qui vient
-                annulations.Add(par, l.Label, sprintf "line:%d" l.Id, fun () ->
-                    match this.PrendreLigne l.Id with
-                    | Some l -> fun _ -> Undo.Cancelled(sprintf "%s à la mesure %d" l.Label l.Bar)
-                    | None -> fun _ -> Undo.Nothing)
+                annulations.Add(par, l.Label, sprintf "line:%d" l.Id, Some { Kind = "line"; Id = l.Id; Extra = "" }, fun () -> this.RetirerLigneDe(l.Id, par))
                 ChatPlan.Set(if ou = "" then this.Bar else 0)
         | _ -> resultat
 
@@ -2463,7 +2491,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             | TempoWish.Normal -> mettre ("", 100) false
             let mis = tempo
             let depart = departs
-            annulations.Add(par, "le tempo", "tempo", fun () ->
+            annulations.Add(par, "le tempo", "tempo", None, fun () ->
                 // un autre morceau est parti, ou quelqu'un l'a changé depuis
                 if departs <> depart || tempo <> mis then fun _ -> Undo.Nothing
                 else
@@ -2485,7 +2513,7 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
             else
                 echoChat <- kind |> Option.map (fun k -> k, voix |> List.map (fun v -> v.Voice))
                 let demande, depart = echoChat, departs
-                annulations.Add(par, "l'écho", "echo", fun () ->
+                annulations.Add(par, "l'écho", "echo", None, fun () ->
                     // un autre morceau est parti, ou quelqu'un l'a changé depuis
                     if departs <> depart || echoChat <> demande then fun _ -> Undo.Nothing
                     else
@@ -2911,15 +2939,8 @@ type Service(config: Config, racine: string, applause: Applause.Service, radio: 
         | _ -> raise (Arrangements.Spectateur "Cet arrangement n'est pas à vous, ou n'existe plus.")
 
     /// Un arrangement vient d'être envoyé depuis la page : « !annule » dans le chat le retire de la file, sans l'effacer.
-    member _.Sent(id: int, titre: string, login: string, owner: string) =
-        annulations.Add(login, $"l'envoi de {titre}, gardé dans l'atelier", "sent", fun () ->
-            match arrangements.Withdraw(id, owner) with
-            | Some _ ->
-                arrangementsChanges ()
-                Undo.Cancelled
-            | None ->
-                let est (a: Arrangements.Arrangement option) = a |> Option.exists (fun a -> a.Id = id)
-                if est prepare || est entendu then (fun _ -> Undo.TooLate titre) else (fun _ -> Undo.Nothing))
+    member this.Sent(id: int, titre: string, login: string, owner: string) =
+        annulations.Add(login, $"l'envoi de {titre}, gardé dans l'atelier", "sent", Some { Kind = "sent"; Id = id; Extra = owner }, fun () -> this.RetirerEnvoi(id, owner))
 
     /// Les mots clés de son propre arrangement, à tout moment.
     member _.KeywordsMine(id: int, owner: string, chaine: bool, keywords: string) =

@@ -85,6 +85,12 @@ let private avis = [ "nul"; "nulle"; "nuls"; "naze"; "marre"; "horrible"; "moche
 /// Une demande de musique sans commande : si rien n'est reconnu, ses mots valent d'être notés.
 let private demandes = [ "joue"; "jouer"; "joues"; "jouez"; "mets"; "met"; "mettre"; "mettez"; "ecouter"; "entendre"; "passe nous"; "passer" ]
 
+/// La phrase s'adresse au bot : le mot « bot » y est, seul, n'importe où (« bot, du Vivaldi », « un peu de Bach stp le bot »). Rend la phrase
+/// sans lui ; None : on bavarde, et le bavardage ne demande rien.
+let adresse (message: string) =
+    let bot = Text.RegularExpressions.Regex(@"(?<![\p{L}\p{N}_])@?bot(?![\p{L}\p{N}_])", Text.RegularExpressions.RegexOptions.IgnoreCase)
+    if bot.IsMatch message then Some(bot.Replace(message, " ").Trim([| ' '; ','; ':'; ';' |])) else None
+
 let private contient (texte: string) (m: string) = texte.Contains(" " + m + " ")
 let private singulier (m: string) = if m.Length > 4 && (m.EndsWith 's' || m.EndsWith 'x') then m.Substring(0, m.Length - 1) else m
 

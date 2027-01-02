@@ -211,14 +211,14 @@ sans ce droit reste en écoute seule, et le dock propose de se reconnecter.
 | `!wishes` | tous | la liste de vœux (`osc/wishes.md`) : objectif de l'année, montant reçu, page de dons ; muette sans `state/wishes.json` |
 | `!list` | tous | les compositeurs, avec leur nombre de morceaux |
 | `!list <mots>` | tous | les morceaux qui contiennent ces mots (compositeur, œuvre, titre ; sans accents), avec leur numéro |
-| `!list <pseudo>`, `!list @pseudo` | tous | les versions de ce spectateur, avec leur numéro (`v12`) ; sans `@`, seulement si aucun morceau ne correspond |
+| `!list <pseudo>`, `!list @pseudo` | tous | les versions de ce spectateur, trois par message, avec la commande à taper pour chacune (`!play v12`) ; sans `@`, seulement si aucun morceau ne correspond |
 | `!list versions` | tous | toutes les versions des spectateurs |
 | `!play v<numéro>` | followers, modérateurs, chaîne | joue cette version à son tour, aux mêmes conditions que `!play` |
 | `!more` | tous | la suite de la dernière liste |
 | `!play <numéro>` | followers, modérateurs, chaîne | joue ce morceau, puis la musique de fond reprend (œuvres au hasard, les dernières jouées en dernier) |
 | `!play <mots>` | followers, modérateurs, chaîne | à la fin du passage qu'on entend, ou à la première mesure après 15 s d'attente (après le morceau si c'est un arrangement ou un choix du dock) : un passage qui raconte cela (`!play orage`, `!play vivaldi chasse`, les mots se cumulent ; ceux que la banque ne connaît pas sont laissés de côté, et la réponse dit ce qui a été compris), puis la fin de son morceau et les autres choix, jusqu'à une autre demande ; ou un morceau par son titre ou son compositeur ; rien trouvé, la musique continue |
 | `!next` | followers, modérateurs, chaîne | passe au morceau suivant |
-| `!annule` (ou `!cancel`) | tous | annule la dernière chose que le bot a comprise de soi (phrase du chat, `!play`, refus, `!change`, un changement prévu sur la page, un arrangement envoyé depuis l'atelier : il sort de la file et reste enregistré) ; encore une fois : celle d'avant. Un morceau déjà parti continue. `!annule @pseudo` : modérateurs et chaîne. En mémoire seulement (`osc/src/Undo.fs`) |
+| `!annule` (ou `!cancel`) | tous | annule la dernière chose que le bot a comprise de soi (phrase du chat, `!play`, refus, `!change`, un changement prévu sur la page, un arrangement envoyé depuis l'atelier : il sort de la file et reste enregistré) ; encore une fois : celle d'avant. Un morceau déjà parti continue. `!annule @pseudo` : modérateurs et chaîne. Gardé douze heures ; une demande, un changement prévu ou un envoi s'annule encore après une relance du serveur (`osc/src/Undo.fs`, `state/undo.json`) |
 | `!change`, `!change <instrument>` | tous | les instruments qu'on peut remplacer, et par quoi (`osc/src/Swaps.fs`) |
 | `!change <instrument> <numéro ou nom>` | followers, modérateurs, chaîne | ce son à la place de l'instrument dès le prochain morceau, jusqu'à un autre choix ou l'arrêt du serveur ; 30 s entre deux choix. Une voix que le son ne peut pas jouer (note hors de son étendue, accords au Moog) garde le sien. Les arrangements et ce qu'on met en boucle au dock ne changent pas ; rien n'est écrit dans la banque |
 | `!tempo`, `!echo`, `!open`, `!change … direct`, `!change … mesure 40` | tous | retirées : le bot donne l'adresse de la page « L'heure qui vient », où l'on règle un morceau |
@@ -247,8 +247,8 @@ Ko-fi, sinon « Quelqu'un » ; montant, message et adresse ne sont ni gardés ni
 
 On peut aussi refuser (« pas de piano », « vivaldi sauf l'hiver ») : c'est écarté 30 minutes, ou jusqu'à ce que tout le reste ait été joué. Un arrangement qui n'a plus l'instrument refusé reste permis, et passe d'abord.
 
-Sans commande, la conversation compte aussi : un titre, un compositeur ou un mot comme « orage » dans une phrase ordinaire prépare un des
-morceaux suivants (interrupteur « Follow the chat » du dock). Une simple phrase ne coupe jamais le morceau en cours : ce qu'elle
+Sans commande, une phrase qui contient le mot « bot » compte aussi : avec un titre, un compositeur ou un mot comme « orage », elle prépare un des
+morceaux suivants (interrupteur « Answer “bot” in the chat » du dock). Sans « bot », c'est du bavardage, sans effet. Une simple phrase ne coupe jamais le morceau en cours : ce qu'elle
 demande attend sa fin. Un `!play`, lui, prend la place de la musique de fond après 20 s au moins, et d'un morceau que quelqu'un a voulu après 60 s. Le bot répond tout de suite au premier
 qui parle d'un sujet, et dit ce qui vient : le stream a jusqu'à 30 s de retard sur le chat. L'analyse se fait sur le serveur, avec des
 listes de mots, sans IA générative ; les messages ne sont pas gardés.

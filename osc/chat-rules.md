@@ -19,7 +19,8 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 - La page [L'heure qui vient](https://nyktophilaxia.duckdns.org/hour) montre la suite. On y ajoute un morceau, et on y prévoit des changements (tempo, écho, instrument) à une mesure, même dans un morceau à venir : douze en attente par personne. Un changement à la première mesure se demande jusqu'au départ du morceau ; une fois qu'il se prépare, on change d'avis une seule fois par instrument.
 - `!change violon flûte` met un son à la place d'un instrument dans tous les morceaux à venir ; `!change normal` remet tout comme avant.
 - Chacun ne touche qu'à ses réglages. Les modérateurs peuvent déplacer ou enlever ceux de tout le monde ; le bot prévient alors leur auteur.
-- Une phrase ordinaire suffit parfois : le bot reconnaît les titres, les compositeurs, les instruments et quelques mots d'ambiance.
+- Une phrase suffit aussi, si elle contient le mot « bot » : « bot, mets du Beethoven », « du Vivaldi stp le bot ». Il reconnaît les titres, les compositeurs, les instruments et quelques mots d'ambiance. Sans « bot », vous bavardez, et la musique ne change pas.
+- `!annule` retire votre dernière demande, même faite plus tôt dans le stream ; encore une fois, celle d'avant.
 - Le stream arrive chez vous avec jusqu'à 30 secondes de retard. Votre demande est prise tout de suite, même si vous l'entendez plus tard.
 
 ## Arranger la musique
@@ -33,7 +34,7 @@ de harcèlement, le bannissement est immédiat. Les [règles de Twitch](https://
 ## Ce que le bot fait de vos messages
 
 - **Aucune IA ne lit le chat** : seulement des listes de mots et des règles simples.
-- Le bot ne garde pas les messages. Il compte les mots demandés qu'il ne connaît pas, sans noter qui les a écrits.
+- Le bot ne garde pas les messages. Dans ceux qui s'adressent à lui, il compte les mots demandés qu'il ne connaît pas, sans noter qui les a écrits.
 - Les demandes et les réglages qui attendent leur tour sont gardés avec votre pseudo, pour survivre à un redémarrage du serveur. Les réponses à `!next` et `!play` sont notées sans votre pseudo.
 - Quand la voix demande d'écrire « top », le bot mesure votre retard sur le stream et le garde un jour au plus, avec votre pseudo.
 - Un arrangement est signé de votre pseudo, et vous pouvez le supprimer.

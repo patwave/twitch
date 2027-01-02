@@ -57,7 +57,7 @@ type Music =
 /// Un seul message (500 caractères au plus). `page` : l'adresse de l'atelier des arrangements, "" tant qu'il n'est pas ouvert au public ; elle finit
 /// le message, sans point derrière, pour rester cliquable.
 let aide (page: string) =
-    "Pour choisir la musique : !play et des mots (!play orage, !play vivaldi, !play pas de piano) · !next, morceau suivant · "
+    "Pour choisir la musique : une phrase avec « bot » (bot, du Vivaldi), ou !play et des mots (!play orage, !play pas de piano) · !next, morceau suivant · "
     + "!change violon, mettre un autre instrument dans les prochains morceaux · !annule, se reprendre · !list vivaldi ou !list et un pseudo, chercher · !rules, les règles. "
     + "Il faut suivre la chaîne."
     + (if page = "" then "" else $" Pour aller plus loin, régler un morceau : {page}/hour · faire sa propre version : {page}")
@@ -66,6 +66,7 @@ let aide (page: string) =
 let regles =
     "Règles du chat : respectez tout le monde · ni insulte, ni haine, ni harcèlement, ni contenu sexuel · pas de pub, de spam ni d'infos privées · "
     + "critiquez la musique, pas les gens · laissez de la place aux demandes des autres · les modérateurs ont le dernier mot. "
+    + "Le bot ne répond qu'aux phrases avec « bot » : « bot, mets du Beethoven ». "
     + "Aucune IA ne lit le chat et le bot ne garde pas vos messages. Bonne écoute !"
 
 /// Longueur maximale d'un message (500 pour Twitch), en gardant la place de l'invitation à continuer.
@@ -90,6 +91,16 @@ let private compositeur (m: Music.Movement) =
     match m.Work.Split '/' with
     | p when p.Length > 1 -> p[1]
     | _ -> m.Work
+
+/// Un titre court, pour une liste : « Suite pour violoncelle seul n° 1 — Gigue » devient « Gigue ». Un mouvement qui n'a qu'un numéro et un tempo
+/// garde le nom de l'œuvre (« Les Quatre Saisons, L'Été, III. Presto »).
+let titreCourt (titre: string) =
+    let remplacer (motif: string) (par: string) (s: string) = RegularExpressions.Regex.Replace(s, motif, par)
+    let sansParentheses = (titre |> remplacer @"\s*\([^)]*\)" "").Trim()
+    match sansParentheses.Split(" — ", 2) with
+    | [| oeuvre; partie |] when RegularExpressions.Regex.IsMatch(partie, @"^[IVX]+\. |, [IVX]+\. ") -> $"{oeuvre}, {partie}"
+    | [| _; partie |] -> partie |> remplacer @"^\d+\. " ""
+    | _ -> sansParentheses |> remplacer @"^.*, n° \d+ : " ""
 
 /// Pourquoi un changement ne peut pas être prévu à cette mesure, pour le chat et pour la page.
 let pourquoiPas (mesure: int) (resultat: Music.ChatPlan) =
@@ -122,22 +133,35 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         | [] -> [ "C'est tout, voir !list." ]
         | m :: reste ->
             suite <- reste
-            [ if reste.IsEmpty then m else $"{m} … !more pour la suite ({reste.Length})" ]
+            [ if reste.IsEmpty then m elif m.EndsWith '.' then $"{m} La suite : !more" else $"{m} … !more pour la suite ({reste.Length})" ]
 
     let montrer (messages: string list) =
         suite <- messages
         page ()
 
-    /// Les versions des spectateurs ; `nommer` : avec leurs auteurs.
-    let versions (pseudo: string) (nommer: bool) =
+    /// Les versions des spectateurs, trois par message : pour chacune, exactement ce qu'il faut taper. `pseudo` "" : celles de tout le monde.
+    let versions (pseudo: string) =
         match music.VersionsBy pseudo with
         | [] -> None
         | l ->
-            l |> List.map (fun a -> if nommer && not a.Authors.IsEmpty then $"v{a.Id} {a.Title} ({List.last a.Authors})" else $"v{a.Id} {a.Title}")
-            |> decouper longueurMax
-            |> function
-                | premier :: reste -> Some(montrer (((if nommer then "Pour en demander une, !play v et son numéro : " else $"Versions de {pseudo}, à demander par !play v et le numéro : ") + premier) :: reste))
-                | [] -> None
+            let noms = music.Bank() |> List.map (fun m -> m.File, (m.Composer.Trim().Split ' ' |> Array.last)) |> Map.ofList
+            // le pseudo comme il s'écrit ; un bout de pseudo peut en désigner plusieurs, chacun est alors nommé
+            let qui = if pseudo = "" then [] else l |> List.collect (fun a -> a.Authors |> List.filter (fun n -> n.Contains(pseudo, StringComparison.OrdinalIgnoreCase))) |> List.distinct
+            let exact = qui |> List.filter (fun n -> String.Equals(n, pseudo, StringComparison.OrdinalIgnoreCase))
+            let nom = match exact, qui with n :: _, _ | [], [ n ] -> Some n | _ -> None
+            let une (a: Music.Version) =
+                let de = match Map.tryFind a.Movement noms with Some c when c <> "" -> $" ({c})" | _ -> ""
+                let par = if nom.IsNone && not a.Authors.IsEmpty then $" par {List.last a.Authors}" else ""
+                $"!play v{a.Id} pour {titreCourt a.Title}{de}{par}"
+            let debut =
+                match nom, (l |> List.distinctBy (fun a -> a.Movement)).Length with
+                | Some n, 1 -> $"{n} a fait sa version d'un morceau."
+                | Some n, combien -> $"{n} a fait sa version de {combien} morceaux."
+                | None, _ -> (if l.Length = 1 then "Une version de spectateur." else $"{l.Length} versions de spectateurs.")
+            l |> List.chunkBySize 3
+            |> List.mapi (fun i trois -> (if i = 0 then debut + " Tapez " else "Tapez ") + String.Join(", ", trois |> List.map une) + ".")
+            |> montrer
+            |> Some
 
     let liste (args: string) =
         // lettres et chiffres seulement : certains clients ajoutent un caractère invisible en fin de message
@@ -149,8 +173,8 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
         match prets () with
         | [] -> [ "Aucun morceau n'est prêt pour l'instant." ]
         | _ when args.TrimStart().StartsWith '@' ->
-            versions pseudo false |> Option.defaultValue [ $"Pas encore de version de {pseudo}." ]
-        | _ when mots = [| "versions" |] -> versions "" true |> Option.defaultValue [ "Pas encore de version de spectateur." ]
+            versions pseudo |> Option.defaultValue [ $"Pas encore de version de {pseudo}." ]
+        | _ when mots = [| "versions" |] -> versions "" |> Option.defaultValue [ "Pas encore de version de spectateur." ]
         | tous when mots.Length = 0 ->
             tous
             |> List.countBy compositeur
@@ -165,7 +189,7 @@ type Service(music: Music, delaiChangement: TimeSpan, delaiListe: TimeSpan, main
                 let ou = simple (m.Work + " " + m.Title + " " + m.StyleWords)
                 mots |> Array.forall ou.Contains
             match tous |> List.filter correspond with
-            | [] when mots.Length = 1 && pseudo.Length >= 3 -> versions pseudo false |> Option.defaultValue [ "Rien trouvé, voir !list." ]
+            | [] when mots.Length = 1 && pseudo.Length >= 3 -> versions pseudo |> Option.defaultValue [ "Rien trouvé, voir !list." ]
             | [] -> [ "Rien trouvé, voir !list." ]
             | l -> l |> List.map (fun m -> $"{m.Number} {m.Title}") |> decouper longueurMax |> montrer
 
